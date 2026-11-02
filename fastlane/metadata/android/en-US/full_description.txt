@@ -1,0 +1,20 @@
+Guckerl turns your Android phone into a wireless WiFi webcam (WiFi Cam). The phone sends video and audio over your WiFi. OBS Studio, VLC or any other program that can read an MJPEG stream shows it as a camera source. No cloud, no account, no ads.
+
+<b>Features</b>
+* Live video as an MJPEG stream over WiFi (browser source or media source in OBS)
+* Microphone audio as a separate stream, mutable with one button
+* Full-screen preview with a crosshair to aim the camera
+* Pinch to zoom, with automatic switching between the main and the wide-angle camera
+* Choose resolution and camera freely
+* Several phones at once, each with its own name
+* Frame rate (FPS) display to help find problems
+* Keep the screen on to keep the connection stable
+* Pause the stream without OBS losing the connection
+
+<b>Optional Windows helper</b>
+The app contains the source code of a small Windows program that you can send to your PC by mail or messenger. It gives every camera a fixed address with a name, so nothing changes in OBS when the phone gets a new IP address. A step-by-step guide is included.
+
+<b>Privacy</b>
+The app needs access to the camera and microphone and only sends data inside your local network. There are no ads, no trackers and no Google services. The stream is not encrypted and not protected by a password, so only use the app in networks you trust.
+
+Guckerl is free software under the GPL-3.0-or-later.

@@ -1,0 +1,1 @@
+Erste Version: Handy als kabellose Webcam mit Bild und Ton für OBS.

@@ -1,0 +1,7 @@
+* text=auto
+*.bat text eol=crlf
+pc-helper/Anleitung.txt text eol=crlf
+gradlew text eol=lf
+*.png binary
+*.ico binary
+*.jar binary

@@ -1,0 +1,1513 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 DaLaunge
+package de.stefan.guckerl;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.graphics.ImageFormat;
+import android.graphics.SurfaceTexture;
+import android.media.AudioFormat;
+import android.media.AudioRecord;
+import android.media.MediaRecorder;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCaptureSession;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraDevice;
+import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CaptureRequest;
+import android.hardware.camera2.params.StreamConfigurationMap;
+import android.media.Image;
+import android.media.ImageReader;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.util.Size;
+import android.view.Gravity;
+import android.view.Surface;
+import android.view.TextureView;
+import android.view.View;
+import android.view.WindowManager;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.graphics.Matrix;
+import android.os.Build;
+import android.graphics.Rect;
+import android.view.ScaleGestureDetector;
+import android.widget.Button;
+import android.widget.SeekBar;
+import android.widget.ScrollView;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.Spinner;
+import android.widget.TextView;
+
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+public class MainActivity extends Activity implements TextureView.SurfaceTextureListener {
+    private static final int PORT = 8080;
+    private static final int REQ_CAMERA = 1;
+
+    private FrameLayout previewBox;
+    private TextureView textureView;
+    private TextView info;
+    private Button toggleButton, switchButton;
+    private Spinner sizeSpinner;
+
+    private CameraManager cameraManager;
+    private CameraDevice camera;
+    private CameraCaptureSession session;
+    private ImageReader reader;
+    private HandlerThread thread;
+    private Handler handler;
+
+    private MjpegServer server;
+    private static class Cam {
+        String id;
+        String physical;
+        String label;
+        String shortLabel;
+        boolean front;
+        boolean ultra;
+        int eq;
+    }
+
+    private final List<Cam> cams = new ArrayList<>();
+    private int camIndex = 0;
+    private float pendingZoom = 0f;
+    private long lastSwitch;
+    private LinearLayout sizeBox;
+    private TextView urlView, connectTop, connectBottom, micLabel;
+    private MicView micView;
+    private PlayView playView;
+    private LinearLayout buttonsRow;
+    private ScrollView sideScroll;
+    private Button helpButton, collapseButton;
+    private boolean menuOpen = true;
+    private boolean screenOn = true;
+    private android.content.SharedPreferences prefs;
+    private volatile String camName;
+    private TextView fpsView;
+    private CrosshairView crossView;
+    private boolean showFps = true;
+    private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final java.util.concurrent.atomic.AtomicInteger camFrames = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.atomic.AtomicInteger sentFrames = new java.util.concurrent.atomic.AtomicInteger();
+    private volatile int lastJpegSize;
+    private int prevCam, prevSent;
+    private long prevTime;
+    private final Runnable fpsTick = new Runnable() {
+        @Override
+        public void run() {
+            long now = android.os.SystemClock.elapsedRealtime();
+            int c = camFrames.get(), sent = sentFrames.get();
+            float dt = (now - prevTime) / 1000f;
+            if (showFps && prevTime > 0 && dt > 0) {
+                MjpegServer sv = server;
+                fpsView.setText(String.format(java.util.Locale.US,
+                        "Kamera    %.0f fps%nGesendet  %.0f fps%nBild      %d KB%nZuschauer %d",
+                        (c - prevCam) / dt, (sent - prevSent) / dt, lastJpegSize / 1024,
+                        sv != null ? sv.clientCount() : 0));
+            }
+            prevCam = c;
+            prevSent = sent;
+            prevTime = now;
+            ui.postDelayed(this, 1000);
+        }
+    };
+    private Thread announceThread;
+    private volatile boolean announcing;
+    private TextView nameView;
+    private Button nameButton;
+    private android.net.nsd.NsdManager nsd;
+    private android.net.nsd.NsdManager.RegistrationListener nsdListener;
+    private Button keepButton;
+    private TextView flashView;
+    private LinearLayout menuPanel;
+    private Button sizeButton, camButton;
+    private List<String> sizeLabels = new ArrayList<>();
+    private TextView playLabel;
+    private long lastIdleFrame;
+    private android.util.Range<Integer> fpsRange;
+    private final java.util.concurrent.atomic.AtomicBoolean encoding = new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.ExecutorService encoder = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "jpeg-encoder");
+        t.setDaemon(true);
+        return t;
+    });
+    private Thread audioThread;
+    private volatile boolean audioRunning;
+    private volatile boolean muted;
+    private Spinner camSpinner;
+    private boolean streaming = true;
+    private List<Size> sizes = new ArrayList<>();
+    private int sizeIndex = -1;
+    private Size current;
+
+    private CaptureRequest.Builder requestBuilder;
+    private SeekBar zoomBar;
+    private TextView zoomLabel;
+    private ScaleGestureDetector pinch;
+    private float zoom = 1f, minZoom = 1f, maxZoom = 1f;
+    private Rect sensorRect;
+
+    @Override
+    protected void attachBaseContext(Context base) {
+        // ignore the user's font size so the layout looks identical on every phone
+        android.content.res.Configuration cfg = new android.content.res.Configuration(base.getResources().getConfiguration());
+        cfg.fontScale = 1f;
+        super.attachBaseContext(base.createConfigurationContext(cfg));
+    }
+
+    private void hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            android.view.WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                c.hide(android.view.WindowInsets.Type.systemBars());
+                c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                    | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN
+                    | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) hideSystemBars();
+    }
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        cameraManager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+        prefs = getSharedPreferences("guckerl", MODE_PRIVATE);
+        camName = prefs.getString("name", null);
+        if (camName == null) {
+            camName = "Handy-" + (1000 + new java.util.Random().nextInt(9000));
+            prefs.edit().putString("name", camName).apply();
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams wlp = getWindow().getAttributes();
+            wlp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(wlp);
+        }
+        buildCamList();
+        buildUi();
+        hideSystemBars();
+    }
+
+    private void buildUi() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(0xFF111111);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int l, t, r, b;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets i = insets.getInsets(
+                        android.view.WindowInsets.Type.displayCutout());
+                l = i.left; t = i.top; r = i.right; b = i.bottom;
+            } else {
+                android.view.DisplayCutout dc = Build.VERSION.SDK_INT >= 28 ? insets.getDisplayCutout() : null;
+                l = dc != null ? dc.getSafeInsetLeft() : 0;
+                t = dc != null ? dc.getSafeInsetTop() : 0;
+                r = dc != null ? dc.getSafeInsetRight() : 0;
+                b = dc != null ? dc.getSafeInsetBottom() : 0;
+            }
+            v.setPadding(Math.max(l, dp(6)), Math.max(t, dp(6)), Math.max(r, dp(6)), Math.max(b, dp(6)));
+            return insets;
+        });
+
+        // camera preview fills the screen; pinch with two fingers to zoom
+        previewBox = new FrameLayout(this);
+        textureView = new TextureView(this);
+        textureView.setSurfaceTextureListener(this);
+        pinch = new ScaleGestureDetector(this, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override
+            public boolean onScale(ScaleGestureDetector d) {
+                if (System.currentTimeMillis() - lastSwitch < 1200) return true;
+                float target = zoom * d.getScaleFactor();
+                Cam cur = cams.get(camIndex);
+                if (!cur.ultra && target < minZoom - 0.001f) {
+                    int u = findCam(cur.front, true);
+                    if (u >= 0 && u != camIndex) {
+                        pendingZoom = 1f;
+                        switchCam(u);
+                        return true;
+                    }
+                } else if (cur.ultra && target > 2f) {
+                    int n = findCam(cur.front, false);
+                    if (n >= 0) {
+                        pendingZoom = 1f;
+                        switchCam(n);
+                        return true;
+                    }
+                }
+                setZoom(target);
+                return true;
+            }
+        });
+        final android.view.GestureDetector tap = new android.view.GestureDetector(this,
+                new android.view.GestureDetector.SimpleOnGestureListener() {
+                    @Override
+                    public boolean onSingleTapUp(android.view.MotionEvent e) {
+                        if (menuOpen) setMenu(false);
+                        return true;
+                    }
+                });
+        previewBox.setOnTouchListener((v, e) -> {
+            pinch.onTouchEvent(e);
+            tap.onTouchEvent(e);
+            return true;
+        });
+        previewBox.addView(textureView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        crossView = new CrosshairView(this);
+        crossView.setVisibility(prefs.getBoolean("cross", true) ? View.VISIBLE : View.GONE);
+        previewBox.addView(crossView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        previewBox.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> fitPreview());
+        previewBox.setBackgroundColor(0xFF000000);
+        FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
+        plp.rightMargin = dp(96);
+        root.addView(previewBox, plp);
+
+        // zoom is controlled by the gesture only; keep the state views detached
+        zoomLabel = new TextView(this);
+        zoomBar = new SeekBar(this);
+
+        // sliding menu overlay, minimize button on its left edge
+        menuPanel = new LinearLayout(this);
+        menuPanel.setOrientation(LinearLayout.HORIZONTAL);
+        android.graphics.drawable.GradientDrawable card = new android.graphics.drawable.GradientDrawable();
+        card.setCornerRadius(dp(18));
+        card.setColor(0xE6121212);
+        menuPanel.setBackground(card);
+        menuPanel.setClickable(true);
+
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(12), dp(16), dp(12));
+
+        info = new TextView(this);
+        info.setTextColor(0xFF69F0AE);
+        info.setTextSize(20);
+        info.setTypeface(null, android.graphics.Typeface.BOLD);
+        content.addView(info);
+
+        urlView = text("", 17, 0xFF80D8FF);
+        urlView.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+        urlView.setTextIsSelectable(true);
+        urlView.setSingleLine(true);
+        content.addView(urlView);
+
+        nameView = text("", 15, 0xFF80D8FF);
+        nameView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        nameView.setTextIsSelectable(true);
+        nameView.setSingleLine(true);
+        content.addView(nameView);
+
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        spLp.topMargin = dp(8);
+        sizeButton = dropButton();
+        sizeButton.setOnClickListener(v -> pick("Auflösung", sizeLabels, sizeIndex, i -> {
+            if (i != sizeIndex) {
+                sizeIndex = i;
+                restartCamera();
+            }
+        }));
+        content.addView(sizeButton, spLp);
+
+        camButton = dropButton();
+        camButton.setOnClickListener(v -> {
+            List<String> labels = new ArrayList<>();
+            for (Cam c : cams) labels.add(c.label);
+            pick("Kamera", labels, camIndex, i -> {
+                if (i != camIndex) {
+                    camIndex = i;
+                    sizeIndex = -1;
+                    updateCamButton();
+                    restartCamera();
+                }
+            });
+        });
+        updateCamButton();
+        content.addView(camButton, spLp);
+
+        nameButton = dropButton();
+        nameButton.setText("Name: " + camName + "  \u270E");
+        nameButton.setOnClickListener(v -> askName());
+        content.addView(nameButton, spLp);
+
+        keepButton = dropButton();
+        keepButton.setOnClickListener(v -> {
+            screenOn = !screenOn;
+            applyScreenOn();
+            flash(screenOn ? "Bildschirm bleibt an" : "Bildschirm darf ausgehen",
+                    screenOn ? 0xFF2E7D32 : 0xFFC62828);
+        });
+        content.addView(keepButton, spLp);
+
+        LinearLayout switchRow = new LinearLayout(this);
+        switchRow.setOrientation(LinearLayout.HORIZONTAL);
+        switchRow.setGravity(Gravity.CENTER_VERTICAL);
+        showFps = prefs.getBoolean("fps", true);
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        switchRow.addView(switchItem("FPS", showFps, on -> {
+            showFps = on;
+            prefs.edit().putBoolean("fps", on).apply();
+            fpsView.setVisibility(on ? View.VISIBLE : View.GONE);
+        }), swLp);
+        switchRow.addView(switchItem("Fadenkreuz", prefs.getBoolean("cross", true), on -> {
+            prefs.edit().putBoolean("cross", on).apply();
+            crossView.setVisibility(on ? View.VISIBLE : View.GONE);
+        }), swLp);
+        content.addView(switchRow, spLp);
+
+        LinearLayout helpRow = new LinearLayout(this);
+        helpRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button helpMenu = dropButton();
+        helpMenu.setText("Hilfe");
+        helpMenu.setGravity(Gravity.CENTER);
+        helpMenu.setOnClickListener(v -> showHelp());
+        Button sendPc = dropButton();
+        sendPc.setText("PC-Programm senden");
+        sendPc.setGravity(Gravity.CENTER);
+        sendPc.setOnClickListener(v -> sendHelper());
+        LinearLayout.LayoutParams halfLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        halfLp.rightMargin = dp(6);
+        helpRow.addView(helpMenu, halfLp);
+        helpRow.addView(sendPc, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        content.addView(helpRow, spLp);
+
+
+        ScrollView contentScroll = new ScrollView(this);
+        contentScroll.addView(content);
+        menuPanel.addView(contentScroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
+                Math.min(dp(340), Math.round(getResources().getDisplayMetrics().widthPixels * 0.5f)),
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
+        mlp.rightMargin = dp(100);
+        root.addView(menuPanel, mlp);
+
+        // the four always-visible buttons on the right
+        LinearLayout column = new LinearLayout(this);
+        column.setOrientation(LinearLayout.VERTICAL);
+        column.setGravity(Gravity.CENTER_HORIZONTAL);
+        column.setBackgroundColor(0x88000000);
+        column.setPadding(dp(8), dp(8), dp(8), dp(8));
+
+        playView = new PlayView(this);
+        playView.setOnClickListener(v -> {
+            streaming = !streaming;
+            applyStreamState();
+            updateInfo();
+            pulse(playView);
+            flash(streaming ? "\u25B6  Stream gestartet" : "\u25A0  Stream gestoppt",
+                    streaming ? 0xFF2E7D32 : 0xFFC62828);
+        });
+        micView = new MicView(this);
+        micView.setOnClickListener(v -> {
+            muted = !muted;
+            micView.muted = muted;
+            micView.invalidate();
+            pulse(micView);
+            flash(muted ? "Mikrofon aus" : "Mikrofon an", muted ? 0xFFC62828 : 0xFF2E7D32);
+        });
+        helpButton = roundButton("?");
+        helpButton.setOnClickListener(v -> showHelp());
+        collapseButton = roundButton("\u2261");
+        collapseButton.setOnClickListener(v -> setMenu(!menuOpen));
+
+        for (View v : new View[]{playView, micView, collapseButton}) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(60), dp(60));
+            lp.topMargin = dp(5);
+            lp.bottomMargin = dp(5);
+            column.addView(v, lp);
+        }
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.END | Gravity.CENTER_VERTICAL);
+        clp.rightMargin = dp(12);
+        root.addView(column, clp);
+
+        flashView = new TextView(this);
+        flashView.setTextSize(26);
+        flashView.setTextColor(0xFFFFFFFF);
+        flashView.setTypeface(null, android.graphics.Typeface.BOLD);
+        flashView.setGravity(Gravity.CENTER);
+        flashView.setPadding(dp(28), dp(16), dp(28), dp(16));
+        flashView.setVisibility(View.GONE);
+        root.addView(flashView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
+        fpsView = new TextView(this);
+        fpsView.setTextColor(0xFFFFFFFF);
+        fpsView.setTextSize(13);
+        fpsView.setTypeface(android.graphics.Typeface.MONOSPACE);
+        fpsView.setBackgroundColor(0xAA000000);
+        fpsView.setPadding(dp(10), dp(6), dp(10), dp(6));
+        fpsView.setText("Kamera    -- fps");
+        fpsView.setVisibility(showFps ? View.VISIBLE : View.GONE);
+        FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.TOP);
+        flp.leftMargin = dp(12);
+        flp.topMargin = dp(12);
+        root.addView(fpsView, flp);
+
+        applyScreenOn();
+        setContentView(root);
+    }
+
+    private static String hostOf(String name) {
+        String n = name.toLowerCase(java.util.Locale.ROOT)
+                .replace("\u00E4", "ae").replace("\u00F6", "oe").replace("\u00FC", "ue").replace("\u00DF", "ss");
+        n = n.replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+        if (n.isEmpty()) n = "guckerl";
+        return n.length() > 40 ? n.substring(0, 40) : n;
+    }
+
+    private void askName() {
+        final android.widget.EditText et = new android.widget.EditText(this);
+        et.setText(camName);
+        et.setSingleLine(true);
+        et.setSelection(et.getText().length());
+        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Kameraname")
+                .setView(et)
+                .setPositiveButton("OK", (d, w) -> {
+                    String n = et.getText().toString().trim();
+                    if (n.isEmpty()) return;
+                    camName = n;
+                    prefs.edit().putString("name", n).apply();
+                    nameButton.setText("Name: " + camName + "  \u270E");
+                    registerNsd();
+                    updateInfo();
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    /** Announce the camera name as a DNS-SD service (_http._tcp) so a PC helper can find it by name. */
+    private void registerNsd() {
+        unregisterNsd();
+        try {
+            if (nsd == null) nsd = (android.net.nsd.NsdManager) getSystemService(Context.NSD_SERVICE);
+            android.net.nsd.NsdServiceInfo info = new android.net.nsd.NsdServiceInfo();
+            info.setServiceName(camName);
+            info.setServiceType("_http._tcp.");
+            info.setPort(PORT);
+            nsdListener = new android.net.nsd.NsdManager.RegistrationListener() {
+                @Override
+                public void onRegistrationFailed(android.net.nsd.NsdServiceInfo i, int code) {
+                }
+
+                @Override
+                public void onUnregistrationFailed(android.net.nsd.NsdServiceInfo i, int code) {
+                }
+
+                @Override
+                public void onServiceRegistered(android.net.nsd.NsdServiceInfo i) {
+                }
+
+                @Override
+                public void onServiceUnregistered(android.net.nsd.NsdServiceInfo i) {
+                }
+            };
+            nsd.registerService(info, android.net.nsd.NsdManager.PROTOCOL_DNS_SD, nsdListener);
+        } catch (Exception e) {
+            nsdListener = null;
+        }
+    }
+
+    private void unregisterNsd() {
+        if (nsd != null && nsdListener != null) {
+            try {
+                nsd.unregisterService(nsdListener);
+            } catch (Exception ignored) {
+            }
+            nsdListener = null;
+        }
+    }
+
+    // ---- PC helper: announce on the LAN and share the helper program ----
+
+    private static final int ANNOUNCE_PORT = 9876;
+
+    /** Broadcasts the camera name every 2 s so the PC helper can map the name to the current IP. */
+    private void startAnnounce() {
+        if (announceThread != null) return;
+        announcing = true;
+        announceThread = new Thread(() -> {
+            java.net.DatagramSocket sock = null;
+            try {
+                sock = new java.net.DatagramSocket();
+                sock.setBroadcast(true);
+                while (announcing) {
+                    byte[] msg = ("WIFICAM1|" + camName + "|" + PORT).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    sendAnnounce(sock, msg);
+                    Thread.sleep(2000);
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (sock != null) sock.close();
+            }
+        }, "announce");
+        announceThread.setDaemon(true);
+        announceThread.start();
+    }
+
+    private void sendAnnounce(java.net.DatagramSocket sock, byte[] msg) {
+        try {
+            sock.send(new java.net.DatagramPacket(msg, msg.length,
+                    InetAddress.getByName("255.255.255.255"), ANNOUNCE_PORT));
+        } catch (Exception ignored) {
+        }
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (java.net.InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                    InetAddress b = ia.getBroadcast();
+                    if (b == null) continue;
+                    try {
+                        sock.send(new java.net.DatagramPacket(msg, msg.length, b, ANNOUNCE_PORT));
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void stopAnnounce() {
+        announcing = false;
+        if (announceThread != null) {
+            announceThread.interrupt();
+            announceThread = null;
+        }
+    }
+
+    /** Copies the zip from the app's assets and opens the share sheet (mail, messengers, cloud). */
+    private void sendHelper() {
+        try {
+            java.io.File dir = new java.io.File(getCacheDir(), "share");
+            dir.mkdirs();
+            java.io.File out = new java.io.File(dir, ShareProvider.FILE_NAME);
+            try (java.io.InputStream in = getAssets().open(ShareProvider.FILE_NAME);
+                 java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = in.read(buf)) > 0) fo.write(buf, 0, n);
+            }
+            android.net.Uri uri = android.net.Uri.parse("content://" + ShareProvider.AUTHORITY + "/" + ShareProvider.FILE_NAME);
+            android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND);
+            send.setType("application/zip");
+            send.putExtra(android.content.Intent.EXTRA_STREAM, uri);
+            send.putExtra(android.content.Intent.EXTRA_SUBJECT, "Guckerl - Programm f\u00FCr den PC");
+            send.putExtra(android.content.Intent.EXTRA_TEXT,
+                    "Zip-Datei auf dem PC entpacken (z. B. nach Dokumente) und Start.bat doppelklicken. Die Anleitung liegt bei.");
+            send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(android.content.Intent.createChooser(send, "Programm an den PC senden"));
+        } catch (Exception e) {
+            flash("Senden nicht m\u00F6glich", 0xFFC62828);
+        }
+    }
+
+    private void applyScreenOn() {
+        if (screenOn) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+        keepButton.setText(screenOn ? "Bildschirm bleibt an: Ja" : "Bildschirm bleibt an: Nein");
+        keepButton.setBackgroundColor(screenOn ? 0xFF2E7D32 : 0xFF37474F);
+    }
+
+    /** Short fade-in/fade-out message in the middle of the picture. */
+    private void flash(String text, int color) {
+        android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+        bg.setCornerRadius(dp(14));
+        bg.setColor((color & 0x00FFFFFF) | 0xE6000000);
+        flashView.setBackground(bg);
+        flashView.setText(text);
+        flashView.animate().cancel();
+        flashView.setAlpha(0f);
+        flashView.setVisibility(View.VISIBLE);
+        flashView.animate().alpha(1f).setDuration(120).setStartDelay(0).withEndAction(() ->
+                flashView.animate().alpha(0f).setStartDelay(800).setDuration(300)
+                        .withEndAction(() -> flashView.setVisibility(View.GONE)).start()).start();
+    }
+
+    private void pulse(View v) {
+        v.animate().cancel();
+        v.animate().scaleX(0.82f).scaleY(0.82f).setDuration(90).withEndAction(() ->
+                v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()).start();
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+
+    private TextView text(String t, int sp, int color) {
+        TextView v = new TextView(this);
+        v.setText(t);
+        v.setTextSize(sp);
+        v.setTextColor(color);
+        return v;
+    }
+
+    private TextView heading(String t) {
+        TextView v = text(t, 15, 0xFFB0BEC5);
+        v.setAllCaps(true);
+        v.setPadding(0, dp(18), 0, dp(4));
+        return v;
+    }
+
+    private Button bigButton(String t) {
+        Button b = new Button(this);
+        b.setText(t);
+        b.setAllCaps(false);
+        b.setTextSize(18);
+        b.setMinHeight(dp(56));
+        return b;
+    }
+
+    private ArrayAdapter<String> adapter(List<String> items) {
+        return new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, items) {
+            @Override
+            public View getView(int pos, View v, android.view.ViewGroup parent) {
+                TextView t = (TextView) super.getView(pos, v, parent);
+                t.setText(getItem(pos) + "  \u25BE");
+                t.setTextSize(17);
+                t.setTextColor(0xFFFFFFFF);
+                t.setBackgroundColor(0xFF37474F);
+                t.setMinimumHeight(dp(52));
+                t.setGravity(Gravity.CENTER_VERTICAL);
+                t.setPadding(dp(12), 0, dp(12), 0);
+                return t;
+            }
+
+            @Override
+            public View getDropDownView(int pos, View v, android.view.ViewGroup parent) {
+                TextView t = (TextView) super.getDropDownView(pos, v, parent);
+                t.setTextSize(17);
+                t.setTextColor(0xFFFFFFFF);
+                t.setBackgroundColor(0xFF263238);
+                t.setMinimumHeight(dp(56));
+                t.setGravity(Gravity.CENTER_VERTICAL);
+                t.setPadding(dp(12), 0, dp(12), 0);
+                return t;
+            }
+        };
+    }
+
+    private void setMenu(boolean open) {
+        menuOpen = open;
+        if (open) {
+            menuPanel.setVisibility(View.VISIBLE);
+            menuPanel.setAlpha(0f);
+            menuPanel.setTranslationX(dp(140));
+            menuPanel.animate().alpha(1f).translationX(0f).setDuration(250).start();
+        } else {
+            menuPanel.animate().alpha(0f).translationX(dp(140)).setDuration(220)
+                    .withEndAction(() -> menuPanel.setVisibility(View.GONE)).start();
+        }
+    }
+
+    private View switchItem(String label, boolean checked, java.util.function.Consumer<Boolean> onChange) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(text(label, 15, 0xFFFFFFFF), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        android.widget.Switch sw = new android.widget.Switch(this);
+        sw.setChecked(checked);
+        sw.setOnCheckedChangeListener((b, on) -> onChange.accept(on));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.leftMargin = dp(8);
+        row.addView(sw, lp);
+        return row;
+    }
+
+    private Button roundButton(String label) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setTextSize(28);
+        b.setTextColor(0xFFFFFFFF);
+        b.setPadding(0, 0, 0, 0);
+        android.graphics.drawable.GradientDrawable oval = new android.graphics.drawable.GradientDrawable();
+        oval.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        oval.setColor(0xFF455A64);
+        b.setBackground(oval);
+        return b;
+    }
+
+    private Button dropButton() {
+        Button b = new Button(this);
+        b.setAllCaps(false);
+        b.setTextSize(17);
+        b.setTextColor(0xFFFFFFFF);
+        b.setBackgroundColor(0xFF37474F);
+        b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        b.setMinHeight(dp(46));
+        b.setPadding(dp(12), 0, dp(12), 0);
+        b.setSingleLine(false);
+        b.setMaxLines(3);
+        return b;
+    }
+
+    private void pick(String title, List<String> items, int checked, java.util.function.IntConsumer onPick) {
+        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle(title)
+                .setSingleChoiceItems(items.toArray(new String[0]), checked, (d, which) -> {
+                    d.dismiss();
+                    onPick.accept(which);
+                })
+                .show();
+    }
+
+    private void updateCamButton() {
+        if (cams.isEmpty() || camIndex >= cams.size()) return;
+        camButton.setText("Kamera: " + cams.get(camIndex).shortLabel + "  \u25BE");
+    }
+
+    private void rebuildSizeButtons() {
+        sizeLabels = new ArrayList<>();
+        for (Size z : sizes) {
+            String name = "";
+            if (z.getWidth() == 1920) name = "  (Full HD)";
+            else if (z.getWidth() == 1280) name = "  (HD)";
+            sizeLabels.add(z.getWidth() + " \u00D7 " + z.getHeight() + name);
+        }
+        if (sizeIndex >= 0 && sizeIndex < sizeLabels.size()) {
+            sizeButton.setText("Auflösung: " + sizeLabels.get(sizeIndex) + "  \u25BE");
+        }
+        updateCamButton();
+    }
+
+    /** Crosshair over the camera picture to help aiming the phone. */
+    private static class CrosshairView extends View {
+        private final android.graphics.Paint outline = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint line = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final float d;
+
+        CrosshairView(Context c) {
+            super(c);
+            d = c.getResources().getDisplayMetrics().density;
+            outline.setColor(0x99000000);
+            outline.setStrokeWidth(3.5f * d);
+            outline.setStyle(android.graphics.Paint.Style.STROKE);
+            line.setColor(0xF0FFFFFF);
+            line.setStrokeWidth(1.5f * d);
+            line.setStyle(android.graphics.Paint.Style.STROKE);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2, gap = 12 * d, r = 26 * d;
+            for (android.graphics.Paint p : new android.graphics.Paint[]{outline, line}) {
+                c.drawLine(0, cy, cx - gap, cy, p);
+                c.drawLine(cx + gap, cy, w, cy, p);
+                c.drawLine(cx, 0, cx, cy - gap, p);
+                c.drawLine(cx, cy + gap, cx, h, p);
+                c.drawCircle(cx, cy, r, p);
+            }
+        }
+    }
+
+    /** Round play/stop button: red square while streaming, green triangle while stopped. */
+    private static class PlayView extends View {
+        boolean streaming;
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        PlayView(Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight();
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(streaming ? 0xFFC62828 : 0xFF2E7D32);
+            c.drawCircle(w / 2, h / 2, Math.min(w, h) / 2, p);
+            p.setColor(0xFFFFFFFF);
+            if (streaming) {
+                c.drawRoundRect(new android.graphics.RectF(w * .32f, h * .32f, w * .68f, h * .68f), w * .04f, w * .04f, p);
+            } else {
+                android.graphics.Path tri = new android.graphics.Path();
+                tri.moveTo(w * .38f, h * .28f);
+                tri.lineTo(w * .74f, h * .5f);
+                tri.lineTo(w * .38f, h * .72f);
+                tri.close();
+                c.drawPath(tri, p);
+            }
+        }
+    }
+
+    /** Round microphone button: green when on, red with a slash when muted. */
+    private static class MicView extends View {
+        boolean muted;
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        MicView(Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight();
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(muted ? 0xFFC62828 : 0xFF2E7D32);
+            c.drawCircle(w / 2, h / 2, Math.min(w, h) / 2, p);
+            p.setColor(0xFFFFFFFF);
+            c.drawRoundRect(new android.graphics.RectF(w * .39f, h * .2f, w * .61f, h * .55f), w * .11f, w * .11f, p);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(w * .05f);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            c.drawArc(new android.graphics.RectF(w * .3f, h * .33f, w * .7f, h * .66f), 0, 180, false, p);
+            c.drawLine(w * .5f, h * .66f, w * .5f, h * .78f, p);
+            c.drawLine(w * .38f, h * .78f, w * .62f, h * .78f, p);
+            if (muted) {
+                p.setColor(0xFF7F0000);
+                p.setStrokeWidth(w * .12f);
+                c.drawLine(w * .26f, h * .2f, w * .74f, h * .8f, p);
+                p.setColor(0xFFFFFFFF);
+                p.setStrokeWidth(w * .06f);
+                c.drawLine(w * .26f, h * .2f, w * .74f, h * .8f, p);
+            }
+        }
+    }
+
+    // ---- lifecycle ----
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        thread = new HandlerThread("camera");
+        thread.start();
+        handler = new Handler(thread.getLooper());
+        applyStreamState();
+        registerNsd();
+        startAnnounce();
+        prevTime = 0;
+        ui.post(fpsTick);
+        startAudio();
+        if (textureView.isAvailable()) openCamera();
+        updateInfo();
+    }
+
+    @Override
+    protected void onPause() {
+        ui.removeCallbacks(fpsTick);
+        unregisterNsd();
+        stopAnnounce();
+        stopAudio();
+        closeCamera();
+        stopServer();
+        if (thread != null) {
+            thread.quitSafely();
+            thread = null;
+        }
+        super.onPause();
+    }
+
+    @Override
+    public void onSurfaceTextureAvailable(SurfaceTexture s, int w, int h) {
+        openCamera();
+    }
+
+    @Override
+    public void onSurfaceTextureSizeChanged(SurfaceTexture s, int w, int h) {
+    }
+
+    @Override
+    public boolean onSurfaceTextureDestroyed(SurfaceTexture s) {
+        return true;
+    }
+
+    @Override
+    public void onSurfaceTextureUpdated(SurfaceTexture s) {
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        startAudio();
+        if (code == REQ_CAMERA && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) {
+            openCamera();
+        } else {
+            info.setText("Kamera-Berechtigung fehlt.");
+        }
+    }
+
+    // ---- audio ----
+
+    private void startAudio() {
+        if (audioThread != null || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            return;
+        audioRunning = true;
+        audioThread = new Thread(() -> {
+            int rate = MjpegServer.AUDIO_RATE;
+            int chunk = rate / 50 * 2;
+            int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            AudioRecord rec = null;
+            try {
+                rec = new AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT, Math.max(min, chunk * 4));
+                if (rec.getState() != AudioRecord.STATE_INITIALIZED) return;
+                rec.startRecording();
+                byte[] buf = new byte[chunk];
+                while (audioRunning) {
+                    int n = rec.read(buf, 0, chunk);
+                    if (n <= 0) continue;
+                    MjpegServer sv = server;
+                    if (sv != null) sv.publishAudio(muted || sv.isPaused() ? new byte[n] : Arrays.copyOf(buf, n));
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (rec != null) {
+                    try {
+                        rec.stop();
+                    } catch (IllegalStateException ignored) {
+                    }
+                    rec.release();
+                }
+            }
+        }, "audio");
+        audioThread.setDaemon(true);
+        audioThread.start();
+    }
+
+    private void stopAudio() {
+        audioRunning = false;
+        if (audioThread != null) {
+            try {
+                audioThread.join(500);
+            } catch (InterruptedException ignored) {
+            }
+            audioThread = null;
+        }
+    }
+
+    // ---- server ----
+
+    /** The server keeps running; "stop" only pauses the picture so OBS stays connected. */
+    private void applyStreamState() {
+        startServer();
+        MjpegServer sv = server;
+        if (sv == null) return;
+        sv.setPaused(!streaming);
+        if (!streaming) sv.publish(pausedFrame());
+    }
+
+    private byte[] pausedFrame() {
+        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(1280, 720, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.Canvas c = new android.graphics.Canvas(bmp);
+        c.drawColor(0xFF111111);
+        android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        p.setColor(0xFFFFFFFF);
+        p.setTextSize(72);
+        p.setTextAlign(android.graphics.Paint.Align.CENTER);
+        c.drawText("Stream pausiert", 640, 380, p);
+        java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+        bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, bos);
+        bmp.recycle();
+        return bos.toByteArray();
+    }
+
+    private void startServer() {
+        if (server != null) return;
+        try {
+            server = new MjpegServer(PORT);
+            server.start();
+        } catch (Exception e) {
+            server = null;
+            streaming = false;
+            info.setText("Server konnte nicht starten: " + e.getMessage());
+        }
+    }
+
+    private void stopServer() {
+        if (server != null) {
+            server.stop();
+            server = null;
+        }
+    }
+
+    // ---- camera ----
+
+    private void buildCamList() {
+        try {
+            String[] ids = cameraManager.getCameraIdList();
+            List<String> listed = Arrays.asList(ids);
+            for (String id : ids) {
+                CameraCharacteristics ch = cameraManager.getCameraCharacteristics(id);
+                Integer facing = ch.get(CameraCharacteristics.LENS_FACING);
+                boolean front = facing != null && facing == CameraCharacteristics.LENS_FACING_FRONT;
+                boolean back = facing != null && facing == CameraCharacteristics.LENS_FACING_BACK;
+                String side = front ? "Front" : (back ? "Rück" : "Extern");
+                Cam c = new Cam();
+                c.id = id;
+                c.front = front;
+                c.eq = equivalentMm(ch);
+                c.ultra = c.eq > 0 && c.eq < 20;
+                c.label = side + " " + id + " (" + describe(ch) + ")";
+                c.shortLabel = side + ": " + kindOf(c.eq);
+                if (back && cams.stream().noneMatch(x -> x.label.startsWith("Rück"))) camIndex = cams.size();
+                cams.add(c);
+                if (Build.VERSION.SDK_INT >= 28) {
+                    for (String pid : ch.getPhysicalCameraIds()) {
+                        if (listed.contains(pid)) continue;
+                        Cam p = new Cam();
+                        p.id = id;
+                        p.front = front;
+                        p.eq = equivalentMm(cameraManager.getCameraCharacteristics(pid));
+                        p.ultra = p.eq > 0 && p.eq < 20;
+                        p.physical = pid;
+                        p.label = side + " " + id + "/" + pid + " (" + describe(cameraManager.getCameraCharacteristics(pid)) + ")";
+                        p.shortLabel = side + ": " + kindOf(p.eq);
+                        cams.add(p);
+                    }
+                }
+            }
+        } catch (CameraAccessException ignored) {
+        }
+    }
+
+    private static String kindOf(int eq) {
+        if (eq <= 0) return "Kamera";
+        return eq < 20 ? "Ultraweitwinkel" : (eq <= 32 ? "Standard" : (eq < 60 ? "leichtes Tele" : "Tele"));
+    }
+
+    private static int equivalentMm(CameraCharacteristics ch) {
+        float[] fl = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+        android.util.SizeF sz = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+        if (fl == null || fl.length == 0 || sz == null) return 0;
+        return (int) Math.round(fl[0] * 43.27 / Math.hypot(sz.getWidth(), sz.getHeight()));
+    }
+
+    private int findCam(boolean front, boolean ultra) {
+        int fallback = -1;
+        for (int i = 0; i < cams.size(); i++) {
+            Cam c = cams.get(i);
+            if (c.front != front || c.ultra != ultra) continue;
+            if (ultra || (c.eq > 0 && c.eq < 45 && c.physical == null)) return i;
+            if (fallback < 0) fallback = i;
+        }
+        return fallback;
+    }
+
+    private void switchCam(int i) {
+        lastSwitch = System.currentTimeMillis();
+        camIndex = i;
+        sizeIndex = -1;
+        updateCamButton();
+        restartCamera();
+    }
+
+    private static String describe(CameraCharacteristics ch) {
+        float[] fl = ch.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+        android.util.SizeF sz = ch.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+        if (fl == null || fl.length == 0 || sz == null) return "Kamera";
+        double diag = Math.hypot(sz.getWidth(), sz.getHeight());
+        int eq = (int) Math.round(fl[0] * 43.27 / diag);
+        String kind = eq < 20 ? "Ultraweitwinkel" : (eq <= 32 ? "Standard" : (eq < 60 ? "leichtes Tele" : "Tele"));
+        return kind + ", ~" + eq + " mm";
+    }
+
+    private void restartCamera() {
+        closeCamera();
+        if (textureView.isAvailable() && handler != null) openCamera();
+    }
+
+    private void openCamera() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, REQ_CAMERA);
+            return;
+        }
+        if (camera != null || handler == null) return;
+        try {
+            if (cams.isEmpty()) {
+                info.setText("Keine Kamera gefunden.");
+                return;
+            }
+            Cam cam = cams.get(camIndex);
+            String id = cam.id;
+            CameraCharacteristics chars = cameraManager.getCameraCharacteristics(id);
+            CameraCharacteristics sizeChars = cam.physical != null
+                    ? cameraManager.getCameraCharacteristics(cam.physical) : chars;
+            StreamConfigurationMap map = sizeChars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            readZoomLimits(chars, cam.physical != null);
+            loadSizes(map);
+            current = sizes.get(sizeIndex);
+            fitPreview();
+            cameraManager.openCamera(id, new CameraDevice.StateCallback() {
+                @Override
+                public void onOpened(CameraDevice c) {
+                    camera = c;
+                    startSession();
+                }
+
+                @Override
+                public void onDisconnected(CameraDevice c) {
+                    c.close();
+                    camera = null;
+                }
+
+                @Override
+                public void onError(CameraDevice c, int error) {
+                    c.close();
+                    camera = null;
+                    runOnUiThread(() -> info.setText("Kamerafehler " + error));
+                }
+            }, handler);
+        } catch (CameraAccessException | SecurityException e) {
+            info.setText("Kamera konnte nicht geöffnet werden: " + e.getMessage());
+        }
+    }
+
+    private void loadSizes(StreamConfigurationMap map) {
+        List<Size> all = new ArrayList<>(Arrays.asList(map.getOutputSizes(ImageFormat.YUV_420_888)));
+        List<Size> wide = new ArrayList<>();
+        for (Size s : all) {
+            if (s.getWidth() <= 1920 && s.getWidth() >= 640 && s.getWidth() * 9 == s.getHeight() * 16) wide.add(s);
+        }
+        if (wide.isEmpty()) {
+            for (Size s : all) if (s.getWidth() <= 1920 && s.getWidth() >= 640) wide.add(s);
+        }
+        if (wide.isEmpty()) wide = all;
+        Collections.sort(wide, (a, b) -> b.getWidth() * b.getHeight() - a.getWidth() * a.getHeight());
+        sizes = wide;
+        List<String> labels = new ArrayList<>();
+        int def = 0;
+        for (int i = 0; i < sizes.size(); i++) {
+            labels.add(sizes.get(i).getWidth() + " x " + sizes.get(i).getHeight());
+            if (sizes.get(i).getWidth() == 1280 && sizes.get(i).getHeight() == 720) def = i;
+        }
+        if (sizeIndex < 0 || sizeIndex >= sizes.size()) sizeIndex = def;
+        runOnUiThread(this::rebuildSizeButtons);
+    }
+
+    private void startSession() {
+        try {
+            SurfaceTexture st = textureView.getSurfaceTexture();
+            st.setDefaultBufferSize(current.getWidth(), current.getHeight());
+            Surface preview = new Surface(st);
+            reader = ImageReader.newInstance(current.getWidth(), current.getHeight(), ImageFormat.YUV_420_888, 3);
+            reader.setOnImageAvailableListener(r -> {
+                Image img = r.acquireLatestImage();
+                if (img == null) return;
+                camFrames.incrementAndGet();
+                try {
+                    MjpegServer sv = server;
+                    long now = System.currentTimeMillis();
+                    boolean wanted = sv != null && !sv.isPaused() && (sv.clientCount() > 0 || now - lastIdleFrame > 1000);
+                    if (!wanted || !encoding.compareAndSet(false, true)) return;
+                    lastIdleFrame = now;
+                    final int w = img.getWidth(), h = img.getHeight();
+                    final byte[] nv21 = toNv21(img);
+                    encoder.execute(() -> {
+                        try {
+                            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream(w * h / 4);
+                            new android.graphics.YuvImage(nv21, ImageFormat.NV21, w, h, null)
+                                    .compressToJpeg(new Rect(0, 0, w, h), 80, bos);
+                            MjpegServer cur = server;
+                            if (cur != null) {
+                                byte[] jpg = bos.toByteArray();
+                                cur.publish(jpg);
+                                lastJpegSize = jpg.length;
+                                sentFrames.incrementAndGet();
+                            }
+                        } finally {
+                            encoding.set(false);
+                        }
+                    });
+                } finally {
+                    img.close();
+                }
+            }, handler);
+
+            final CaptureRequest.Builder rb = camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+            requestBuilder = rb;
+            rb.addTarget(preview);
+            rb.addTarget(reader.getSurface());
+            rb.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            if (fpsRange != null) rb.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange);
+            applyZoom(rb);
+
+            Cam cam = cams.get(camIndex);
+            CameraCaptureSession.StateCallback cb = new CameraCaptureSession.StateCallback() {
+                        @Override
+                        public void onConfigured(CameraCaptureSession s) {
+                            session = s;
+                            try {
+                                s.setRepeatingRequest(rb.build(), null, handler);
+                            } catch (CameraAccessException ignored) {
+                            }
+                        }
+
+                        @Override
+                        public void onConfigureFailed(CameraCaptureSession s) {
+                            runOnUiThread(() -> info.setText("Kamera-Session fehlgeschlagen."));
+                        }
+                    };
+            if (cam.physical != null && Build.VERSION.SDK_INT >= 28) {
+                android.hardware.camera2.params.OutputConfiguration o1 =
+                        new android.hardware.camera2.params.OutputConfiguration(preview);
+                android.hardware.camera2.params.OutputConfiguration o2 =
+                        new android.hardware.camera2.params.OutputConfiguration(reader.getSurface());
+                o1.setPhysicalCameraId(cam.physical);
+                o2.setPhysicalCameraId(cam.physical);
+                camera.createCaptureSession(new android.hardware.camera2.params.SessionConfiguration(
+                        android.hardware.camera2.params.SessionConfiguration.SESSION_REGULAR,
+                        Arrays.asList(o1, o2), handler::post, cb));
+            } else {
+                camera.createCaptureSession(Arrays.asList(preview, reader.getSurface()), cb, handler);
+            }
+            runOnUiThread(this::updateInfo);
+        } catch (CameraAccessException | IllegalStateException e) {
+            runOnUiThread(() -> info.setText("Fehler: " + e.getMessage()));
+        }
+    }
+
+    private static byte[] toNv21(Image img) {
+        int w = img.getWidth(), h = img.getHeight();
+        byte[] out = new byte[w * h * 3 / 2];
+        Image.Plane yp = img.getPlanes()[0], up = img.getPlanes()[1], vp = img.getPlanes()[2];
+        ByteBuffer yb = yp.getBuffer(), ub = up.getBuffer(), vb = vp.getBuffer();
+        int ys = yp.getRowStride();
+        if (ys == w) {
+            yb.get(out, 0, w * h);
+        } else {
+            for (int row = 0; row < h; row++) {
+                yb.position(row * ys);
+                yb.get(out, row * w, w);
+            }
+        }
+        int us = up.getRowStride(), ups = up.getPixelStride();
+        int vs = vp.getRowStride(), vps = vp.getPixelStride();
+        int o = w * h;
+        for (int r = 0; r < h / 2; r++) {
+            for (int c = 0; c < w / 2; c++) {
+                out[o++] = vb.get(r * vs + c * vps);
+                out[o++] = ub.get(r * us + c * ups);
+            }
+        }
+        return out;
+    }
+
+    private void closeCamera() {
+        requestBuilder = null;
+        if (session != null) {
+            session.close();
+            session = null;
+        }
+        if (camera != null) {
+            camera.close();
+            camera = null;
+        }
+        if (reader != null) {
+            reader.close();
+            reader = null;
+        }
+    }
+
+    // ---- zoom ----
+
+    private void readZoomLimits(CameraCharacteristics chars, boolean physical) {
+        fpsRange = null;
+        android.util.Range<Integer>[] ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+        if (ranges != null) {
+            for (android.util.Range<Integer> r : ranges) {
+                if (r.getUpper() > 30) continue;
+                if (fpsRange == null || r.getUpper() > fpsRange.getUpper()
+                        || (r.getUpper().equals(fpsRange.getUpper()) && r.getLower() > fpsRange.getLower())) {
+                    fpsRange = r;
+                }
+            }
+        }
+        sensorRect = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+        minZoom = 1f;
+        maxZoom = 1f;
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.util.Range<Float> r = chars.get(CameraCharacteristics.CONTROL_ZOOM_RATIO_RANGE);
+            if (r != null) {
+                minZoom = r.getLower();
+                maxZoom = r.getUpper();
+            }
+        } else {
+            Float max = chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM);
+            if (max != null) maxZoom = max;
+        }
+        if (physical) minZoom = Math.max(minZoom, 1f);
+        zoom = Math.max(minZoom, 1f);
+        if (pendingZoom > 0f) {
+            zoom = Math.max(minZoom, Math.min(maxZoom, pendingZoom));
+            pendingZoom = 0f;
+        }
+        runOnUiThread(() -> {
+            zoomBar.setEnabled(maxZoom > minZoom);
+            updateZoomUi();
+        });
+    }
+
+    private void applyZoom(CaptureRequest.Builder rb) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            rb.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoom);
+        } else if (sensorRect != null) {
+            int w = Math.round(sensorRect.width() / zoom), h = Math.round(sensorRect.height() / zoom);
+            int x = sensorRect.centerX() - w / 2, y = sensorRect.centerY() - h / 2;
+            rb.set(CaptureRequest.SCALER_CROP_REGION, new Rect(x, y, x + w, y + h));
+        }
+    }
+
+    private void setZoom(float z) {
+        zoom = Math.max(minZoom, Math.min(maxZoom, z));
+        updateZoomUi();
+        final CaptureRequest.Builder rb = requestBuilder;
+        final CameraCaptureSession s = session;
+        final Handler h = handler;
+        if (rb == null || s == null || h == null) return;
+        applyZoom(rb);
+        h.post(() -> {
+            try {
+                s.setRepeatingRequest(rb.build(), null, h);
+            } catch (CameraAccessException | IllegalStateException ignored) {
+            }
+        });
+    }
+
+    private void updateZoomUi() {
+        zoomLabel.setText(String.format(java.util.Locale.US, "Zoom: %.1fx (mit zwei Fingern im Bild)", zoom));
+        if (maxZoom > minZoom) zoomBar.setProgress(Math.round((zoom - minZoom) / (maxZoom - minZoom) * 1000));
+    }
+
+    // ---- UI helpers ----
+
+    private void fitPreview() {
+        if (current == null || previewBox.getWidth() == 0) return;
+        float ar = (float) current.getWidth() / current.getHeight();
+        int w = previewBox.getWidth(), h = previewBox.getHeight();
+        int tw = w, th = Math.round(w / ar);
+        if (th > h) {
+            th = h;
+            tw = Math.round(h * ar);
+        }
+        textureView.setLayoutParams(new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
+        if (crossView != null) crossView.setLayoutParams(new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
+        // TextureView shows camera output upright for a portrait device; compensate in landscape.
+        int rot = getWindowManager().getDefaultDisplay().getRotation();
+        Matrix m = new Matrix();
+        if (rot == Surface.ROTATION_90 || rot == Surface.ROTATION_270) {
+            android.graphics.RectF view = new android.graphics.RectF(0, 0, tw, th);
+            android.graphics.RectF buf = new android.graphics.RectF(0, 0, current.getHeight(), current.getWidth());
+            float cx = view.centerX(), cy = view.centerY();
+            buf.offset(cx - buf.centerX(), cy - buf.centerY());
+            m.setRectToRect(view, buf, Matrix.ScaleToFit.FILL);
+            float scale = Math.max((float) th / current.getHeight(), (float) tw / current.getWidth());
+            m.postScale(scale, scale, cx, cy);
+            m.postRotate(90 * (rot - 2), cx, cy);
+        }
+        textureView.setTransform(m);
+    }
+
+    private void updateInfo() {
+        playView.streaming = streaming;
+        playView.invalidate();
+        if (!streaming) {
+            info.setText("Stream pausiert");
+            info.setTextColor(0xFFFFAB91);
+            urlView.setText("");
+            nameView.setText("");
+            return;
+        }
+        info.setText("Stream läuft");
+        info.setTextColor(0xFF69F0AE);
+        String ip = localIp();
+        urlView.setText(ip == null ? "Kein WLAN gefunden" : "http://" + ip + ":" + PORT + "/");
+    }
+
+    private static final String BSN = "\n";
+    private static final String Q = "\"";
+
+    private void showFixedIpHelp() {
+        String ip = localIp();
+        String net = ip == null ? "192.168.1" : ip.substring(0, ip.lastIndexOf('.'));
+        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Feste IP-Adresse einrichten")
+                .setMessage("Damit sich die Adresse in OBS nie ändert, bekommt jedes Handy eine feste IP. "
+                        + "Die Menünamen unterscheiden sich je nach Hersteller."
+                        + BSN + BSN + "VARIANTE A: im Router (empfohlen)"
+                        + BSN + "1. Handy: Einstellungen > WLAN > dein Netz antippen > Datenschutz bzw. MAC-Adresstyp"
+                        + " auf " + Q + "Geräte-MAC verwenden" + Q + " stellen, WLAN kurz aus- und einschalten."
+                        + BSN + "2. Im Router anmelden (FRITZ!Box: fritz.box, sonst oft 192.168.0.1 oder 192.168.1.1)."
+                        + BSN + "3. Das Handy in der Geräteliste suchen. FRITZ!Box: Heimnetz > Netzwerk > Gerät > Bearbeiten >"
+                        + " " + Q + "Diesem Netzwerkgerät immer die gleiche IPv4-Adresse zuweisen" + Q + "."
+                        + " Andere Router: " + Q + "DHCP-Reservierung" + Q + " oder " + Q + "Static Lease" + Q + "."
+                        + BSN + "4. Speichern, am Handy WLAN aus- und einschalten, neue IP oben im Menü prüfen."
+                        + BSN + BSN + "VARIANTE B: direkt am Handy"
+                        + BSN + "1. Einstellungen > WLAN > dein Netz antippen > Erweitert (oder Stift-Symbol)."
+                        + BSN + "2. IP-Einstellungen auf " + Q + "Statisch" + Q + " stellen."
+                        + BSN + "3. IP-Adresse: z. B. " + net + ".50 (die ersten drei Zahlen wie dein Netz, die letzte frei"
+                        + " zwischen 2 und 254, für jedes Handy eine andere und nicht im automatischen Bereich des Routers,"
+                        + " z. B. ab .50 aufwärts)."
+                        + BSN + "4. Gateway bzw. Router: die Adresse deines Routers, meist " + net + ".1."
+                        + BSN + "5. Netzwerkpräfixlänge: 24. DNS: ebenfalls die Router-Adresse oder 8.8.8.8."
+                        + BSN + "6. Speichern. Danach die neue Adresse in OBS eintragen."
+                        + BSN + BSN + "Tipp: Beschrifte jedes Handy mit seiner IP, damit du die Kameras in OBS zuordnen kannst.")
+                .setPositiveButton("OK", null)
+                .show();
+    }
+
+    private void showHelp() {
+        String ip = localIp();
+        String base = "http://" + (ip == null ? "<WLAN-IP>" : ip) + ":" + PORT;
+        int w = current != null ? current.getWidth() : 1280;
+        int h = current != null ? current.getHeight() : 720;
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Mit OBS verbinden")
+                .setMessage("Handy und PC müssen im selben WLAN sein."
+                        + BSN + BSN + "1. In OBS unter " + Q + "Quellen" + Q + " auf + tippen und " + Q + "Browser" + Q + " wählen."
+                        + BSN + "2. Bei " + Q + "URL" + Q + " eintragen:" + BSN + base + "/"
+                        + BSN + "3. Breite " + w + " und Höhe " + h + " eintragen, mit OK bestätigen."
+                        + BSN + BSN + "Für den Ton in der Quelle " + Q + "Audio über OBS steuern" + Q + " aktivieren."
+                        + BSN + BSN + "Alternative nur Bild: Medienquelle, " + Q + "Lokale Datei" + Q + " aus, Eingabe " + base + "/video"
+                        + BSN + BSN + "Feste Namen statt IP: Im Men\u00FC " + Q + "Programm f\u00FCr den PC senden" + Q
+                        + " ausw\u00E4hlen und die Datei per Mail oder Messenger an den PC schicken.")
+                .setPositiveButton("OK", null)
+                .setNeutralButton("Feste IP-Adresse", (dlg, which) -> showFixedIpHelp())
+                .show();
+    }
+
+    private static String localIp() {
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof Inet4Address && a.isSiteLocalAddress()) return a.getHostAddress();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+}

@@ -1,0 +1,64 @@
+plugins {
+    id 'com.android.application'
+}
+
+def helperAssets = layout.buildDirectory.dir('generated/helper-assets')
+
+// The PC helper travels inside the APK as a zip built from plain sources (no prebuilt binaries).
+tasks.register('helperZip', Zip) {
+    archiveFileName = 'GuckerlHelper.zip'
+    destinationDirectory = helperAssets
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    into('GuckerlHelper') {
+        from(rootProject.file('pc-helper/Start.bat'))
+        from(rootProject.file('pc-helper/Anleitung.txt'))
+        into('Quellcode') {
+            from(rootProject.file('pc-helper/GuckerlHelper.cs'))
+            from(rootProject.file('pc-helper/guckerl.ico'))
+        }
+    }
+}
+
+android {
+    namespace 'de.stefan.guckerl'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'de.stefan.guckerl'
+        minSdk 24
+        targetSdk 36
+        versionCode 1
+        versionName '1.0'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        release {
+            // no git revision in the APK, keeps builds reproducible
+            vcsInfo {
+                include = false
+            }
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDir(helperAssets.get().asFile)
+        }
+    }
+
+    // keep the APK free of the proprietary dependency metadata block (F-Droid requirement)
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+}
+
+tasks.matching { it.name != 'helperZip' && it.name ==~ /.*([Aa]ssets|[Ll]int).*/ }.configureEach {
+    dependsOn 'helperZip'
+}

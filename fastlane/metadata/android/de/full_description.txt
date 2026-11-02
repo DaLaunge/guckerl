@@ -1,0 +1,20 @@
+Guckerl macht aus deinem Android-Handy eine kabellose WiFi-Webcam (WiFi Cam). Das Handy sendet Bild und Ton im WLAN. OBS Studio, VLC oder jedes andere Programm, das einen MJPEG-Stream lesen kann, zeigt es als Kamera-Quelle an. Ohne Cloud, ohne Konto, ohne Werbung.
+
+<b>Funktionen</b>
+* Livebild als MJPEG-Stream über das WLAN (Browser-Quelle oder Medienquelle in OBS)
+* Ton vom Mikrofon als eigener Stream, per Knopf stummschaltbar
+* Vollbild-Vorschau mit Fadenkreuz zum Ausrichten der Kamera
+* Zoom mit zwei Fingern, bei Bedarf automatischer Wechsel zwischen Standard- und Weitwinkelkamera
+* Auflösung und Kamera frei wählbar
+* Mehrere Handys gleichzeitig möglich, jedes mit eigenem Namen
+* Anzeige der Bildrate (FPS) zur Fehlersuche
+* Bildschirm kann angelassen werden, damit die Verbindung stabil bleibt
+* Stream pausieren, ohne dass OBS die Verbindung verliert
+
+<b>Optionales Windows-Hilfsprogramm</b>
+In der App liegt der Quellcode eines kleinen Windows-Programms, das du per Mail oder Messenger an den PC schicken kannst. Es gibt jeder Kamera eine feste Adresse mit Namen, sodass sich in OBS nichts ändert, wenn das Handy eine neue IP-Adresse bekommt. Eine Schritt-für-Schritt-Anleitung liegt bei.
+
+<b>Datenschutz</b>
+Die App braucht Zugriff auf Kamera und Mikrofon und sendet nur im lokalen Netzwerk. Es gibt keine Werbung, keine Tracker und keine Google-Dienste. Der Stream ist unverschlüsselt und nicht durch ein Passwort geschützt, nutze die App deshalb nur in Netzwerken, denen du vertraust.
+
+Guckerl ist freie Software unter der GPL-3.0-or-later.

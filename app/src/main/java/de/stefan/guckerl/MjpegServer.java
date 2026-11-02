@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 DaLaunge
+package de.stefan.guckerl;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Minimal HTTP server: /video (MJPEG stream), /snapshot (single JPEG), / (viewer page). */
+public class MjpegServer {
+    private static final String PAGE =
+            "<!doctype html><html><head><meta charset=utf-8><title>Guckerl</title></head>"
+            + "<body style='margin:0;background:#000'>"
+            + "<img src='/video' style='width:100vw;height:100vh;object-fit:contain'>"
+            + "<audio src='/audio' autoplay></audio></body></html>";
+
+    public static final int AUDIO_RATE = 48000;
+
+    private final List<BlockingQueue<byte[]>> audioClients = new CopyOnWriteArrayList<>();
+    private final int port;
+    private final Object lock = new Object();
+    private final AtomicInteger clients = new AtomicInteger();
+    private byte[] frame;
+    private long seq;
+    private volatile boolean running;
+    private volatile boolean paused;
+    private ServerSocket serverSocket;
+
+    public MjpegServer(int port) {
+        this.port = port;
+    }
+
+    public void start() throws IOException {
+        serverSocket = new ServerSocket(port);
+        running = true;
+        Thread t = new Thread(() -> {
+            while (running) {
+                try {
+                    Socket s = serverSocket.accept();
+                    Thread c = new Thread(() -> handle(s));
+                    c.setDaemon(true);
+                    c.start();
+                } catch (IOException e) {
+                    break;
+                }
+            }
+        }, "mjpeg-accept");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    public void stop() {
+        running = false;
+        try {
+            if (serverSocket != null) serverSocket.close();
+        } catch (IOException ignored) {
+        }
+        synchronized (lock) {
+            lock.notifyAll();
+        }
+    }
+
+    public void setPaused(boolean p) {
+        paused = p;
+    }
+
+    public boolean isPaused() {
+        return paused;
+    }
+
+    public int clientCount() {
+        return clients.get();
+    }
+
+    public void publishAudio(byte[] pcm) {
+        for (BlockingQueue<byte[]> q : audioClients) {
+            if (!q.offer(pcm)) {
+                q.poll();
+                q.offer(pcm);
+            }
+        }
+    }
+
+    public void publish(byte[] jpeg) {
+        synchronized (lock) {
+            frame = jpeg;
+            seq++;
+            lock.notifyAll();
+        }
+    }
+
+    private void handle(Socket s) {
+        clients.incrementAndGet();
+        try (Socket socket = s) {
+            socket.setTcpNoDelay(true);
+            BufferedReader in = new BufferedReader(
+                    new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            String line = in.readLine();
+            if (line == null) return;
+            String path = line.split(" ").length > 1 ? line.split(" ")[1] : "/";
+            OutputStream out = socket.getOutputStream();
+            if (path.startsWith("/audio")) {
+                streamAudio(out);
+            } else if (path.startsWith("/video")) {
+                stream(out);
+            } else if (path.startsWith("/snapshot")) {
+                byte[] f;
+                synchronized (lock) {
+                    f = frame;
+                }
+                if (f == null) {
+                    respond(out, "503 Service Unavailable", "text/plain", "no frame yet".getBytes());
+                } else {
+                    respond(out, "200 OK", "image/jpeg", f);
+                }
+            } else {
+                respond(out, "200 OK", "text/html; charset=utf-8", PAGE.getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (IOException ignored) {
+        } finally {
+            clients.decrementAndGet();
+        }
+    }
+
+    private void streamAudio(OutputStream out) throws IOException {
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nCache-Control: no-cache\r\n"
+                + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        // WAV header with unknown (maximum) length for endless streaming.
+        byte[] h = new byte[44];
+        put(h, 0, "RIFF");
+        le32(h, 4, 0xFFFFFFFF);
+        put(h, 8, "WAVEfmt ");
+        le32(h, 16, 16);
+        h[20] = 1;
+        h[22] = 1;
+        le32(h, 24, AUDIO_RATE);
+        le32(h, 28, AUDIO_RATE * 2);
+        h[32] = 2;
+        h[34] = 16;
+        put(h, 36, "data");
+        le32(h, 40, 0xFFFFFFFF);
+        out.write(h);
+        BlockingQueue<byte[]> q = new LinkedBlockingQueue<>(100);
+        audioClients.add(q);
+        try {
+            while (running) {
+                byte[] chunk;
+                try {
+                    chunk = q.poll(2, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (chunk == null) continue;
+                out.write(chunk);
+                out.flush();
+            }
+        } finally {
+            audioClients.remove(q);
+        }
+    }
+
+    private static void put(byte[] b, int off, String s) {
+        for (int i = 0; i < s.length(); i++) b[off + i] = (byte) s.charAt(i);
+    }
+
+    private static void le32(byte[] b, int off, int v) {
+        b[off] = (byte) v;
+        b[off + 1] = (byte) (v >> 8);
+        b[off + 2] = (byte) (v >> 16);
+        b[off + 3] = (byte) (v >> 24);
+    }
+
+    private void respond(OutputStream out, String status, String type, byte[] body) throws IOException {
+        out.write(("HTTP/1.1 " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: "
+                + body.length + "\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        out.write(body);
+        out.flush();
+    }
+
+    private void stream(OutputStream out) throws IOException {
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n"
+                + "Cache-Control: no-cache\r\nConnection: close\r\n\r\n")
+                .getBytes(StandardCharsets.US_ASCII));
+        long last = -1;
+        while (running) {
+            byte[] f;
+            synchronized (lock) {
+                while (running && seq == last) {
+                    try {
+                        lock.wait(2000);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    if (seq == last) break;
+                }
+                f = frame;
+                last = seq;
+            }
+            if (f == null) continue;
+            out.write(("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + f.length + "\r\n\r\n")
+                    .getBytes(StandardCharsets.US_ASCII));
+            out.write(f);
+            out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+        }
+    }
+}

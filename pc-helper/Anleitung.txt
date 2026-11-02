@@ -1,0 +1,105 @@
+﻿Guckerl Helper – Anleitung
+==========================
+
+WOZU DAS PROGRAMM?
+Es gibt jeder Handy-Kamera eine feste Adresse (z. B. http://localhost:9000/kueche/).
+Diese Adresse trägst du in OBS ein – und sie bleibt immer gleich, auch wenn
+das Handy im WLAN eine neue IP-Adresse bekommt.
+
+>>> Die Einrichtung machst du nur EINMAL pro Handy. Danach musst du nichts
+    mehr einstellen. <<<
+
+Dauer: etwa 5 Minuten.
+
+
+EINMALIGE EINRICHTUNG
+---------------------
+
+SCHRITT 1 – Programm einrichten
+   a) Entpacke diese Zip-Datei an einen festen Ort, z. B. in "Dokumente".
+      Verschiebe den Ordner "GuckerlHelper" danach nicht mehr, denn der
+      Autostart merkt sich den Ort.
+   b) Doppelklick auf "Start.bat".
+      Beim ersten Mal erstellt sich das Programm selbst. Das dauert einige
+      Sekunden, dabei erscheint kurz ein schwarzes Fenster. Dafür wird der
+      Compiler benutzt, der in Windows schon enthalten ist. Danach öffnet
+      sich das Programm "GuckerlHelper.exe". Ab dann kannst du auch diese
+      Datei direkt starten.
+   c) Windows zeigt evtl. "Der Computer wurde durch Windows geschützt":
+      Klicke auf "Weitere Informationen" und dann auf "Trotzdem ausführen".
+      (Die Datei ist nicht digital signiert, sie ist aber harmlos. Den
+      Quelltext findest du im Ordner "Quellcode".)
+   d) Windows fragt nach der Firewall: Bestätige "Zugriff zulassen"
+      für "Private Netzwerke". Sonst findet das Programm keine Handys.
+   e) Das Programm fragt, ob es mit Windows starten soll. Empfehlung: "Ja".
+      Dann musst du nie wieder daran denken.
+
+SCHRITT 2 – Kamera mit Namen anmelden
+   a) Öffne die Guckerl-App auf dem Handy (Handy und PC im selben WLAN).
+   b) Tippe rechts auf das Menü-Symbol (≡) und dann auf "Name: ...".
+      Gib der Kamera einen Namen, z. B. "Küche".
+   c) Im Programm erscheint die Kamera in der Liste "Gefundene Kameras".
+      Der Schritt 1 im Programmfenster springt auf "OK".
+
+SCHRITT 3 – Adresse kopieren
+   a) Wähle die Kamera in der Liste aus (bei nur einer Kamera ist sie
+      schon ausgewählt).
+   b) Klicke auf "Adresse kopieren".
+
+SCHRITT 4 – In OBS eintragen
+   a) Klicke in OBS bei "Quellen" auf das Plus (+) und wähle "Browser".
+   b) Gib einen Namen ein, z. B. "Küche", und bestätige mit OK.
+   c) Füge die Adresse in das Feld "URL" ein (Strg + V).
+   d) Breite 1280 und Höhe 720 eintragen (passend zur Auflösung in der App).
+   e) Mit OK bestätigen. Das Kamerabild erscheint.
+   f) Für den Ton: Rechtsklick auf die Quelle > Eigenschaften, Haken bei
+      "Audio über OBS steuern" setzen.
+
+FERTIG!  Die Einrichtung dieser Kamera ist abgeschlossen.
+Im Programmfenster stehen jetzt alle vier Schritte auf "OK".
+
+WEITERE HANDYS
+   Wiederhole die Schritte 2 bis 4 für jedes weitere Handy
+   (Schritt 1 gilt nur einmal, das Programm ist ja schon eingerichtet).
+
+
+TÄGLICHE BENUTZUNG
+------------------
+   1. Handy: Guckerl-App öffnen.
+   2. OBS öffnen. Die Kamera-Quelle zeigt das Bild.
+   Mehr nicht. Das Programm läuft mit Windows im Hintergrund (Symbol neben
+   der Uhr), wenn du den Autostart bestätigt hast.
+
+
+PROGRAMM BEENDEN / FENSTER
+--------------------------
+   - Fenster schließen (X): Das Programm läuft unsichtbar weiter, damit die
+     Adressen funktionieren.
+   - Wirklich beenden: Im Fenster auf "Programm beenden" klicken, oder
+     Rechtsklick auf das Symbol neben der Uhr > "Beenden".
+   - Fenster wieder öffnen: Doppelklick auf das Symbol neben der Uhr.
+   - Autostart an/aus: Häkchen unten im Fenster.
+
+
+WENN ETWAS NICHT KLAPPT
+-----------------------
+   - Keine Kamera in der Liste: App auf dem Handy offen? Selber WLAN?
+     Firewall-Abfrage mit "Zugriff zulassen" bestätigt? Manche Router
+     blockieren die Verbindung zwischen Geräten (Gast-WLAN).
+   - OBS zeigt kein Bild: Läuft das Programm? Stimmt der Name in der Adresse?
+     Die Adresse steht immer in der Liste im Programm.
+   - Bild bricht ab, nachdem das Handy eine neue IP bekam: In OBS die Quelle
+     neu laden (Rechtsklick > Eigenschaften > OK). Die Adresse bleibt gleich.
+   - Nach dem Doppelklick auf Start.bat öffnet sich nichts: Beim allerersten
+     Mal kann das einige Sekunden dauern. Passiert danach nichts, klicke
+     noch einmal auf Start.bat.
+   - "Das Erstellen ist fehlgeschlagen": Lösche im Ordner die Datei
+     GuckerlHelper.exe (falls vorhanden) und starte Start.bat erneut.
+   - Anderer Port: GuckerlHelper.exe --port 9100
+   - Autostart per Befehlszeile: GuckerlHelper.exe --autostart on  /  off
+
+Kameranamen werden in der Adresse kleingeschrieben, Umlaute umgeschrieben
+(Küche = kueche), Leerzeichen werden zu "-" ("Wohnzimmer 2" = wohnzimmer-2).
+
+Guckerl ist freie Software (GPL-3.0-or-later). Den Quelltext dieses Programms
+findest du im Ordner "Quellcode".

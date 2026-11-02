@@ -1,0 +1,28 @@
+# Draft build recipe for F-Droid (goes to fdroiddata/metadata/de.stefan.guckerl.yml).
+# Source repository: https://github.com/DaLaunge/guckerl (release tag v1.0).
+
+Categories:
+  - Multimedia
+  - Connectivity
+License: GPL-3.0-or-later
+AuthorName: DaLaunge
+SourceCode: https://github.com/DaLaunge/guckerl
+IssueTracker: https://github.com/DaLaunge/guckerl/issues
+
+AutoName: Guckerl
+
+RepoType: git
+Repo: https://github.com/DaLaunge/guckerl.git
+
+Builds:
+  - versionName: '1.0'
+    versionCode: 1
+    commit: v1.0
+    subdir: app
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: '1.0'
+CurrentVersionCode: 1
