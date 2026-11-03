@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.2] - 2026-11-03
+
+### Fixed
+- The buttons "Hilfe" and "PC-Programm senden" are now exactly aligned: the second button was pushed down by the
+  baseline alignment of the row and looked smaller.
+
 ## [1.0.1] - 2026-11-03
 
 ### Added

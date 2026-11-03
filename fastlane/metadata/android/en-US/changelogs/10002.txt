@@ -1,0 +1,1 @@
+The "Hilfe" and "PC-Programm senden" buttons are now exactly aligned and the same size.

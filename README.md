@@ -54,6 +54,7 @@ Guckerl uses [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
 - `versionCode` is derived from it: `MAJOR * 10000 + MINOR * 100 + PATCH` (so `1.0.1` is `10001`).
 - The version is shown in the app under *Menu > Hilfe*.
 - Every change is listed in [CHANGELOG.md](CHANGELOG.md).
+- Every change, however small, raises at least the PATCH number (a bug fix is `1.0.1` -> `1.0.2`, a new feature raises MINOR).
 
 To publish a new version:
 
