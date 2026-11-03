@@ -383,6 +383,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
         LinearLayout helpRow = new LinearLayout(this);
         helpRow.setOrientation(LinearLayout.HORIZONTAL);
+        helpRow.setBaselineAligned(false);
         Button helpMenu = rowButton("Hilfe");
         helpMenu.setOnClickListener(v -> showHelp());
         Button sendPc = rowButton("PC-Programm\nsenden");
