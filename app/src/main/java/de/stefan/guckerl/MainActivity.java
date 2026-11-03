@@ -370,6 +370,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         switchRow.setGravity(Gravity.CENTER_VERTICAL);
         showFps = prefs.getBoolean("fps", true);
         LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        swLp.rightMargin = dp(6);
+        LinearLayout.LayoutParams swLp2 = new LinearLayout.LayoutParams(0, dp(46), 1f);
         switchRow.addView(switchItem("FPS", showFps, on -> {
             showFps = on;
             prefs.edit().putBoolean("fps", on).apply();
@@ -378,7 +380,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         switchRow.addView(switchItem("Fadenkreuz", prefs.getBoolean("cross", true), on -> {
             prefs.edit().putBoolean("cross", on).apply();
             crossView.setVisibility(on ? View.VISIBLE : View.GONE);
-        }), swLp);
+        }), swLp2);
         content.addView(switchRow, spLp);
 
         LinearLayout helpRow = new LinearLayout(this);
@@ -731,19 +733,92 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     }
 
     private View switchItem(String label, boolean checked, java.util.function.Consumer<Boolean> onChange) {
-        LinearLayout row = new LinearLayout(this);
+        final LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(text(label, 15, 0xFFFFFFFF), new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        android.widget.Switch sw = new android.widget.Switch(this);
+        row.setPadding(dp(10), 0, dp(10), 0);
+        row.addView(text(label, 14, 0xFFFFFFFF), new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final android.widget.Switch sw = new android.widget.Switch(this);
+        styleSwitch(sw);
         sw.setChecked(checked);
-        sw.setOnCheckedChangeListener((b, on) -> onChange.accept(on));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = dp(8);
-        row.addView(sw, lp);
+        row.setBackground(switchPlate(checked));
+        sw.setOnCheckedChangeListener((b, on) -> {
+            row.setBackground(switchPlate(on));
+            onChange.accept(on);
+        });
+        row.addView(sw, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        row.setOnClickListener(v -> sw.toggle());
         return row;
+    }
+
+    // ---- switch colours: taken from the phone's system accent colour, always with enough contrast ----
+
+    private int blend(int color, int with, float amount) {
+        int r = Math.round(android.graphics.Color.red(color) * (1 - amount) + android.graphics.Color.red(with) * amount);
+        int g = Math.round(android.graphics.Color.green(color) * (1 - amount) + android.graphics.Color.green(with) * amount);
+        int b = Math.round(android.graphics.Color.blue(color) * (1 - amount) + android.graphics.Color.blue(with) * amount);
+        return android.graphics.Color.rgb(r, g, b);
+    }
+
+    /** The system accent colour (Material You on Android 12+, otherwise the theme's accent). */
+    private int systemAccent(boolean light) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                return getColor(light ? android.R.color.system_accent1_200 : android.R.color.system_accent1_700);
+            } catch (Exception ignored) {
+            }
+        }
+        android.util.TypedValue tv = new android.util.TypedValue();
+        int base = getTheme().resolveAttribute(android.R.attr.colorAccent, tv, true) ? tv.data : 0xFF4CAF50;
+        base = 0xFF000000 | base;
+        for (int i = 0; i < 12; i++) {
+            float lum = android.graphics.Color.luminance(base);
+            if (light && lum < 0.35f) base = blend(base, 0xFFFFFFFF, 0.15f);
+            else if (!light && lum > 0.12f) base = blend(base, 0xFF000000, 0.15f);
+            else break;
+        }
+        return base;
+    }
+
+    private android.graphics.drawable.Drawable switchPlate(boolean on) {
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setCornerRadius(dp(8));
+        d.setColor(on ? systemAccent(false) : 0xFF37474F);
+        d.setStroke(dp(1), on ? systemAccent(true) : 0xFF607D8B);
+        return d;
+    }
+
+    private void styleSwitch(android.widget.Switch sw) {
+        android.graphics.drawable.GradientDrawable trackOn = new android.graphics.drawable.GradientDrawable();
+        trackOn.setCornerRadius(dp(7));
+        trackOn.setColor(systemAccent(true));
+        trackOn.setSize(dp(36), dp(14));
+        android.graphics.drawable.GradientDrawable trackOff = new android.graphics.drawable.GradientDrawable();
+        trackOff.setCornerRadius(dp(7));
+        trackOff.setColor(0xFF7D858C);
+        trackOff.setSize(dp(36), dp(14));
+        android.graphics.drawable.StateListDrawable track = new android.graphics.drawable.StateListDrawable();
+        track.addState(new int[]{android.R.attr.state_checked}, trackOn);
+        track.addState(new int[]{}, trackOff);
+
+        android.graphics.drawable.GradientDrawable thumbOn = new android.graphics.drawable.GradientDrawable();
+        thumbOn.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        thumbOn.setColor(0xFFFFFFFF);
+        thumbOn.setSize(dp(22), dp(22));
+        android.graphics.drawable.GradientDrawable thumbOff = new android.graphics.drawable.GradientDrawable();
+        thumbOff.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        thumbOff.setColor(0xFFE3E6EA);
+        thumbOff.setStroke(dp(1), 0xFF5E666C);
+        thumbOff.setSize(dp(22), dp(22));
+        android.graphics.drawable.StateListDrawable thumb = new android.graphics.drawable.StateListDrawable();
+        thumb.addState(new int[]{android.R.attr.state_checked}, thumbOn);
+        thumb.addState(new int[]{}, thumbOff);
+
+        sw.setTrackDrawable(track);
+        sw.setThumbDrawable(thumb);
+        sw.setSwitchMinWidth(0);
     }
 
     private Button roundButton(String label) {

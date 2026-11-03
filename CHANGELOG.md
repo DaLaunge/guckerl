@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-11-03
+
+### Changed
+- The switches in the menu (FPS, crosshair) are easier to see on every system colour: each switch sits on a coloured plate
+  that follows the phone's system accent colour when on and is grey when off, with a clearly drawn track and thumb.
+
 ## [1.1.0] - 2026-11-03
 
 ### Added
