@@ -6,6 +6,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Net;
 using Microsoft.Win32;
 using System.Net.Sockets;
@@ -263,6 +264,165 @@ namespace GuckerlHelper
         }
     }
 
+    /// <summary>Reads the phone's MJPEG stream as one more viewer next to OBS (limited frame rate, see ?fps=).</summary>
+    class Preview
+    {
+        class Run
+        {
+            public volatile bool Stop;
+            public HttpWebRequest Req;
+        }
+
+        readonly object sync = new object();
+        Bitmap latest;
+        Run run;
+        public volatile string State = "off";
+        public volatile int Fps;
+
+        public Bitmap TakeFrame()
+        {
+            lock (sync)
+            {
+                Bitmap b = latest;
+                latest = null;
+                return b;
+            }
+        }
+
+        public void Start(string url)
+        {
+            Stop();
+            Run r = new Run();
+            run = r;
+            State = "connecting";
+            Fps = 0;
+            Thread t = new Thread(delegate() { Loop(url, r); });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        public void Stop()
+        {
+            Run r = run;
+            run = null;
+            if (r != null)
+            {
+                r.Stop = true;
+                try { if (r.Req != null) r.Req.Abort(); } catch (Exception) { }
+            }
+            State = "off";
+            Fps = 0;
+            lock (sync)
+            {
+                if (latest != null) { latest.Dispose(); latest = null; }
+            }
+        }
+
+        void SetState(Run r, string state)
+        {
+            if (run == r) State = state;
+        }
+
+        void Loop(string url, Run r)
+        {
+            while (!r.Stop)
+            {
+                try
+                {
+                    SetState(r, "connecting");
+                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                    req.Proxy = null;
+                    req.KeepAlive = false;
+                    req.Timeout = 5000;
+                    req.ReadWriteTimeout = 10000;
+                    r.Req = req;
+                    using (WebResponse resp = req.GetResponse())
+                    using (Stream raw = resp.GetResponseStream())
+                    using (BufferedStream s = new BufferedStream(raw, 65536))
+                    {
+                        SetState(r, "ok");
+                        ReadFrames(s, r);
+                    }
+                }
+                catch (Exception)
+                {
+                }
+                if (r.Stop) return;
+                SetState(r, "error");
+                Fps = 0;
+                for (int i = 0; i < 20 && !r.Stop; i++) Thread.Sleep(100);
+            }
+        }
+
+        static string ReadLine(Stream s)
+        {
+            StringBuilder sb = new StringBuilder();
+            while (true)
+            {
+                int b = s.ReadByte();
+                if (b < 0) return null;
+                if (b == 10) break;
+                if (b != 13) sb.Append((char)b);
+                if (sb.Length > 2000) return null;
+            }
+            return sb.ToString();
+        }
+
+        void ReadFrames(Stream s, Run r)
+        {
+            int frames = 0;
+            DateTime since = DateTime.Now;
+            while (!r.Stop)
+            {
+                int len = -1;
+                while (true)
+                {
+                    string line = ReadLine(s);
+                    if (line == null) return;
+                    if (line.Length == 0)
+                    {
+                        if (len >= 0) break;
+                        continue;
+                    }
+                    if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                        int.TryParse(line.Substring(15).Trim(), out len);
+                }
+                if (len <= 0 || len > 8000000) return;
+                byte[] buf = new byte[len];
+                int off = 0;
+                while (off < len)
+                {
+                    int n = s.Read(buf, off, len - off);
+                    if (n <= 0) return;
+                    off += n;
+                }
+                Bitmap bmp;
+                using (MemoryStream ms = new MemoryStream(buf))
+                using (Image img = Image.FromStream(ms))
+                {
+                    bmp = new Bitmap(img);
+                }
+                lock (sync)
+                {
+                    if (run == r)
+                    {
+                        if (latest != null) latest.Dispose();
+                        latest = bmp;
+                    }
+                    else bmp.Dispose();
+                }
+                frames++;
+                double secs = (DateTime.Now - since).TotalSeconds;
+                if (secs >= 1.0)
+                {
+                    if (run == r) Fps = (int)Math.Round(frames / secs);
+                    frames = 0;
+                    since = DateTime.Now;
+                }
+            }
+        }
+    }
+
     class MainForm : Form
     {
         ListView list = new ListView();
@@ -274,6 +434,14 @@ namespace GuckerlHelper
         Button copy = new Button();
         Button quit = new Button();
         CheckBox auto = new CheckBox();
+        Preview pv = new Preview();
+        PictureBox pic = new PictureBox();
+        Label previewTitle = new Label();
+        Label previewStatus = new Label();
+        Label previewNote = new Label();
+        CheckBox previewCheck = new CheckBox();
+        System.Windows.Forms.Timer picTimer = new System.Windows.Forms.Timer();
+        string previewUrl;
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         NotifyIcon tray = new NotifyIcon();
         bool reallyExit;
@@ -284,9 +452,9 @@ namespace GuckerlHelper
 
         static readonly string[] StepText = new string[]
         {
-            "Schritt 1:  Öffne die WiFi-Cam-App auf dem Handy (Handy und PC müssen im selben WLAN sein). "
+            "Schritt 1:  Öffne die Guckerl-App auf dem Handy (Handy und PC müssen im selben WLAN sein). "
                 + "Tippe auf das Menü-Symbol (≡) und gib der Kamera einen Namen, zum Beispiel \"Küche\". "
-                + "Sobald die App offen ist, erscheint die Kamera unten in der Liste.",
+                + "Sobald die App offen ist, erscheint die Kamera unten in der Liste und rechts das Livebild.",
             "Schritt 2:  Wähle unten in der Liste deine Kamera aus und klicke auf \"Adresse kopieren\".",
             "Schritt 3:  Öffne OBS. Klicke bei \"Quellen\" auf das Plus (+) und wähle \"Browser\". "
                 + "Füge die Adresse in das Feld \"URL\" ein (Strg + V), trage Breite 1280 und Höhe 720 ein und bestätige mit OK.",
@@ -299,7 +467,7 @@ namespace GuckerlHelper
         {
             this.startHidden = startHidden;
             Text = "Guckerl Helper";
-            ClientSize = new Size(800, 590);
+            ClientSize = new Size(1130, 590);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -360,6 +528,36 @@ namespace GuckerlHelper
             quit.Click += delegate { ExitApp(); };
             Controls.Add(quit);
 
+            previewTitle.Text = "Vorschau";
+            previewTitle.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            previewTitle.SetBounds(814, 50, 300, 22);
+            Controls.Add(previewTitle);
+
+            pic.SizeMode = PictureBoxSizeMode.Zoom;
+            pic.BackColor = Color.Black;
+            pic.SetBounds(814, 76, 300, 169);
+            Controls.Add(pic);
+
+            previewStatus.SetBounds(814, 252, 300, 44);
+            Controls.Add(previewStatus);
+
+            previewCheck.Text = "Vorschau anzeigen";
+            previewCheck.AutoSize = true;
+            previewCheck.Checked = true;
+            previewCheck.Location = new Point(814, 300);
+            Controls.Add(previewCheck);
+
+            previewNote.ForeColor = Color.DimGray;
+            previewNote.Text = "So siehst du sofort, dass die Kamera funktioniert. Die Vorschau läuft nur bei offenem Fenster "
+                + "und nutzt das WLAN nur wenig (höchstens 8 Bilder pro Sekunde). OBS bekommt weiterhin das volle Bild, "
+                + "gleichzeitig und ungestört.";
+            previewNote.SetBounds(814, 330, 300, 120);
+            Controls.Add(previewNote);
+
+            picTimer.Interval = 120;
+            picTimer.Tick += delegate { ShowFrame(); };
+            picTimer.Start();
+
             warn.ForeColor = Color.DarkRed;
             warn.SetBounds(14, 530, 772, 50);
             Controls.Add(warn);
@@ -396,6 +594,7 @@ namespace GuckerlHelper
         void ExitApp()
         {
             reallyExit = true;
+            pv.Stop();
             tray.Visible = false;
             Application.Exit();
         }
@@ -467,6 +666,75 @@ namespace GuckerlHelper
             texts[i].Font = new Font("Segoe UI", 10f, state == "current" ? FontStyle.Bold : FontStyle.Regular);
         }
 
+        void ShowFrame()
+        {
+            Bitmap b = pv.TakeFrame();
+            if (b != null)
+            {
+                Image old = pic.Image;
+                pic.Image = b;
+                if (old != null) old.Dispose();
+            }
+            else if (previewUrl == null && pic.Image != null)
+            {
+                Image old = pic.Image;
+                pic.Image = null;
+                old.Dispose();
+            }
+        }
+
+        void UpdatePreview()
+        {
+            bool open = Visible && WindowState != FormWindowState.Minimized;
+            string url = null;
+            Cam cam = null;
+            if (previewCheck.Checked && open && list.SelectedItems.Count > 0)
+            {
+                string key = list.SelectedItems[0].Tag as string;
+                lock (Hub.Cams)
+                {
+                    if (key != null) Hub.Cams.TryGetValue(key, out cam);
+                }
+                if (cam != null) url = "http://" + cam.Ip + ":" + cam.Port + "/video?fps=8";
+            }
+            if (url == null)
+            {
+                if (previewUrl != null) pv.Stop();
+                previewUrl = null;
+            }
+            else if (url != previewUrl)
+            {
+                pv.Start(url);
+                previewUrl = url;
+            }
+
+            if (!previewCheck.Checked)
+            {
+                previewStatus.ForeColor = Color.Gray;
+                previewStatus.Text = "Vorschau ausgeschaltet.";
+            }
+            else if (list.SelectedItems.Count == 0)
+            {
+                previewStatus.ForeColor = Color.Gray;
+                previewStatus.Text = "Wähle links in der Liste eine Kamera aus.";
+            }
+            else if (pv.State == "ok")
+            {
+                previewStatus.ForeColor = Color.SeaGreen;
+                previewStatus.Text = "Bild kommt an: " + pv.Fps + " Bilder pro Sekunde";
+            }
+            else if (pv.State == "connecting")
+            {
+                previewStatus.ForeColor = Color.Gray;
+                previewStatus.Text = "Verbinde mit dem Handy ...";
+            }
+            else
+            {
+                previewStatus.ForeColor = Color.DarkRed;
+                previewStatus.Text = "Kein Bild vom Handy. Ist die App offen und im selben WLAN?";
+            }
+        }
+
         void Refresh_()
         {
             string sel = list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as string : null;
@@ -498,6 +766,8 @@ namespace GuckerlHelper
             for (int i = 0; i < 4; i++) { if (!done[i]) { cur = i; break; } }
             for (int i = 0; i < 4; i++)
                 SetStep(i, done[i] ? "done" : (i == cur ? "current" : "future"));
+
+            UpdatePreview();
 
             warn.Text = Hub.HttpError != null ? "Webserver konnte nicht starten (Port " + Hub.HttpPort + "): " + Hub.HttpError
                 : (Hub.UdpError != null ? "Suche im Netzwerk nicht möglich: " + Hub.UdpError

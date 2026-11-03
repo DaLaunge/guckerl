@@ -1,0 +1,1 @@
+The Windows helper now shows a live preview of the camera with a status line, even without OBS. OBS still receives the stream at the same time.

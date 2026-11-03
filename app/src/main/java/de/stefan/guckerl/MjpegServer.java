@@ -112,7 +112,7 @@ public class MjpegServer {
             if (path.startsWith("/audio")) {
                 streamAudio(out);
             } else if (path.startsWith("/video")) {
-                stream(out);
+                stream(out, fpsLimit(path));
             } else if (path.startsWith("/snapshot")) {
                 byte[] f;
                 synchronized (lock) {
@@ -188,12 +188,36 @@ public class MjpegServer {
         out.flush();
     }
 
-    private void stream(OutputStream out) throws IOException {
+    /** Optional "fps=N" query parameter: limits the frame rate of one viewer (for previews), 0 = unlimited. */
+    private static int fpsLimit(String path) {
+        int i = path.indexOf("fps=");
+        if (i < 0) return 0;
+        int j = i + 4, n = 0;
+        while (j < path.length() && Character.isDigit(path.charAt(j)) && n < 1000) {
+            n = n * 10 + (path.charAt(j) - '0');
+            j++;
+        }
+        return n;
+    }
+
+    private void stream(OutputStream out, int fps) throws IOException {
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n"
                 + "Cache-Control: no-cache\r\nConnection: close\r\n\r\n")
                 .getBytes(StandardCharsets.US_ASCII));
         long last = -1;
+        long minGap = fps > 0 ? 1000L / fps : 0;
+        long lastSent = 0;
         while (running) {
+            if (minGap > 0) {
+                long wait = lastSent + minGap - System.currentTimeMillis();
+                if (wait > 0) {
+                    try {
+                        Thread.sleep(wait);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                }
+            }
             byte[] f;
             synchronized (lock) {
                 while (running && seq == last) {
@@ -213,6 +237,7 @@ public class MjpegServer {
             out.write(f);
             out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
             out.flush();
+            lastSent = System.currentTimeMillis();
         }
     }
 }

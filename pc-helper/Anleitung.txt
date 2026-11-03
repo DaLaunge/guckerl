@@ -40,6 +40,13 @@ SCHRITT 2 – Kamera mit Namen anmelden
       Gib der Kamera einen Namen, z. B. "Küche".
    c) Im Programm erscheint die Kamera in der Liste "Gefundene Kameras".
       Der Schritt 1 im Programmfenster springt auf "OK".
+   d) Rechts im Fenster siehst du jetzt das Livebild der Kamera ("Vorschau")
+      und darunter "Bild kommt an: ... Bilder pro Sekunde". So weißt du
+      sofort, dass alles funktioniert – auch ganz ohne OBS.
+      Die Vorschau läuft nur, solange das Fenster offen ist, und belastet
+      das WLAN nur wenig (höchstens 8 Bilder pro Sekunde). OBS bekommt
+      gleichzeitig weiterhin das volle Bild. Mit dem Häkchen "Vorschau
+      anzeigen" kannst du sie ausschalten.
 
 SCHRITT 3 – Adresse kopieren
    a) Wähle die Kamera in der Liste aus (bei nur einer Kamera ist sie
@@ -83,6 +90,8 @@ PROGRAMM BEENDEN / FENSTER
 
 WENN ETWAS NICHT KLAPPT
 -----------------------
+   - Vorschau zeigt "Kein Bild vom Handy": Ist die Guckerl-App offen und ist
+     der Stream nicht pausiert (Play/Stop-Knopf)? Selbes WLAN?
    - Keine Kamera in der Liste: App auf dem Handy offen? Selber WLAN?
      Firewall-Abfrage mit "Zugriff zulassen" bestätigt? Manche Router
      blockieren die Verbindung zwischen Geräten (Gast-WLAN).

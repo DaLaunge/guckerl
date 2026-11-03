@@ -4,6 +4,17 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-11-03
+
+### Added
+- The Windows helper shows a live preview of the selected camera with a status line ("Bild kommt an: N Bilder pro Sekunde"),
+  so the user sees at once that the app works, even without OBS.
+- The video stream accepts an optional `?fps=N` parameter that limits the frame rate of a single viewer.
+  The helper's preview uses it (8 fps) so it adds little load to the WiFi; OBS keeps receiving the full stream at the same time.
+
+### Fixed
+- The helper's first step still said "WiFi-Cam-App" instead of "Guckerl-App".
+
 ## [1.0.2] - 2026-11-03
 
 ### Fixed
