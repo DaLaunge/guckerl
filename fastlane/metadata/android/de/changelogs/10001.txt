@@ -1,0 +1,1 @@
+Die Version steht jetzt in der Hilfe. Die Knöpfe "Hilfe" und "PC-Programm senden" sind gleich groß, und ihr Text wird nicht mehr abgeschnitten.

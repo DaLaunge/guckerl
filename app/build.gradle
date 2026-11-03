@@ -28,8 +28,9 @@ android {
         applicationId 'de.stefan.guckerl'
         minSdk 24
         targetSdk 36
-        versionCode 1
-        versionName '1.0'
+        // Semantic versioning: versionName MAJOR.MINOR.PATCH, versionCode = MAJOR*10000 + MINOR*100 + PATCH
+        versionCode 10001
+        versionName '1.0.1'
     }
 
     compileOptions {

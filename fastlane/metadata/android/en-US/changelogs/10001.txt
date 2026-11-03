@@ -1,0 +1,1 @@
+The version is now shown in the help dialog. The "Hilfe" and "PC-Programm senden" buttons are the same size and their text is no longer clipped.

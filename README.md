@@ -46,6 +46,22 @@ Store texts and the icon live in `fastlane/metadata/android/`. A draft of the F-
 [fdroiddata](https://gitlab.com/fdroid/fdroiddata). Screenshots can be added in
 `fastlane/metadata/android/<locale>/images/phoneScreenshots/`.
 
+## Versioning
+
+Guckerl uses [Semantic Versioning](https://semver.org/): `MAJOR.MINOR.PATCH`.
+
+- `versionName` in `app/build.gradle` is the human-readable version (for example `1.0.1`).
+- `versionCode` is derived from it: `MAJOR * 10000 + MINOR * 100 + PATCH` (so `1.0.1` is `10001`).
+- The version is shown in the app under *Menu > Hilfe*.
+- Every change is listed in [CHANGELOG.md](CHANGELOG.md).
+
+To publish a new version:
+
+1. Raise `versionName` and `versionCode` in `app/build.gradle`.
+2. Add a section to `CHANGELOG.md` and the texts `fastlane/metadata/android/{de,en-US}/changelogs/<versionCode>.txt`.
+3. Update `versionName`, `versionCode`, `commit` and `CurrentVersion*` in `fdroid/de.stefan.guckerl.yml`.
+4. Commit, then tag the commit `vMAJOR.MINOR.PATCH` (for example `v1.0.1`) and push the tag.
+
 ## License
 
 GPL-3.0-or-later, see [LICENSE](LICENSE).

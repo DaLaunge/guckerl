@@ -383,18 +383,14 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
         LinearLayout helpRow = new LinearLayout(this);
         helpRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button helpMenu = dropButton();
-        helpMenu.setText("Hilfe");
-        helpMenu.setGravity(Gravity.CENTER);
+        Button helpMenu = rowButton("Hilfe");
         helpMenu.setOnClickListener(v -> showHelp());
-        Button sendPc = dropButton();
-        sendPc.setText("PC-Programm senden");
-        sendPc.setGravity(Gravity.CENTER);
+        Button sendPc = rowButton("PC-Programm\nsenden");
         sendPc.setOnClickListener(v -> sendHelper());
-        LinearLayout.LayoutParams halfLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        halfLp.rightMargin = dp(6);
-        helpRow.addView(helpMenu, halfLp);
-        helpRow.addView(sendPc, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, dp(60), 1f);
+        leftLp.rightMargin = dp(6);
+        helpRow.addView(helpMenu, leftLp);
+        helpRow.addView(sendPc, new LinearLayout.LayoutParams(0, dp(60), 1f));
         content.addView(helpRow, spLp);
 
 
@@ -770,9 +766,24 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         b.setBackgroundColor(0xFF37474F);
         b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         b.setMinHeight(dp(46));
-        b.setPadding(dp(12), 0, dp(12), 0);
+        b.setPadding(dp(12), dp(6), dp(12), dp(6));
         b.setSingleLine(false);
         b.setMaxLines(3);
+        return b;
+    }
+
+    /** Centered button for a row of equally wide buttons; two lines of text fit without clipping. */
+    private Button rowButton(String text) {
+        Button b = dropButton();
+        b.setText(text);
+        b.setTextSize(15);
+        b.setGravity(Gravity.CENTER);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setPadding(dp(8), dp(6), dp(8), dp(6));
+        b.setMaxLines(2);
         return b;
     }
 
@@ -1478,6 +1489,16 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 .show();
     }
 
+    private String versionText() {
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+            return "Guckerl Version " + pi.versionName + " (Build " + code + ")";
+        } catch (Exception e) {
+            return "Guckerl";
+        }
+    }
+
     private void showHelp() {
         String ip = localIp();
         String base = "http://" + (ip == null ? "<WLAN-IP>" : ip) + ":" + PORT;
@@ -1485,13 +1506,13 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         int h = current != null ? current.getHeight() : 720;
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Mit OBS verbinden")
-                .setMessage("Handy und PC müssen im selben WLAN sein."
+                .setMessage(versionText() + BSN + BSN + "Handy und PC müssen im selben WLAN sein."
                         + BSN + BSN + "1. In OBS unter " + Q + "Quellen" + Q + " auf + tippen und " + Q + "Browser" + Q + " wählen."
                         + BSN + "2. Bei " + Q + "URL" + Q + " eintragen:" + BSN + base + "/"
                         + BSN + "3. Breite " + w + " und Höhe " + h + " eintragen, mit OK bestätigen."
                         + BSN + BSN + "Für den Ton in der Quelle " + Q + "Audio über OBS steuern" + Q + " aktivieren."
                         + BSN + BSN + "Alternative nur Bild: Medienquelle, " + Q + "Lokale Datei" + Q + " aus, Eingabe " + base + "/video"
-                        + BSN + BSN + "Feste Namen statt IP: Im Men\u00FC " + Q + "Programm f\u00FCr den PC senden" + Q
+                        + BSN + BSN + "Feste Namen statt IP: Im Men\u00FC " + Q + "PC-Programm senden" + Q
                         + " ausw\u00E4hlen und die Datei per Mail oder Messenger an den PC schicken.")
                 .setPositiveButton("OK", null)
                 .setNeutralButton("Feste IP-Adresse", (dlg, which) -> showFixedIpHelp())
