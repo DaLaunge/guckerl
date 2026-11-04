@@ -1,0 +1,1 @@
+Dim the display: once somebody is watching, the screen turns black and as dark as possible after 10 seconds. A tap wakes it, the stream keeps running. A switch in the menu decides whether the display is dimmed or stays bright.

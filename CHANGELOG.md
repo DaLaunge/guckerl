@@ -4,6 +4,15 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] - 2026-11-04
+
+### Added
+- Dimming: once somebody is watching the stream, the screen turns black and as dark as possible after 10 seconds.
+  A tap wakes it, and it wakes up by itself when nobody watches any more. On an OLED screen a black picture uses
+  almost no power; the app keeps streaming as before.
+- Switch "Display abdunkeln, wenn jemand zuschaut" in the menu (on by default): when it is off the display stays
+  fully bright.
+
 ## [1.6.0] - 2026-11-04
 
 ### Added
