@@ -27,6 +27,12 @@ public class MjpegServer {
     public static final int AUDIO_RATE = 48000;
 
     private volatile String infoName = "Guckerl";
+    private volatile String appVersion = "";
+
+    /** The app's version, reported by /info so that the PC helper can tell whether both parts fit together. */
+    public void setVersion(String version) {
+        appVersion = version == null ? "" : version.trim();
+    }
 
     /** The camera name that /info reports; the PC helper uses it to find the phone over any connection. */
     public void setInfoName(String name) {
@@ -123,7 +129,7 @@ public class MjpegServer {
             OutputStream out = socket.getOutputStream();
             if (path.startsWith("/info")) {
                 respond(out, "200 OK", "text/plain; charset=utf-8",
-                        ("GUCKERL1|" + infoName + "|" + port).getBytes(StandardCharsets.UTF_8));
+                        ("GUCKERL1|" + infoName + "|" + port + "|" + appVersion).getBytes(StandardCharsets.UTF_8));
             } else if (path.startsWith("/audio")) {
                 streamAudio(out);
             } else if (path.startsWith("/video")) {

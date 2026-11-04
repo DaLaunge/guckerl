@@ -4,6 +4,20 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] - 2026-11-04
+
+### Added
+- The Windows helper shows its version (window title) and the version of the phone's app, and says whether both fit
+  together ("Hilfsprogramm 1.8.0 · Handy-App 1.8.0 – passt"). The list has a new column "App". Both parts fit together
+  when major and minor version are equal; otherwise an orange note appears.
+- The phone reports its app version in the announcement message and on `/info`. The helper's own version is written
+  into the zip by the app's build (`Version.cs`), so it always equals the app's version.
+
+### Changed
+- `Start.bat` rebuilds the helper after an update (it compares `Version.cs` with the one the program was built from)
+  instead of only when the program is missing.
+- In the list, the status "nicht erreichbar" is shortened to "offline".
+
 ## [1.7.0] - 2026-11-04
 
 ### Added

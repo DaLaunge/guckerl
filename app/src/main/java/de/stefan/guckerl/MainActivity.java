@@ -636,7 +636,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 sock = new java.net.DatagramSocket();
                 sock.setBroadcast(true);
                 while (announcing) {
-                    byte[] msg = ("WIFICAM1|" + camName + "|" + PORT).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    byte[] msg = ("WIFICAM1|" + camName + "|" + PORT + "|" + versionName()).getBytes(java.nio.charset.StandardCharsets.UTF_8);
                     sendAnnounce(sock, msg);
                     Thread.sleep(2000);
                 }
@@ -1266,6 +1266,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         try {
             server = new MjpegServer(PORT);
             server.setInfoName(camName);
+            server.setVersion(versionName());
             server.start();
         } catch (Exception e) {
             server = null;
@@ -1728,6 +1729,14 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + BSN + BSN + "Tipp: Beschrifte jedes Handy mit seiner IP, damit du die Kameras in OBS zuordnen kannst.")
                 .setPositiveButton("OK", null)
                 .show();
+    }
+
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private String versionText() {

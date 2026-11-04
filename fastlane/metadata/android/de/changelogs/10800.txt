@@ -1,0 +1,1 @@
+Das Windows-Hilfsprogramm zeigt jetzt seine Version und die Version der Handy-App an und sagt, ob beide zusammenpassen. Das Handy meldet seine Version mit. Start.bat baut das Hilfsprogramm nach einem Update selbst neu.

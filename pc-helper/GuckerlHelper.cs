@@ -3,7 +3,7 @@
 // Guckerl Helper: finds Guckerl phones by name and gives OBS a fixed address per name.
 // OBS opens http://localhost:9000/<name>/ and gets the picture through this program, which pulls it from the phone
 // over the best connection (USB before WLAN) and switches by itself when a connection fails.
-// Build: csc /target:winexe /win32icon:guckerl.ico /out:GuckerlHelper.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll GuckerlHelper.cs
+// Build: csc /target:winexe /win32icon:guckerl.ico /out:GuckerlHelper.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll GuckerlHelper.cs Version.cs
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -38,6 +38,7 @@ namespace GuckerlHelper
     {
         public string Name;
         public string Slug;
+        public string Version = "";     // the version the phone's app reports
         public readonly Dictionary<string, CamPath> Paths = new Dictionary<string, CamPath>();
         public Relay Relay;
 
@@ -176,6 +177,36 @@ namespace GuckerlHelper
             }
         }
 
+        // ---------- versions ----------
+
+        /// <summary>The version of this program; it is written into Version.cs when the app is built.</summary>
+        public static string HelperVersion
+        {
+            get { return BuildInfo.Version; }
+        }
+
+        static int[] ParseVersion(string v)
+        {
+            if (string.IsNullOrEmpty(v)) return null;
+            string[] p = v.Split('.');
+            int major, minor;
+            if (p.Length < 2 || !int.TryParse(p[0], out major) || !int.TryParse(p[1], out minor)) return null;
+            return new int[] { major, minor };
+        }
+
+        /// <summary>
+        /// Both parts fit together when major and minor version are the same; the patch number may differ.
+        /// </summary>
+        /// <returns>1 = fits, -1 = does not fit (or the phone app is too old to report a version), 0 = cannot tell</returns>
+        public static int VersionFits(string phoneVersion)
+        {
+            int[] mine = ParseVersion(BuildInfo.Version);
+            if (mine == null) return 0;               // a development build of this program
+            int[] theirs = ParseVersion(phoneVersion);
+            if (theirs == null) return -1;
+            return theirs[0] == mine[0] && theirs[1] == mine[1] ? 1 : -1;
+        }
+
         // ---------- paths ----------
 
         static bool SameSubnet(IPAddress a, IPAddress b, IPAddress mask)
@@ -220,6 +251,11 @@ namespace GuckerlHelper
 
         public static void Register(string name, string ip, int port)
         {
+            Register(name, ip, port, null);
+        }
+
+        public static void Register(string name, string ip, int port, string version)
+        {
             string slug = Slug(name);
             lock (Cams)
             {
@@ -231,6 +267,7 @@ namespace GuckerlHelper
                     Cams[slug] = c;
                 }
                 c.Name = name;
+                if (!string.IsNullOrEmpty(version)) c.Version = version;
                 CamPath p;
                 if (!c.Paths.TryGetValue(ip, out p))
                 {
@@ -365,7 +402,7 @@ namespace GuckerlHelper
                     if (name.Length == 0) continue;
                     int port;
                     if (!int.TryParse(p[2], out port)) port = 8080;
-                    Register(name, ep.Address.ToString(), port);
+                    Register(name, ep.Address.ToString(), port, p.Length >= 4 ? p[3].Trim() : null);
                 }
                 catch (SocketException)
                 {
@@ -456,7 +493,7 @@ namespace GuckerlHelper
                     {
                         int port;
                         if (!int.TryParse(p[2].Trim(), out port)) port = 8080;
-                        if (p[1].Trim().Length > 0) Register(p[1].Trim(), ip, port);
+                        if (p[1].Trim().Length > 0) Register(p[1].Trim(), ip, port, p.Length >= 4 ? p[3].Trim() : null);
                     }
                 }
             }
@@ -1405,6 +1442,8 @@ namespace GuckerlHelper
         string previewUrl;
         Cam previewCam;
         CheckBox autoSwitch = new CheckBox();
+        Label versionLabel = new Label();
+        bool versionMismatch;
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         NotifyIcon tray = new NotifyIcon();
         bool reallyExit;
@@ -1429,7 +1468,7 @@ namespace GuckerlHelper
         public MainForm(bool startHidden)
         {
             this.startHidden = startHidden;
-            Text = "Guckerl Helper";
+            Text = "Guckerl Helper " + (Hub.VersionFits("0.0") == 0 ? "(Entwicklung)" : Hub.HelperVersion);
             ClientSize = new Size(1130, 590);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
@@ -1466,10 +1505,11 @@ namespace GuckerlHelper
             list.FullRowSelect = true;
             list.MultiSelect = false;
             list.HideSelection = false;
-            list.Columns.Add("Kamera", 120);
-            list.Columns.Add("Verbindung", 230);
-            list.Columns.Add("Adresse für OBS", 270);
-            list.Columns.Add("Status", 110);
+            list.Columns.Add("Kamera", 110);
+            list.Columns.Add("Verbindung", 215);
+            list.Columns.Add("Adresse für OBS", 245);
+            list.Columns.Add("App", 65);
+            list.Columns.Add("Status", 95);
             list.SetBounds(14, 328, 772, 140);
             list.DoubleClick += delegate { CopySelected(); };
             Controls.Add(list);
@@ -1501,6 +1541,11 @@ namespace GuckerlHelper
                 Settings.DirectMode = Hub.DirectMode;
             };
             Controls.Add(autoSwitch);
+
+            versionLabel.AutoSize = false;
+            versionLabel.SetBounds(430, 528, 356, 22);
+            versionLabel.TextAlign = ContentAlignment.MiddleRight;
+            Controls.Add(versionLabel);
 
             previewTitle.Text = "Vorschau";
             previewTitle.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
@@ -1858,6 +1903,31 @@ namespace GuckerlHelper
             }
         }
 
+        /// <summary>Shows the version of this program and of the selected phone's app, and whether they fit together.</summary>
+        void UpdateVersionInfo()
+        {
+            Cam c = null;
+            string key = list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as string
+                : (list.Items.Count > 0 ? list.Items[0].Tag as string : null);
+            lock (Hub.Cams)
+            {
+                if (key != null) Hub.Cams.TryGetValue(key, out c);
+            }
+            string mine = "Hilfsprogramm " + (Hub.VersionFits("0.0") == 0 ? "(Entwicklung)" : Hub.HelperVersion);
+            versionMismatch = false;
+            if (c == null)
+            {
+                versionLabel.ForeColor = Color.Gray;
+                versionLabel.Text = mine;
+                return;
+            }
+            int fit = Hub.VersionFits(c.Version);
+            string theirs = c.Version.Length > 0 ? c.Version : "älter";
+            versionLabel.Text = mine + "  ·  App " + theirs + (fit > 0 ? "  –  passt" : (fit < 0 ? "  –  passt nicht" : ""));
+            versionLabel.ForeColor = fit > 0 ? Color.SeaGreen : (fit < 0 ? Color.DarkOrange : Color.Gray);
+            versionMismatch = fit < 0;
+        }
+
         void Refresh_()
         {
             string sel = list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as string : null;
@@ -1869,7 +1939,11 @@ namespace GuckerlHelper
                 ListViewItem it = new ListViewItem(kv.Value.Name);
                 it.SubItems.Add(Hub.ConnectionText(kv.Value));
                 it.SubItems.Add(Hub.UrlFor(kv.Key));
-                it.SubItems.Add(online ? "online" : "nicht erreichbar");
+                it.SubItems.Add(kv.Value.Version.Length > 0 ? kv.Value.Version : "älter");
+                it.SubItems.Add(online ? "online" : "offline");
+                it.UseItemStyleForSubItems = false;
+                foreach (ListViewItem.ListViewSubItem si in it.SubItems) si.ForeColor = online ? Color.Black : Color.Gray;
+                if (Hub.VersionFits(kv.Value.Version) < 0) it.SubItems[3].ForeColor = Color.DarkOrange;
                 it.ForeColor = online ? Color.Black : Color.Gray;
                 it.Tag = kv.Key;
                 it.Selected = kv.Key == sel;
@@ -1890,12 +1964,17 @@ namespace GuckerlHelper
             for (int i = 0; i < 4; i++)
                 SetStep(i, done[i] ? "done" : (i == cur ? "current" : "future"));
 
+            UpdateVersionInfo();
             UpdatePreview();
 
+            warn.ForeColor = (Hub.HttpError != null || Hub.UdpError != null || list.Items.Count == 0 || !versionMismatch)
+                ? Color.DarkRed : Color.DarkOrange;
             warn.Text = Hub.HttpError != null ? "Webserver konnte nicht starten (Port " + Hub.HttpPort + "): " + Hub.HttpError
                 : (Hub.UdpError != null ? "Suche im Netzwerk nicht möglich: " + Hub.UdpError
                 : (list.Items.Count == 0 ? "Noch keine Kamera gefunden. Ist die App auf dem Handy offen und im selben WLAN? "
-                    + "Falls Windows nach der Firewall fragt: \"Zugriff zulassen\" für private Netzwerke bestätigen." : ""));
+                    + "Falls Windows nach der Firewall fragt: \"Zugriff zulassen\" für private Netzwerke bestätigen." : (versionMismatch
+                    ? "Hilfsprogramm und Handy-App haben nicht dieselbe Version. Sende das Hilfsprogramm in der App neu "
+                      + "(Menü \"PC-Programm senden\") oder aktualisiere die App, sonst können Funktionen fehlen." : "")));
         }
     }
 
