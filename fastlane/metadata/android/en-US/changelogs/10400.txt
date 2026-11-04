@@ -1,0 +1,1 @@
+Automatic switching between USB and WLAN: the Windows helper picks the best way to the phone (USB before WLAN) and switches by itself when one fails, OBS stays connected. The menu lists all addresses of the phone with the kind of connection. The phone is easier to find over USB tethering and hotspot.

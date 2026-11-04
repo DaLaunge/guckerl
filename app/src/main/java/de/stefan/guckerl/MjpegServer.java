@@ -26,6 +26,13 @@ public class MjpegServer {
 
     public static final int AUDIO_RATE = 48000;
 
+    private volatile String infoName = "Guckerl";
+
+    /** The camera name that /info reports; the PC helper uses it to find the phone over any connection. */
+    public void setInfoName(String name) {
+        infoName = name == null || name.trim().isEmpty() ? "Guckerl" : name.trim();
+    }
+
     private final List<BlockingQueue<byte[]>> audioClients = new CopyOnWriteArrayList<>();
     private final int port;
     private final Object lock = new Object();
@@ -114,7 +121,10 @@ public class MjpegServer {
             if (line == null) return;
             String path = line.split(" ").length > 1 ? line.split(" ")[1] : "/";
             OutputStream out = socket.getOutputStream();
-            if (path.startsWith("/audio")) {
+            if (path.startsWith("/info")) {
+                respond(out, "200 OK", "text/plain; charset=utf-8",
+                        ("GUCKERL1|" + infoName + "|" + port).getBytes(StandardCharsets.UTF_8));
+            } else if (path.startsWith("/audio")) {
                 streamAudio(out);
             } else if (path.startsWith("/video")) {
                 stream(out, fpsLimit(path));

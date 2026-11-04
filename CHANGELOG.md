@@ -4,6 +4,31 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-11-04
+
+### Added
+- Automatic switching between USB and WLAN: the Windows helper reaches a phone over several connections at once, chooses
+  the best one (USB before cable before WLAN) and switches by itself when a connection fails or a better one appears.
+  OBS stays connected: it always talks to `localhost`, and the helper relays picture and sound from the phone.
+  In a test with two simulated connections the stream continued within about a second, without OBS reconnecting.
+- The helper also finds phones whose broadcast messages do not arrive: it asks the PC's gateways (the phone is the
+  gateway with USB tethering and with its own hotspot) for the new `/info` page of the app.
+- The app's menu lists all addresses of the phone with the kind of connection (WLAN, hotspot, USB, LAN) and updates
+  them every second, for example when a USB cable is plugged in.
+- The helper's list shows the active connection and the other ways to reach the phone.
+- Option `--udp-port` for the helper (other port for the announcement messages, mainly for tests).
+
+### Changed
+- The helper relays the stream instead of redirecting OBS to the phone. A checkbox below the list turns the automatic
+  switching off and restores the old redirect. The phone now serves a single viewer (the helper) instead of several.
+- The preview's frame rate setting now sets how fast the phone sends while only the preview is open; while OBS is
+  connected the phone sends at full rate for both.
+- The counters under the preview show what arrives from the phone (the real connection), not the local relay.
+
+### Fixed
+- The message "Guckerl Helper läuft bereits" was shown as "l00E4uft".
+- The preview skips a picture it cannot decode instead of dropping the connection.
+
 ## [1.3.0] - 2026-11-04
 
 ### Added

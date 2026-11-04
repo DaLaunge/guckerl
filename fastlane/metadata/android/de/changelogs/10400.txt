@@ -1,0 +1,1 @@
+Automatische Umschaltung zwischen USB und WLAN: Das Windows-Hilfsprogramm wählt den besten Weg zum Handy (USB vor WLAN) und wechselt bei Ausfall selbst, OBS bleibt verbunden. Das Menü zeigt alle Adressen des Handys mit der Verbindungsart. Das Handy ist über USB-Tethering und Hotspot leichter zu finden.

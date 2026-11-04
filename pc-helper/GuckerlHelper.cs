@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 DaLaunge
 // Guckerl Helper: finds Guckerl phones by name and gives OBS a fixed address per name.
-// OBS opens http://localhost:9000/<name>/ and is redirected to the phone's current IP.
+// OBS opens http://localhost:9000/<name>/ and gets the picture through this program, which pulls it from the phone
+// over the best connection (USB before WLAN) and switches by itself when a connection fails.
 // Build: csc /target:winexe /win32icon:guckerl.ico /out:GuckerlHelper.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll GuckerlHelper.cs
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
+using System.Net.NetworkInformation;
 using Microsoft.Win32;
 using System.Net.Sockets;
 using System.Text;
@@ -16,12 +19,55 @@ using System.Windows.Forms;
 
 namespace GuckerlHelper
 {
+    /// <summary>One way to reach a phone (for example its USB or its WLAN address).</summary>
+    class CamPath
+    {
+        public string Ip;
+        public int Port = 8080;
+        public DateTime Seen = DateTime.MinValue;
+        public DateTime AliveSince = DateTime.MinValue;
+        public DateTime FailedUntil = DateTime.MinValue;
+        public string Kind = "";    // USB, LAN, WLAN or empty
+        public int Rank = 3;        // lower is preferred
+
+        public bool Alive { get { return (DateTime.Now - Seen).TotalSeconds < 8; } }
+        public string Label { get { return (Kind.Length > 0 ? Kind + " " : "") + Ip; } }
+    }
+
     class Cam
     {
         public string Name;
-        public string Ip;
-        public int Port;
-        public DateTime Seen;
+        public string Slug;
+        public readonly Dictionary<string, CamPath> Paths = new Dictionary<string, CamPath>();
+        public Relay Relay;
+
+        public string Ip
+        {
+            get
+            {
+                CamPath p = Hub.Pick(this, null);
+                return p != null ? p.Ip : Hub.LastKnown(this) == null ? "" : Hub.LastKnown(this).Ip;
+            }
+        }
+
+        public int Port
+        {
+            get
+            {
+                CamPath p = Hub.Pick(this, null);
+                if (p == null) p = Hub.LastKnown(this);
+                return p != null ? p.Port : 8080;
+            }
+        }
+
+        public DateTime Seen
+        {
+            get
+            {
+                CamPath p = Hub.LastKnown(this);
+                return p != null ? p.Seen : DateTime.MinValue;
+            }
+        }
     }
 
     static class Autostart
@@ -76,11 +122,13 @@ namespace GuckerlHelper
 
     static class Hub
     {
-        public const int UdpPort = 9876;
+        public static int UdpPort = 9876;     // where the phones announce themselves (--udp-port changes it)
         public static int HttpPort = 9000;
         public static string UdpError;
         public static string HttpError;
-        public static int Redirects;
+        public static int Redirects;        // browser or media sources of OBS that connected (the preview does not count)
+        public static bool DirectMode;      // true = redirect to the phone without switching (the old behaviour)
+        public static Action<CamPath> ClassifyHook;   // for tests
         public static readonly Dictionary<string, Cam> Cams = new Dictionary<string, Cam>();
 
         public static string Slug(string name)
@@ -128,6 +176,161 @@ namespace GuckerlHelper
             }
         }
 
+        // ---------- paths ----------
+
+        static bool SameSubnet(IPAddress a, IPAddress b, IPAddress mask)
+        {
+            byte[] x = a.GetAddressBytes(), y = b.GetAddressBytes(), m = mask.GetAddressBytes();
+            for (int i = 0; i < 4; i++)
+                if ((x[i] & m[i]) != (y[i] & m[i])) return false;
+            return true;
+        }
+
+        /// <summary>Tells by the PC's own network adapter whether an address is reached over USB, cable or WLAN.</summary>
+        static void Classify(CamPath p)
+        {
+            p.Kind = "";
+            p.Rank = 3;
+            if (ClassifyHook != null)
+            {
+                ClassifyHook(p);
+                return;
+            }
+            try
+            {
+                IPAddress ip = IPAddress.Parse(p.Ip);
+                foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    foreach (UnicastIPAddressInformation ua in ni.GetIPProperties().UnicastAddresses)
+                    {
+                        if (ua.Address.AddressFamily != AddressFamily.InterNetwork || ua.IPv4Mask == null) continue;
+                        if (!SameSubnet(ip, ua.Address, ua.IPv4Mask)) continue;
+                        string d = (ni.Description + " " + ni.Name).ToLowerInvariant();
+                        if (ni.NetworkInterfaceType == NetworkInterfaceType.Wireless80211) { p.Kind = "WLAN"; p.Rank = 2; }
+                        else if (d.Contains("rndis") || d.Contains("usb") || d.Contains("ncm") || d.Contains("remote ndis")) { p.Kind = "USB"; p.Rank = 0; }
+                        else if (ni.NetworkInterfaceType == NetworkInterfaceType.Ethernet
+                            || ni.NetworkInterfaceType == NetworkInterfaceType.GigabitEthernet) { p.Kind = "LAN"; p.Rank = 1; }
+                        return;
+                    }
+                }
+            }
+            catch (Exception) { }
+        }
+
+        public static void Register(string name, string ip, int port)
+        {
+            string slug = Slug(name);
+            lock (Cams)
+            {
+                Cam c;
+                if (!Cams.TryGetValue(slug, out c))
+                {
+                    c = new Cam();
+                    c.Slug = slug;
+                    Cams[slug] = c;
+                }
+                c.Name = name;
+                CamPath p;
+                if (!c.Paths.TryGetValue(ip, out p))
+                {
+                    p = new CamPath();
+                    p.Ip = ip;
+                    c.Paths[ip] = p;
+                }
+                DateTime now = DateTime.Now;
+                if (!p.Alive)
+                {
+                    p.AliveSince = now;
+                    Classify(p);
+                }
+                p.Port = port;
+                p.Seen = now;
+            }
+        }
+
+        public static CamPath LastKnown(Cam c)
+        {
+            lock (Cams)
+            {
+                CamPath last = null;
+                foreach (CamPath p in c.Paths.Values)
+                    if (last == null || p.Seen > last.Seen) last = p;
+                return last;
+            }
+        }
+
+        public static CamPath PathByIp(Cam c, string ip)
+        {
+            lock (Cams)
+            {
+                CamPath p;
+                return c.Paths.TryGetValue(ip, out p) ? p : null;
+            }
+        }
+
+        public static string PathLabel(Cam c, string ip)
+        {
+            CamPath p = PathByIp(c, ip);
+            return p != null ? p.Label : ip;
+        }
+
+        /// <summary>
+        /// The path to use. A better path (USB before cable before WLAN) is taken over only after it has been
+        /// reachable for a few seconds, so that the picture does not jump back and forth; a failed or vanished
+        /// path is left at once.
+        /// </summary>
+        public static CamPath Pick(Cam c, string currentIp)
+        {
+            lock (Cams)
+            {
+                DateTime now = DateTime.Now;
+                CamPath cur = null, best = null;
+                foreach (CamPath p in c.Paths.Values)
+                {
+                    if (!p.Alive || p.FailedUntil > now) continue;
+                    if (p.Ip == currentIp) cur = p;
+                    if (best == null || p.Rank < best.Rank || (p.Rank == best.Rank && p.Seen > best.Seen)) best = p;
+                }
+                if (cur != null && best != null && best != cur)
+                {
+                    bool betterAndStable = best.Rank < cur.Rank && (now - best.AliveSince).TotalSeconds >= 5;
+                    return betterAndStable ? best : cur;
+                }
+                return best;
+            }
+        }
+
+        public static string ConnectionText(Cam c)
+        {
+            lock (Cams)
+            {
+                Relay r = c.Relay;
+                string ip = r != null ? r.ActiveIp : "";
+                CamPath active = ip.Length > 0 ? PathByIp(c, ip) : null;
+                if (active == null) active = Pick(c, null);
+                if (active == null) active = LastKnown(c);
+                if (active == null) return "–";
+                StringBuilder sb = new StringBuilder(active.Label);
+                List<string> others = new List<string>();
+                foreach (CamPath p in c.Paths.Values)
+                    if (p != active && p.Alive) others.Add(p.Kind.Length > 0 ? p.Kind : p.Ip);
+                if (others.Count > 0) sb.Append("  (auch: " + string.Join(", ", others.ToArray()) + ")");
+                return sb.ToString();
+            }
+        }
+
+        public static Relay RelayFor(Cam c)
+        {
+            lock (Cams)
+            {
+                if (c.Relay == null) c.Relay = new Relay(c);
+                return c.Relay;
+            }
+        }
+
+        // ---------- discovery ----------
+
         public static void StartUdp()
         {
             Thread t = new Thread(UdpLoop);
@@ -162,15 +365,7 @@ namespace GuckerlHelper
                     if (name.Length == 0) continue;
                     int port;
                     if (!int.TryParse(p[2], out port)) port = 8080;
-                    Cam cam = new Cam();
-                    cam.Name = name;
-                    cam.Ip = ep.Address.ToString();
-                    cam.Port = port;
-                    cam.Seen = DateTime.Now;
-                    lock (Cams)
-                    {
-                        Cams[Slug(name)] = cam;
-                    }
+                    Register(name, ep.Address.ToString(), port);
                 }
                 catch (SocketException)
                 {
@@ -181,6 +376,94 @@ namespace GuckerlHelper
                 }
             }
         }
+
+        public static void StartProbe()
+        {
+            Thread t = new Thread(ProbeLoop);
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        static bool IsPrivate(IPAddress a)
+        {
+            byte[] b = a.GetAddressBytes();
+            return b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168);
+        }
+
+        static void AddTarget(List<string> l, IPAddress a)
+        {
+            if (a == null || a.AddressFamily != AddressFamily.InterNetwork || !IsPrivate(a)) return;
+            string s = a.ToString();
+            if (!l.Contains(s)) l.Add(s);
+        }
+
+        static bool RecentlySeen(string ip)
+        {
+            lock (Cams)
+            {
+                foreach (Cam c in Cams.Values)
+                {
+                    CamPath p;
+                    if (c.Paths.TryGetValue(ip, out p) && (DateTime.Now - p.Seen).TotalSeconds < 6) return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Also asks the PC's gateways (and DHCP servers) whether a phone answers there: with USB tethering or a hotspot
+        /// the phone is the gateway, so it is found even if the broadcast messages do not arrive.
+        /// </summary>
+        static void ProbeLoop()
+        {
+            while (true)
+            {
+                try
+                {
+                    List<string> targets = new List<string>();
+                    foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+                    {
+                        if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                        if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                        IPInterfaceProperties ipp = ni.GetIPProperties();
+                        foreach (GatewayIPAddressInformation g in ipp.GatewayAddresses) AddTarget(targets, g.Address);
+                        foreach (IPAddress d in ipp.DhcpServerAddresses) AddTarget(targets, d);
+                    }
+                    foreach (string ip in targets)
+                    {
+                        if (!RecentlySeen(ip)) Probe(ip);
+                    }
+                }
+                catch (Exception) { }
+                Thread.Sleep(3000);
+            }
+        }
+
+        static void Probe(string ip)
+        {
+            try
+            {
+                HttpWebRequest r = (HttpWebRequest)WebRequest.Create("http://" + ip + ":8080/info");
+                r.Proxy = null;
+                r.Timeout = 700;
+                r.ReadWriteTimeout = 700;
+                r.KeepAlive = false;
+                using (WebResponse resp = r.GetResponse())
+                using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                {
+                    string[] p = sr.ReadToEnd().Split('|');
+                    if (p.Length >= 3 && p[0] == "GUCKERL1")
+                    {
+                        int port;
+                        if (!int.TryParse(p[2].Trim(), out port)) port = 8080;
+                        if (p[1].Trim().Length > 0) Register(p[1].Trim(), ip, port);
+                    }
+                }
+            }
+            catch (Exception) { }
+        }
+
+        // ---------- web server ----------
 
         public static void StartHttp()
         {
@@ -213,8 +496,26 @@ namespace GuckerlHelper
                 {
                     return;
                 }
-                ThreadPool.QueueUserWorkItem(delegate { Handle(c); });
+                Thread t = new Thread(delegate() { Handle(c); });
+                t.IsBackground = true;
+                t.Start();
             }
+        }
+
+        static void Send(HttpListenerContext c, int status, string type, byte[] body)
+        {
+            c.Response.StatusCode = status;
+            c.Response.ContentType = type;
+            c.Response.ContentLength64 = body.Length;
+            c.Response.OutputStream.Write(body, 0, body.Length);
+            c.Response.Close();
+        }
+
+        static int QueryFps(HttpListenerContext c)
+        {
+            int n;
+            string v = c.Request.QueryString["fps"];
+            return v != null && int.TryParse(v, out n) && n > 0 && n <= 1000 ? n : 0;
         }
 
         static void Handle(HttpListenerContext c)
@@ -225,28 +526,112 @@ namespace GuckerlHelper
                 int i = rest.IndexOfAny(new char[] { '/', '?' });
                 string seg = i < 0 ? rest : rest.Substring(0, i);
                 string tail = i < 0 ? "" : rest.Substring(i);
-                if (tail.StartsWith("?")) tail = "/" + tail;
-                seg = Uri.UnescapeDataString(seg);
-                Cam cam = seg.Length == 0 ? null : Find(seg);
-                if (cam != null)
+                string query = "";
+                int q = tail.IndexOf('?');
+                if (q >= 0)
                 {
-                    Interlocked.Increment(ref Redirects);
+                    query = tail.Substring(q);
+                    tail = tail.Substring(0, q);
+                }
+                seg = Uri.UnescapeDataString(seg);
+
+                if (seg == "_status")
+                {
+                    Send(c, 200, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes(StatusText()));
+                    return;
+                }
+
+                Cam cam = seg.Length == 0 ? null : Find(seg);
+                if (cam == null)
+                {
+                    Send(c, seg.Length == 0 ? 200 : 404, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(IndexPage(seg)));
+                    return;
+                }
+
+                bool preview = c.Request.Headers["X-Guckerl-Preview"] != null;
+                if (DirectMode)
+                {
+                    CamPath p = Pick(cam, null);
+                    if (p == null)
+                    {
+                        Send(c, 503, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Kamera nicht erreichbar."));
+                        return;
+                    }
+                    if (!preview) Interlocked.Increment(ref Redirects);
                     c.Response.StatusCode = 302;
-                    c.Response.RedirectLocation = "http://" + cam.Ip + ":" + cam.Port + (tail.Length == 0 ? "/" : tail);
+                    c.Response.RedirectLocation = "http://" + p.Ip + ":" + p.Port + (tail.Length == 0 ? "/" : tail) + query;
                     c.Response.Close();
                     return;
                 }
-                c.Response.StatusCode = seg.Length == 0 ? 200 : 404;
-                byte[] body = Encoding.UTF8.GetBytes(IndexPage(seg));
-                c.Response.ContentType = "text/html; charset=utf-8";
-                c.Response.ContentLength64 = body.Length;
-                c.Response.OutputStream.Write(body, 0, body.Length);
-                c.Response.Close();
+
+                Relay relay = RelayFor(cam);
+                string t = tail.TrimEnd('/');
+                if (tail.Length == 0)
+                {
+                    c.Response.StatusCode = 302;
+                    c.Response.RedirectLocation = "/" + cam.Slug + "/" + query;
+                    c.Response.Close();
+                }
+                else if (t.Length == 0)
+                {
+                    if (!preview) Interlocked.Increment(ref Redirects);
+                    string page = "<!doctype html><meta charset=utf-8><title>" + WebUtility.HtmlEncode(cam.Name) + "</title>"
+                        + "<body style='margin:0;background:#000'><img src='video' style='width:100vw;height:100vh;object-fit:contain'>"
+                        + "<audio src='audio' autoplay></audio></body>";
+                    Send(c, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(page));
+                }
+                else if (t == "/video")
+                {
+                    if (!preview) Interlocked.Increment(ref Redirects);
+                    relay.ServeVideo(c, QueryFps(c));
+                }
+                else if (t == "/audio")
+                {
+                    relay.ServeAudio(c);
+                }
+                else if (t == "/snapshot")
+                {
+                    byte[] jpg = relay.Snapshot(4000);
+                    if (jpg == null) Send(c, 503, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("kein Bild"));
+                    else Send(c, 200, "image/jpeg", jpg);
+                }
+                else
+                {
+                    CamPath p = Pick(cam, null);
+                    if (p == null)
+                    {
+                        Send(c, 404, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("nicht gefunden"));
+                        return;
+                    }
+                    c.Response.StatusCode = 302;
+                    c.Response.RedirectLocation = "http://" + p.Ip + ":" + p.Port + tail + query;
+                    c.Response.Close();
+                }
             }
             catch (Exception)
             {
                 try { c.Response.Abort(); } catch (Exception) { }
             }
+        }
+
+        static string StatusText()
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (KeyValuePair<string, Cam> kv in Snapshot())
+            {
+                Cam c = kv.Value;
+                Relay r = c.Relay;
+                sb.Append(kv.Key + " | " + c.Name + " | active=" + (r != null ? r.ActiveIp : "") + " | state="
+                    + (r != null ? r.State : "none") + " | paths:");
+                lock (Cams)
+                {
+                    foreach (CamPath p in c.Paths.Values)
+                        sb.Append(" " + p.Ip + ":" + p.Port + "(" + p.Kind + ",rank" + p.Rank + ",alive=" + p.Alive
+                            + ",failed=" + (p.FailedUntil > DateTime.Now) + ")");
+                }
+                sb.Append("\n");
+            }
+            return sb.ToString();
         }
 
         static string IndexPage(string missing)
@@ -258,9 +643,473 @@ namespace GuckerlHelper
             sb.Append("<p>Gefundene Kameras:</p><ul>");
             foreach (KeyValuePair<string, Cam> kv in Snapshot())
                 sb.Append("<li><a style='color:#80d8ff' href='/" + kv.Key + "/'>" + WebUtility.HtmlEncode(kv.Value.Name)
-                    + "</a> (" + kv.Value.Ip + ")</li>");
+                    + "</a> (" + WebUtility.HtmlEncode(ConnectionText(kv.Value)) + ")</li>");
             sb.Append("</ul>");
             return sb.ToString();
+        }
+    }
+
+    static class Frames
+    {
+        static string ReadLine(Stream s)
+        {
+            StringBuilder sb = new StringBuilder();
+            while (true)
+            {
+                int b = s.ReadByte();
+                if (b < 0) return null;
+                if (b == 10) break;
+                if (b != 13) sb.Append((char)b);
+                if (sb.Length > 2000) return null;
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>Reads the next JPEG from a multipart MJPEG stream; null when the stream has ended.</summary>
+        public static byte[] Read(Stream s)
+        {
+            int len = -1;
+            while (true)
+            {
+                string line = ReadLine(s);
+                if (line == null) return null;
+                if (line.Length == 0)
+                {
+                    if (len >= 0) break;
+                    continue;
+                }
+                if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                    int.TryParse(line.Substring(15).Trim(), out len);
+            }
+            if (len <= 0 || len > 8000000) return null;
+            byte[] buf = new byte[len];
+            int off = 0;
+            while (off < len)
+            {
+                int n = s.Read(buf, off, len - off);
+                if (n <= 0) return null;
+                off += n;
+            }
+            return buf;
+        }
+
+        public static bool ReadFully(Stream s, byte[] buf, int count)
+        {
+            int off = 0;
+            while (off < count)
+            {
+                int n = s.Read(buf, off, count - off);
+                if (n <= 0) return false;
+                off += n;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Pulls one camera's picture and sound from the best path and hands them to any number of local viewers (OBS,
+    /// the preview). When the path fails or a better one appears it reconnects on its own, the viewers stay connected.
+    /// </summary>
+    class Relay
+    {
+        readonly Cam cam;
+        readonly object frameLock = new object();
+        byte[] frame;
+        long seq;
+
+        public volatile string State = "idle";          // idle, connecting, ok
+        public volatile string ActiveIp = "";
+        public volatile PreviewStats Stats = new PreviewStats();
+        public volatile int LastFrameTick = Environment.TickCount;
+
+        readonly object viewerLock = new object();
+        readonly Dictionary<int, int> viewerFps = new Dictionary<int, int>();   // viewer id -> wanted fps (0 = unlimited)
+        int nextViewerId;
+        DateTime lastViewerLeft = DateTime.Now;
+        Thread videoThread;
+
+        readonly object audioLock = new object();
+        readonly List<BlockingCollection<byte[]>> audioClients = new List<BlockingCollection<byte[]>>();
+        Thread audioThread;
+        volatile byte[] wavHeader;
+
+        public Relay(Cam cam)
+        {
+            this.cam = cam;
+        }
+
+        // ---------- video ----------
+
+        int AddViewer(int fps)
+        {
+            lock (viewerLock)
+            {
+                int id = ++nextViewerId;
+                viewerFps[id] = fps;
+                if (videoThread == null)
+                {
+                    videoThread = new Thread(VideoLoop);
+                    videoThread.IsBackground = true;
+                    videoThread.Start();
+                }
+                return id;
+            }
+        }
+
+        void RemoveViewer(int id)
+        {
+            lock (viewerLock)
+            {
+                viewerFps.Remove(id);
+                lastViewerLeft = DateTime.Now;
+            }
+        }
+
+        int ViewerCount
+        {
+            get { lock (viewerLock) { return viewerFps.Count; } }
+        }
+
+        bool NoViewersForAWhile()
+        {
+            lock (viewerLock) { return viewerFps.Count == 0 && (DateTime.Now - lastViewerLeft).TotalSeconds > 5; }
+        }
+
+        int lastWanted;
+
+        /// <summary>
+        /// The phone sends what the most demanding viewer wants (0 = unlimited). While nobody is connected for a
+        /// moment (a viewer reconnecting) the last rate is kept, so that the connection to the phone is not restarted.
+        /// </summary>
+        int WantedFps()
+        {
+            lock (viewerLock)
+            {
+                if (viewerFps.Count == 0) return lastWanted;
+                int max = 0;
+                bool unlimited = false;
+                foreach (int f in viewerFps.Values)
+                {
+                    if (f == 0) unlimited = true;
+                    if (f > max) max = f;
+                }
+                lastWanted = unlimited ? 0 : max;
+                return lastWanted;
+            }
+        }
+
+        void Publish(byte[] f)
+        {
+            lock (frameLock)
+            {
+                frame = f;
+                seq++;
+                Monitor.PulseAll(frameLock);
+            }
+            LastFrameTick = Environment.TickCount;
+        }
+
+        void VideoLoop()
+        {
+            string cur = null;
+            while (true)
+            {
+                if (ViewerCount == 0)
+                {
+                    if (NoViewersForAWhile())
+                    {
+                        State = "idle";
+                        ActiveIp = "";
+                        cur = null;
+                    }
+                    Thread.Sleep(200);
+                    continue;
+                }
+                CamPath path = Hub.Pick(cam, cur);
+                if (path == null)
+                {
+                    State = "connecting";
+                    ActiveIp = "";
+                    cur = null;
+                    Thread.Sleep(400);
+                    continue;
+                }
+                cur = path.Ip;
+                ActiveIp = path.Ip;
+                PullVideo(path);
+            }
+        }
+
+        void PullVideo(CamPath path)
+        {
+            int fps = WantedFps();
+            string url = "http://" + path.Ip + ":" + path.Port + "/video" + (fps > 0 ? "?fps=" + fps : "");
+            bool intentional = false;
+            int frames = 0;
+            long bytes = 0;
+            int maxGap = 0;
+            int prevTick = Environment.TickCount;
+            DateTime since = DateTime.Now;
+            State = "connecting";
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.Proxy = null;
+                req.KeepAlive = false;
+                req.Timeout = 4000;
+                req.ReadWriteTimeout = 3500;
+                using (WebResponse resp = req.GetResponse())
+                using (Stream raw = resp.GetResponseStream())
+                using (BufferedStream s = new BufferedStream(raw, 65536))
+                {
+                    while (true)
+                    {
+                        byte[] f = Frames.Read(s);
+                        if (f == null) break;
+                        State = "ok";
+                        int now = Environment.TickCount;
+                        if (frames > 0 && now - prevTick > maxGap) maxGap = now - prevTick;
+                        prevTick = now;
+                        bytes += f.Length;
+                        frames++;
+                        Publish(f);
+
+                        double secs = (DateTime.Now - since).TotalSeconds;
+                        if (secs >= 1.0)
+                        {
+                            PreviewStats st = new PreviewStats();
+                            st.Received = (int)Math.Round(frames / secs);
+                            st.Mbit = bytes * 8.0 / secs / 1000000.0;
+                            st.AvgKb = frames > 0 ? (int)(bytes / frames / 1024) : 0;
+                            st.MaxGapMs = maxGap;
+                            Stats = st;
+                            frames = 0;
+                            bytes = 0;
+                            maxGap = 0;
+                            since = DateTime.Now;
+                        }
+
+                        if (NoViewersForAWhile()) { intentional = true; return; }
+                        if (WantedFps() != fps) { intentional = true; return; }
+                        CamPath best = Hub.Pick(cam, path.Ip);
+                        if (best == null || best.Ip != path.Ip) { intentional = true; return; }
+                    }
+                }
+            }
+            catch (Exception) { }
+            finally
+            {
+                if (!intentional)
+                {
+                    // the stream ended or stalled: leave this path for a few seconds
+                    lock (Hub.Cams) { path.FailedUntil = DateTime.Now.AddSeconds(5); }
+                    State = "connecting";
+                    Stats = new PreviewStats();
+                }
+            }
+            if (!intentional) Thread.Sleep(300);
+        }
+
+        static readonly byte[] CrLf = new byte[] { 13, 10 };
+
+        public void ServeVideo(HttpListenerContext c, int fps)
+        {
+            int id = AddViewer(fps);
+            try
+            {
+                HttpListenerResponse r = c.Response;
+                r.ContentType = "multipart/x-mixed-replace; boundary=frame";
+                r.SendChunked = true;
+                r.Headers["Cache-Control"] = "no-cache";
+                Stream o = r.OutputStream;
+                long last = -1;
+                long minGap = fps > 0 ? 1000L / fps : 0;
+                long nextDue = 0;
+                while (true)
+                {
+                    byte[] f;
+                    long cur;
+                    lock (frameLock)
+                    {
+                        if (seq == last || frame == null) Monitor.Wait(frameLock, 2000);
+                        f = frame;
+                        cur = seq;
+                    }
+                    if (f == null) continue;
+                    bool fresh = cur != last;
+                    last = cur;
+                    if (minGap > 0 && fresh)
+                    {
+                        long now = DateTime.Now.Ticks / TimeSpan.TicksPerMillisecond;
+                        if (now < nextDue) continue;
+                        nextDue = Math.Max(nextDue, now - minGap) + minGap;
+                    }
+                    byte[] head = Encoding.ASCII.GetBytes("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + f.Length + "\r\n\r\n");
+                    o.Write(head, 0, head.Length);
+                    o.Write(f, 0, f.Length);
+                    o.Write(CrLf, 0, 2);
+                    o.Flush();
+                }
+            }
+            catch (Exception) { }
+            finally
+            {
+                RemoveViewer(id);
+                try { c.Response.Abort(); } catch (Exception) { }
+            }
+        }
+
+        public byte[] Snapshot(int waitMs)
+        {
+            int id = AddViewer(5);
+            try
+            {
+                DateTime end = DateTime.Now.AddMilliseconds(waitMs);
+                while (true)
+                {
+                    lock (frameLock)
+                    {
+                        if (frame != null && Environment.TickCount - LastFrameTick < 5000) return frame;
+                    }
+                    if (DateTime.Now > end) return null;
+                    Thread.Sleep(50);
+                }
+            }
+            finally
+            {
+                RemoveViewer(id);
+            }
+        }
+
+        // ---------- audio ----------
+
+        static byte[] DefaultWavHeader()
+        {
+            byte[] h = new byte[44];
+            Array.Copy(Encoding.ASCII.GetBytes("RIFF"), 0, h, 0, 4);
+            h[4] = h[5] = h[6] = h[7] = 0xFF;
+            Array.Copy(Encoding.ASCII.GetBytes("WAVEfmt "), 0, h, 8, 8);
+            h[16] = 16;
+            h[20] = 1;
+            h[22] = 1;
+            int rate = 48000;
+            h[24] = (byte)rate; h[25] = (byte)(rate >> 8); h[26] = (byte)(rate >> 16); h[27] = (byte)(rate >> 24);
+            int br = rate * 2;
+            h[28] = (byte)br; h[29] = (byte)(br >> 8); h[30] = (byte)(br >> 16); h[31] = (byte)(br >> 24);
+            h[32] = 2;
+            h[34] = 16;
+            Array.Copy(Encoding.ASCII.GetBytes("data"), 0, h, 36, 4);
+            h[40] = h[41] = h[42] = h[43] = 0xFF;
+            return h;
+        }
+
+        public void ServeAudio(HttpListenerContext c)
+        {
+            BlockingCollection<byte[]> q = new BlockingCollection<byte[]>(new ConcurrentQueue<byte[]>(), 100);
+            int videoId = AddViewer(5);     // keeps the connection to the phone open while someone listens
+            lock (audioLock)
+            {
+                audioClients.Add(q);
+                if (audioThread == null)
+                {
+                    audioThread = new Thread(AudioLoop);
+                    audioThread.IsBackground = true;
+                    audioThread.Start();
+                }
+            }
+            try
+            {
+                c.Response.ContentType = "audio/wav";
+                c.Response.SendChunked = true;
+                Stream o = c.Response.OutputStream;
+                DateTime end = DateTime.Now.AddSeconds(10);
+                while (wavHeader == null && DateTime.Now < end) Thread.Sleep(50);
+                byte[] h = wavHeader ?? DefaultWavHeader();
+                o.Write(h, 0, h.Length);
+                o.Flush();
+                while (true)
+                {
+                    byte[] chunk;
+                    if (!q.TryTake(out chunk, 2000)) continue;
+                    o.Write(chunk, 0, chunk.Length);
+                    o.Flush();
+                }
+            }
+            catch (Exception) { }
+            finally
+            {
+                lock (audioLock) { audioClients.Remove(q); }
+                RemoveViewer(videoId);
+                try { c.Response.Abort(); } catch (Exception) { }
+            }
+        }
+
+        int AudioViewers
+        {
+            get { lock (audioLock) { return audioClients.Count; } }
+        }
+
+        void Broadcast(byte[] chunk)
+        {
+            lock (audioLock)
+            {
+                foreach (BlockingCollection<byte[]> q in audioClients)
+                {
+                    if (!q.TryAdd(chunk))
+                    {
+                        byte[] drop;
+                        q.TryTake(out drop);
+                        q.TryAdd(chunk);
+                    }
+                }
+            }
+        }
+
+        void AudioLoop()
+        {
+            while (true)
+            {
+                string ip = ActiveIp;
+                CamPath path = ip.Length > 0 ? Hub.PathByIp(cam, ip) : null;
+                if (AudioViewers == 0 || path == null)
+                {
+                    Thread.Sleep(300);
+                    continue;
+                }
+                PullAudio(path);
+                Thread.Sleep(300);
+            }
+        }
+
+        void PullAudio(CamPath path)
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("http://" + path.Ip + ":" + path.Port + "/audio");
+                req.Proxy = null;
+                req.KeepAlive = false;
+                req.Timeout = 4000;
+                req.ReadWriteTimeout = 3500;
+                using (WebResponse resp = req.GetResponse())
+                using (Stream raw = resp.GetResponseStream())
+                using (BufferedStream s = new BufferedStream(raw, 16384))
+                {
+                    byte[] h = new byte[44];
+                    if (!Frames.ReadFully(s, h, 44)) return;
+                    if (wavHeader == null) wavHeader = h;
+                    byte[] buf = new byte[3840];
+                    while (true)
+                    {
+                        int n = s.Read(buf, 0, buf.Length);
+                        if (n <= 0) break;
+                        byte[] chunk = new byte[n];
+                        Buffer.BlockCopy(buf, 0, chunk, 0, n);
+                        Broadcast(chunk);
+                        if (AudioViewers == 0 || ActiveIp != path.Ip) return;
+                    }
+                }
+            }
+            catch (Exception) { }
         }
     }
 
@@ -347,6 +1196,7 @@ namespace GuckerlHelper
                     req.KeepAlive = false;
                     req.Timeout = 5000;
                     req.ReadWriteTimeout = 10000;
+                    req.Headers["X-Guckerl-Preview"] = "1";
                     r.Req = req;
                     using (WebResponse resp = req.GetResponse())
                     using (Stream raw = resp.GetResponseStream())
@@ -423,22 +1273,29 @@ namespace GuckerlHelper
                 lock (sync) { decode = run == r && latest == null; }
                 if (decode)
                 {
-                    Bitmap bmp;
-                    using (MemoryStream ms = new MemoryStream(buf))
-                    using (Image img = Image.FromStream(ms))
+                    Bitmap bmp = null;
+                    try
                     {
-                        bmp = new Bitmap(img);
+                        using (MemoryStream ms = new MemoryStream(buf))
+                        using (Image img = Image.FromStream(ms))
+                        {
+                            bmp = new Bitmap(img);
+                        }
                     }
-                    bool stored = false;
-                    lock (sync)
+                    catch (Exception) { }
+                    if (bmp != null)
                     {
-                        if (run == r && latest == null) { latest = bmp; stored = true; }
-                    }
-                    if (!stored) bmp.Dispose();
-                    else
-                    {
-                        Action cb = OnFrame;
-                        if (cb != null) cb();
+                        bool stored = false;
+                        lock (sync)
+                        {
+                            if (run == r && latest == null) { latest = bmp; stored = true; }
+                        }
+                        if (!stored) bmp.Dispose();
+                        else
+                        {
+                            Action cb = OnFrame;
+                            if (cb != null) cb();
+                        }
                     }
                 }
 
@@ -466,6 +1323,31 @@ namespace GuckerlHelper
     static class Settings
     {
         const string AppKey = @"Software\GuckerlHelper";
+
+        public static bool DirectMode
+        {
+            get
+            {
+                try
+                {
+                    using (RegistryKey k = Registry.CurrentUser.OpenSubKey(AppKey))
+                    {
+                        if (k != null && k.GetValue("DirectMode") != null) return Convert.ToInt32(k.GetValue("DirectMode")) != 0;
+                    }
+                }
+                catch (Exception) { }
+                return false;
+            }
+            set
+            {
+                try
+                {
+                    using (RegistryKey k = Registry.CurrentUser.CreateSubKey(AppKey))
+                        k.SetValue("DirectMode", value ? 1 : 0);
+                }
+                catch (Exception) { }
+            }
+        }
 
         public static int PreviewFps
         {
@@ -521,6 +1403,8 @@ namespace GuckerlHelper
         int shownTotal, shownPrev, shownFps;
         DateTime shownTime = DateTime.Now;
         string previewUrl;
+        Cam previewCam;
+        CheckBox autoSwitch = new CheckBox();
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         NotifyIcon tray = new NotifyIcon();
         bool reallyExit;
@@ -531,7 +1415,7 @@ namespace GuckerlHelper
 
         static readonly string[] StepText = new string[]
         {
-            "Schritt 1:  Öffne die Guckerl-App auf dem Handy (Handy und PC müssen im selben WLAN sein). "
+            "Schritt 1:  Öffne die Guckerl-App auf dem Handy (Handy und PC im selben WLAN oder per USB-Kabel verbunden). "
                 + "Tippe auf das Menü-Symbol (≡) und gib der Kamera einen Namen, zum Beispiel \"Küche\". "
                 + "Sobald die App offen ist, erscheint die Kamera unten in der Liste und rechts das Livebild.",
             "Schritt 2:  Wähle unten in der Liste deine Kamera aus und klicke auf \"Adresse kopieren\".",
@@ -582,9 +1466,9 @@ namespace GuckerlHelper
             list.FullRowSelect = true;
             list.MultiSelect = false;
             list.HideSelection = false;
-            list.Columns.Add("Kamera", 150);
-            list.Columns.Add("IP des Handys", 130);
-            list.Columns.Add("Adresse für OBS", 340);
+            list.Columns.Add("Kamera", 120);
+            list.Columns.Add("Verbindung", 230);
+            list.Columns.Add("Adresse für OBS", 270);
             list.Columns.Add("Status", 110);
             list.SetBounds(14, 328, 772, 140);
             list.DoubleClick += delegate { CopySelected(); };
@@ -606,6 +1490,17 @@ namespace GuckerlHelper
             quit.SetBounds(596, 480, 190, 40);
             quit.Click += delegate { ExitApp(); };
             Controls.Add(quit);
+
+            autoSwitch.Text = "Automatisch zwischen USB und WLAN umschalten (empfohlen)";
+            autoSwitch.AutoSize = true;
+            autoSwitch.Checked = !Hub.DirectMode;
+            autoSwitch.Location = new Point(14, 526);
+            autoSwitch.CheckedChanged += delegate
+            {
+                Hub.DirectMode = !autoSwitch.Checked;
+                Settings.DirectMode = Hub.DirectMode;
+            };
+            Controls.Add(autoSwitch);
 
             previewTitle.Text = "Vorschau";
             previewTitle.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
@@ -686,7 +1581,7 @@ namespace GuckerlHelper
             ApplyFpsToControls();
 
             warn.ForeColor = Color.DarkRed;
-            warn.SetBounds(14, 530, 772, 50);
+            warn.SetBounds(14, 552, 772, 34);
             Controls.Add(warn);
 
             tray.Icon = AppIcon();
@@ -861,8 +1756,14 @@ namespace GuckerlHelper
                     if (key != null) Hub.Cams.TryGetValue(key, out cam);
                 }
                 if (cam != null)
-                    url = "http://" + cam.Ip + ":" + cam.Port + "/video" + (fpsValue <= 60 ? "?fps=" + fpsValue : "");
+                {
+                    string q = fpsValue <= 60 ? "?fps=" + fpsValue : "";
+                    url = Hub.DirectMode
+                        ? "http://" + cam.Ip + ":" + cam.Port + "/video" + q
+                        : "http://localhost:" + Hub.HttpPort + "/" + cam.Slug + "/video" + q;
+                }
             }
+            previewCam = cam;
             if (url == null)
             {
                 if (previewUrl != null) pv.Stop();
@@ -887,8 +1788,10 @@ namespace GuckerlHelper
                 shownTime = DateTime.Now;
             }
 
-            bool ok = previewUrl != null && pv.State == "ok";
-            int silent = Environment.TickCount - pv.LastFrameTick;
+            Relay rl = (previewUrl != null && !Hub.DirectMode && previewCam != null) ? Hub.RelayFor(previewCam) : null;
+            string state = rl != null ? rl.State : pv.State;
+            bool ok = previewUrl != null && state == "ok";
+            int silent = Environment.TickCount - (rl != null ? rl.LastFrameTick : pv.LastFrameTick);
             if (!previewCheck.Checked)
             {
                 previewStatus.ForeColor = Color.Gray;
@@ -914,7 +1817,7 @@ namespace GuckerlHelper
                 previewStatus.ForeColor = Color.SeaGreen;
                 previewStatus.Text = "Bild kommt an.";
             }
-            else if (pv.State == "connecting")
+            else if (state == "connecting")
             {
                 previewStatus.ForeColor = Color.Gray;
                 previewStatus.Text = "Verbinde mit dem Handy ...";
@@ -925,12 +1828,13 @@ namespace GuckerlHelper
                 previewStatus.Text = "Kein Bild vom Handy. App offen, selbes WLAN?";
             }
 
-            PreviewStats st = pv.Stats;
+            PreviewStats st = rl != null ? rl.Stats : pv.Stats;
             if (ok && silent <= 3000 && st.Received > 0)
             {
                 string hint = "";
                 previewStats.ForeColor = Color.Black;
-                if (shownFps < st.Received * 0.8)
+                double expected = fpsValue <= 60 ? Math.Min(st.Received, fpsValue) : st.Received;
+                if (shownFps < expected * 0.8)
                 {
                     hint = "\nDer PC zeigt weniger an, als ankommt.";
                     previewStats.ForeColor = Color.DarkOrange;
@@ -940,7 +1844,9 @@ namespace GuckerlHelper
                     hint = "\nPausen im Datenstrom (WLAN?).";
                     previewStats.ForeColor = Color.DarkOrange;
                 }
-                previewStats.Text = "Empfangen : " + st.Received + " Bilder/s\n"
+                string way = rl != null && rl.ActiveIp.Length > 0 && previewCam != null
+                    ? "Verbindung: " + Hub.PathLabel(previewCam, rl.ActiveIp) + "\n" : "";
+                previewStats.Text = way + "Empfangen : " + st.Received + " Bilder/s\n"
                     + "Angezeigt : " + shownFps + " Bilder/s\n"
                     + "Datenrate : " + st.Mbit.ToString("0.0") + " Mbit/s (Ø " + st.AvgKb + " KB)\n"
                     + "Längste Pause: " + st.MaxGapMs + " ms" + hint;
@@ -961,7 +1867,7 @@ namespace GuckerlHelper
             {
                 bool online = (DateTime.Now - kv.Value.Seen).TotalSeconds < 10;
                 ListViewItem it = new ListViewItem(kv.Value.Name);
-                it.SubItems.Add(kv.Value.Ip);
+                it.SubItems.Add(Hub.ConnectionText(kv.Value));
                 it.SubItems.Add(Hub.UrlFor(kv.Key));
                 it.SubItems.Add(online ? "online" : "nicht erreichbar");
                 it.ForeColor = online ? Color.Black : Color.Gray;
@@ -1010,16 +1916,19 @@ namespace GuckerlHelper
                     return;
                 }
                 else if (args[i] == "--port" && i + 1 < args.Length) int.TryParse(args[i + 1], out Hub.HttpPort);
+                else if (args[i] == "--udp-port" && i + 1 < args.Length) int.TryParse(args[i + 1], out Hub.UdpPort);
             }
             bool created;
             Mutex mutex = new Mutex(true, "GuckerlHelper_single_" + Hub.HttpPort, out created);
             if (!created)
             {
-                if (!headless) MessageBox.Show("Guckerl Helper l00E4uft bereits (Symbol neben der Uhr).");
+                if (!headless) MessageBox.Show("Guckerl Helper l\u00E4uft bereits (Symbol neben der Uhr).");
                 return;
             }
+            Hub.DirectMode = Settings.DirectMode;
             Hub.StartUdp();
             Hub.StartHttp();
+            Hub.StartProbe();
             if (headless)
             {
                 Thread.Sleep(Timeout.Infinite);

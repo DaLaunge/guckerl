@@ -69,6 +69,39 @@ WEITERE HANDYS
    (Schritt 1 gilt nur einmal, das Programm ist ja schon eingerichtet).
 
 
+AUTOMATISCH ZWISCHEN USB UND WLAN UMSCHALTEN
+--------------------------------------------
+Das Programm kann das Handy über mehrere Wege gleichzeitig erreichen, zum
+Beispiel über das WLAN und über das USB-Kabel, und wählt selbst den besten:
+USB vor Netzwerkkabel vor WLAN. Fällt ein Weg aus, wechselt es nach wenigen
+Sekunden auf den anderen. OBS merkt davon nichts: Die Quelle bleibt verbunden,
+das Bild stockt nur kurz.
+
+   So nutzt du USB (einmalig einrichten):
+   1. Handy per USB-Kabel an den PC anschließen.
+   2. Am Handy USB-Tethering einschalten (Einstellungen > Netzwerk und Internet >
+      Hotspot und Tethering > USB-Tethering). Windows richtet dann selbst eine
+      neue Netzwerkverbindung ein.
+   3. Fertig. In der Liste "Gefundene Kameras" steht in der Spalte "Verbindung"
+      jetzt "USB ..." (und dahinter "auch: WLAN"). Ziehst du das Kabel ab,
+      läuft das Bild über WLAN weiter. Steckst du es wieder an, wechselt das
+      Programm nach etwa 5 Sekunden zurück auf USB.
+
+   Gut zu wissen:
+   - Die Adresse in OBS ändert sich nie. OBS verbindet sich immer mit diesem
+     PC (localhost); das Programm holt das Bild vom Handy und gibt es weiter.
+     Das kostet nur Millisekunden. Der Vorteil: Das Handy bedient nur einen
+     Zuschauer, auch wenn OBS und die Vorschau gleichzeitig laufen.
+   - Das Programm findet das Handy auch dann, wenn die Meldungen im Netzwerk
+     nicht ankommen: Es fragt zusätzlich bei den Netzwerk-Zugängen des PCs nach
+     (bei USB-Tethering und beim Handy-Hotspot ist das Handy selbst der Zugang).
+   - Das Häkchen "Automatisch zwischen USB und WLAN umschalten" unter der Liste
+     lässt sich ausschalten. Dann leitet das Programm OBS wie früher direkt zum
+     Handy weiter (ohne Umschalten). Das ist nur für Sonderfälle gedacht.
+   - Neue Version starten: Beende vorher das alte Programm ("Programm beenden"),
+     sonst bekommt es die Meldungen der Handys und die neue Version sieht nichts.
+
+
 VORSCHAU UND ÜBERTRAGUNG PRÜFEN (RUCKELT DAS BILD?)
 ---------------------------------------------------
 Mit der Vorschau kannst du prüfen, wie gut die Übertragung läuft:
@@ -120,8 +153,10 @@ WENN ETWAS NICHT KLAPPT
      blockieren die Verbindung zwischen Geräten (Gast-WLAN).
    - OBS zeigt kein Bild: Läuft das Programm? Stimmt der Name in der Adresse?
      Die Adresse steht immer in der Liste im Programm.
-   - Bild bricht ab, nachdem das Handy eine neue IP bekam: In OBS die Quelle
-     neu laden (Rechtsklick > Eigenschaften > OK). Die Adresse bleibt gleich.
+   - Bild bricht ab, nachdem das Handy eine neue IP bekam: Mit der automatischen
+     Umschaltung (Standard) holt sich das Programm das Bild nach wenigen
+     Sekunden selbst wieder. Hast du sie ausgeschaltet, lade in OBS die Quelle
+     neu (Rechtsklick > Eigenschaften > OK).
    - Nach dem Doppelklick auf Start.bat öffnet sich nichts: Beim allerersten
      Mal kann das einige Sekunden dauern. Passiert danach nichts, klicke
      noch einmal auf Start.bat.

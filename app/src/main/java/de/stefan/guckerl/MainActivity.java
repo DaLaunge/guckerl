@@ -112,6 +112,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             float dt = (now - prevTime) / 1000f;
             MjpegServer sv = server;
             if (sv != null) quality.update(sv.takeMinRatio());
+            if (streaming && urlView != null) {
+                String addr = addressText();
+                if (!addr.contentEquals(urlView.getText())) urlView.setText(addr);
+            }
             if (showFps && prevTime > 0 && dt > 0) {
                 fpsView.setText(String.format(java.util.Locale.US,
                         "Kamera    %.0f fps%nGesendet  %.0f fps%nBild      %d KB%nQualit\u00E4t  %d%s%nZuschauer %d",
@@ -326,10 +330,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         info.setTypeface(null, android.graphics.Typeface.BOLD);
         content.addView(info);
 
-        urlView = text("", 17, 0xFF80D8FF);
+        urlView = text("", 14, 0xFF80D8FF);
         urlView.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
         urlView.setTextIsSelectable(true);
-        urlView.setSingleLine(true);
+        urlView.setSingleLine(false);
         content.addView(urlView);
 
         nameView = text("", 15, 0xFF80D8FF);
@@ -519,6 +523,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                     String n = et.getText().toString().trim();
                     if (n.isEmpty()) return;
                     camName = n;
+                    if (server != null) server.setInfoName(n);
                     prefs.edit().putString("name", n).apply();
                     nameButton.setText("Name: " + camName + "  \u270E");
                     registerNsd();
@@ -1165,6 +1170,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         if (server != null) return;
         try {
             server = new MjpegServer(PORT);
+            server.setInfoName(camName);
             server.start();
         } catch (Exception e) {
             server = null;
@@ -1572,8 +1578,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
         info.setText("Stream läuft");
         info.setTextColor(0xFF69F0AE);
-        String ip = localIp();
-        urlView.setText(ip == null ? "Kein WLAN gefunden" : "http://" + ip + ":" + PORT + "/");
+        urlView.setText(addressText());
     }
 
     private static final String BSN = "\n";
@@ -1632,10 +1637,37 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + BSN + BSN + "Für den Ton in der Quelle " + Q + "Audio über OBS steuern" + Q + " aktivieren."
                         + BSN + BSN + "Alternative nur Bild: Medienquelle, " + Q + "Lokale Datei" + Q + " aus, Eingabe " + base + "/video"
                         + BSN + BSN + "Feste Namen statt IP: Im Men\u00FC " + Q + "PC-Programm senden" + Q
-                        + " ausw\u00E4hlen und die Datei per Mail oder Messenger an den PC schicken.")
+                        + " ausw\u00E4hlen und die Datei per Mail oder Messenger an den PC schicken."
+                        + BSN + BSN + "USB-Kabel: Am Handy USB-Tethering einschalten (Einstellungen > Netzwerk > Hotspot und Tethering)."
+                        + " Das Hilfsprogramm am PC schaltet dann automatisch zwischen USB und WLAN um.")
                 .setPositiveButton("OK", null)
                 .setNeutralButton("Feste IP-Adresse", (dlg, which) -> showFixedIpHelp())
                 .show();
+    }
+
+    /** One line per connection of the phone: WLAN, hotspot, USB or cable. */
+    private String addressText() {
+        StringBuilder sb = new StringBuilder();
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                String n = ni.getName().toLowerCase(java.util.Locale.ROOT);
+                String label;
+                if (n.startsWith("rndis") || n.startsWith("ncm") || n.startsWith("usb")) label = "USB";
+                else if (n.startsWith("wlan0")) label = "WLAN";
+                else if (n.startsWith("wlan") || n.startsWith("ap") || n.startsWith("swlan")) label = "Hotspot";
+                else if (n.startsWith("eth")) label = "LAN";
+                else continue;
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof Inet4Address && a.isSiteLocalAddress()) {
+                        if (sb.length() > 0) sb.append('\n');
+                        sb.append(label).append(": http://").append(a.getHostAddress()).append(':').append(PORT).append('/');
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return sb.length() == 0 ? "Kein Netzwerk gefunden" : sb.toString();
     }
 
     private static String localIp() {
