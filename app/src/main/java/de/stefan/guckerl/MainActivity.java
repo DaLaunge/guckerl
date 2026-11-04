@@ -426,10 +426,16 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         helpMenu.setOnClickListener(v -> showHelp());
         Button sendPc = rowButton("PC-Programm\nsenden");
         sendPc.setOnClickListener(v -> sendHelper());
-        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, dp(60), 1f);
-        leftLp.rightMargin = dp(6);
-        helpRow.addView(helpMenu, leftLp);
-        helpRow.addView(sendPc, new LinearLayout.LayoutParams(0, dp(60), 1f));
+        Button quitButton = rowButton("Beenden");
+        quitButton.setBackgroundColor(0xFF8C2B2B);
+        quitButton.setOnClickListener(v -> confirmQuit());
+        LinearLayout.LayoutParams gapLp = new LinearLayout.LayoutParams(0, dp(60), 1f);
+        gapLp.rightMargin = dp(6);
+        helpRow.addView(helpMenu, gapLp);
+        LinearLayout.LayoutParams gapLp2 = new LinearLayout.LayoutParams(0, dp(60), 1f);
+        gapLp2.rightMargin = dp(6);
+        helpRow.addView(sendPc, gapLp2);
+        helpRow.addView(quitButton, new LinearLayout.LayoutParams(0, dp(60), 1f));
         content.addView(helpRow, spLp);
 
 
@@ -907,13 +913,13 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private Button rowButton(String text) {
         Button b = dropButton();
         b.setText(text);
-        b.setTextSize(15);
+        b.setTextSize(13);
         b.setGravity(Gravity.CENTER);
         b.setMinWidth(0);
         b.setMinimumWidth(0);
         b.setMinHeight(0);
         b.setMinimumHeight(0);
-        b.setPadding(dp(8), dp(6), dp(8), dp(6));
+        b.setPadding(dp(4), dp(6), dp(4), dp(6));
         b.setMaxLines(2);
         return b;
     }
@@ -1056,6 +1062,30 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         startAudio();
         if (textureView.isAvailable()) openCamera();
         updateInfo();
+    }
+
+    private boolean quitting;
+
+    private void confirmQuit() {
+        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Guckerl beenden?")
+                .setMessage("Der Stream wird gestoppt, die Kamera und das Mikrofon werden freigegeben.")
+                .setPositiveButton("Beenden", (dlg, which) -> quitApp())
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
+    /** Closes the app completely: onPause stops the stream, camera and microphone; the process ends in onDestroy. */
+    private void quitApp() {
+        quitting = true;
+        finishAndRemoveTask();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        encoder.shutdownNow();
+        if (quitting) android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     @Override

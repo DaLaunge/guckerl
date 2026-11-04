@@ -4,6 +4,16 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-11-04
+
+### Added
+- Button "Beenden" in the bottom row of the menu (next to "Hilfe" and "PC-Programm senden"). After a confirmation it
+  stops the stream, releases the camera and the microphone, removes the app from the list of recent apps and ends
+  the process.
+
+### Changed
+- The three buttons in the bottom row are equally wide; their text is a little smaller so that nothing is clipped.
+
 ## [1.5.0] - 2026-11-04
 
 ### Added

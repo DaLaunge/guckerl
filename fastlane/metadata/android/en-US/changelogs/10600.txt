@@ -1,0 +1,1 @@
+New "Beenden" (quit) button in the menu: after a confirmation it stops the stream, releases camera and microphone and ends the app completely.
