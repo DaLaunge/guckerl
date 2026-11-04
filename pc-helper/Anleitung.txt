@@ -126,6 +126,22 @@ Mit der Vorschau kannst du prüfen, wie gut die Übertragung läuft:
    wenn du sie nicht brauchst. OBS ist davon nicht betroffen.
 
 
+MEHR ALS 30 BILDER PRO SEKUNDE
+------------------------------
+Die Guckerl-App filmt bis zu 60 Bilder pro Sekunde (Menü "Kamera-Bildrate").
+Bei wenig Licht fällt sie von selbst auf 30 zurück, damit das Bild nicht zu
+dunkel wird. Damit OBS die Bilder auch alle zeigt, braucht es zwei Einstellungen
+(die Namen weichen je nach OBS-Version etwas ab):
+   - OBS: Einstellungen > Video > "Allgemeine FPS-Werte" auf 60 stellen.
+   - Browser-Quelle: Rechtsklick > Eigenschaften > "Benutzerdefinierte
+     Bildrate verwenden" einschalten und 60 eintragen.
+   Standardmäßig arbeitet OBS mit 30 Bildern pro Sekunde und schneidet alles
+   darüber ab, egal wie schnell das Handy sendet.
+   Bei 60 Bildern pro Sekunde fließen doppelt so viele Daten. Reicht die
+   Verbindung nicht, senkt die automatische Bildqualität das Bild so weit,
+   dass es flüssig bleibt (siehe Bildqualität im Menü der App).
+
+
 TÄGLICHE BENUTZUNG
 ------------------
    1. Handy: Guckerl-App öffnen.

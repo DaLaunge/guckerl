@@ -1,0 +1,1 @@
+Die Kamera-Bildrate war im Code auf 30 begrenzt. Jetzt filmt die App bis zu 60 Bilder pro Sekunde (im Menü einstellbar) und fällt bei wenig Licht auf 30 zurück. Drei Umwandler-Threads halten damit Schritt.

@@ -4,6 +4,17 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-11-04
+
+### Added
+- Menu entry "Kamera-Bildrate" with "bis 60 FPS" (default) and "30 FPS". The choice is saved.
+
+### Changed
+- The camera's frame rate was limited to 30 fps in the code. It now goes up to 60 fps where the camera and the chosen
+  resolution allow it, and falls back to 30 fps in dim light so that the picture does not get too dark. A resolution
+  that cannot reach 60 fps keeps its own limit.
+- Three encoder threads instead of two, to keep up with 60 fps.
+
 ## [1.4.0] - 2026-11-04
 
 ### Added

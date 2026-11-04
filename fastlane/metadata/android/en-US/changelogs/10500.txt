@@ -1,0 +1,1 @@
+The camera frame rate was limited to 30 in the code. The app now films up to 60 frames per second (selectable in the menu) and falls back to 30 in dim light. Three encoder threads keep up with it.

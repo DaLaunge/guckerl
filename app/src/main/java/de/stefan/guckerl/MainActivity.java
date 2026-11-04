@@ -143,7 +143,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private TextView playLabel;
     private long lastIdleFrame;
     private android.util.Range<Integer> fpsRange;
-    private static final int ENCODERS = 2;
+    private static final int ENCODERS = 3;
+    private int camFpsCap = 60;
+    private Button camFpsButton;
     private final java.util.concurrent.atomic.AtomicInteger inflight = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.ExecutorService encoder = java.util.concurrent.Executors.newFixedThreadPool(ENCODERS, r -> {
         Thread t = new Thread(r, "jpeg-encoder");
@@ -226,6 +228,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             getWindow().setAttributes(wlp);
         }
         quality.setMode(prefs.getInt("quality", 0));
+        camFpsCap = prefs.getInt("camfps", 60);
         buildCamList();
         buildUi();
         hideSystemBars();
@@ -360,6 +363,13 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 qualityIndex(), i -> setQualityMode(QUALITY_MODES[i])));
         updateQualityButton();
         content.addView(qualityButton, spLp);
+
+        camFpsButton = dropButton();
+        camFpsButton.setOnClickListener(v -> pick("Kamera-Bildrate",
+                java.util.Arrays.asList("Bis 60 FPS (fl\u00FCssiger, braucht Licht)", "30 FPS (ruhig, auch bei wenig Licht)"),
+                camFpsCap >= 60 ? 0 : 1, i -> setCamFps(i == 0 ? 60 : 30)));
+        updateCamFpsButton();
+        content.addView(camFpsButton, spLp);
 
         camButton = dropButton();
         camButton.setOnClickListener(v -> {
@@ -1292,6 +1302,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             readZoomLimits(chars, cam.physical != null);
             loadSizes(map);
             current = sizes.get(sizeIndex);
+            fpsRange = chooseFpsRange(chars, map, current);
             fitPreview();
             cameraManager.openCamera(id, new CameraDevice.StateCallback() {
                 @Override
@@ -1345,7 +1356,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             SurfaceTexture st = textureView.getSurfaceTexture();
             st.setDefaultBufferSize(current.getWidth(), current.getHeight());
             Surface preview = new Surface(st);
-            reader = ImageReader.newInstance(current.getWidth(), current.getHeight(), ImageFormat.YUV_420_888, 4);
+            reader = ImageReader.newInstance(current.getWidth(), current.getHeight(), ImageFormat.YUV_420_888, ENCODERS + 2);
             reader.setOnImageAvailableListener(r -> {
                 Image img = r.acquireLatestImage();
                 if (img == null) return;
@@ -1469,18 +1480,39 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
     // ---- zoom ----
 
+    /** The camera's frame rate range: up to the chosen limit, and not more than the stream size can deliver. */
+    private android.util.Range<Integer> chooseFpsRange(CameraCharacteristics chars, StreamConfigurationMap map, Size size) {
+        android.util.Range<Integer>[] ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+        if (ranges == null || ranges.length == 0) return null;
+        int cap = camFpsCap;
+        try {
+            int m = FpsPicker.maxFps(map.getOutputMinFrameDuration(ImageFormat.YUV_420_888, size));
+            if (m > 0) cap = Math.min(cap, m);
+            int mp = FpsPicker.maxFps(map.getOutputMinFrameDuration(SurfaceTexture.class, size));
+            if (mp > 0) cap = Math.min(cap, mp);
+        } catch (Exception ignored) {
+        }
+        int[][] pairs = new int[ranges.length][];
+        for (int i = 0; i < ranges.length; i++) {
+            pairs[i] = new int[]{ranges[i].getLower(), ranges[i].getUpper()};
+        }
+        int[] p = FpsPicker.pick(pairs, cap);
+        return p == null ? null : new android.util.Range<>(p[0], p[1]);
+    }
+
+    private void setCamFps(int cap) {
+        camFpsCap = cap;
+        prefs.edit().putInt("camfps", cap).apply();
+        updateCamFpsButton();
+        restartCamera();
+    }
+
+    private void updateCamFpsButton() {
+        camFpsButton.setText("Kamera-Bildrate: " + (camFpsCap >= 60 ? "bis 60 FPS" : "30 FPS") + "  \u25BE");
+    }
+
     private void readZoomLimits(CameraCharacteristics chars, boolean physical) {
         fpsRange = null;
-        android.util.Range<Integer>[] ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
-        if (ranges != null) {
-            for (android.util.Range<Integer> r : ranges) {
-                if (r.getUpper() > 30) continue;
-                if (fpsRange == null || r.getUpper() > fpsRange.getUpper()
-                        || (r.getUpper().equals(fpsRange.getUpper()) && r.getLower() > fpsRange.getLower())) {
-                    fpsRange = r;
-                }
-            }
-        }
         sensorRect = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
         minZoom = 1f;
         maxZoom = 1f;
