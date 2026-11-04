@@ -110,11 +110,13 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             long now = android.os.SystemClock.elapsedRealtime();
             int c = camFrames.get(), sent = sentFrames.get();
             float dt = (now - prevTime) / 1000f;
+            MjpegServer sv = server;
+            if (sv != null) quality.update(sv.takeMinRatio());
             if (showFps && prevTime > 0 && dt > 0) {
-                MjpegServer sv = server;
                 fpsView.setText(String.format(java.util.Locale.US,
-                        "Kamera    %.0f fps%nGesendet  %.0f fps%nBild      %d KB%nZuschauer %d",
+                        "Kamera    %.0f fps%nGesendet  %.0f fps%nBild      %d KB%nQualit\u00E4t  %d%s%nZuschauer %d",
                         (c - prevCam) / dt, (sent - prevSent) / dt, lastJpegSize / 1024,
+                        quality.quality(), quality.isAuto() ? " (Auto)" : "",
                         sv != null ? sv.clientCount() : 0));
             }
             prevCam = c;
@@ -137,12 +139,24 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private TextView playLabel;
     private long lastIdleFrame;
     private android.util.Range<Integer> fpsRange;
-    private final java.util.concurrent.atomic.AtomicBoolean encoding = new java.util.concurrent.atomic.AtomicBoolean();
-    private final java.util.concurrent.ExecutorService encoder = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+    private static final int ENCODERS = 2;
+    private final java.util.concurrent.atomic.AtomicInteger inflight = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.ExecutorService encoder = java.util.concurrent.Executors.newFixedThreadPool(ENCODERS, r -> {
         Thread t = new Thread(r, "jpeg-encoder");
         t.setDaemon(true);
         return t;
     });
+    private final ThreadLocal<Nv21.Scratch> scratch = new ThreadLocal<Nv21.Scratch>() {
+        @Override
+        protected Nv21.Scratch initialValue() {
+            return new Nv21.Scratch();
+        }
+    };
+    private final Object publishLock = new Object();
+    private long lastPublishedTs;
+    private final QualityController quality = new QualityController();
+    private static final int[] QUALITY_MODES = {0, 90, 75, 55};
+    private Button qualityButton;
     private Thread audioThread;
     private volatile boolean audioRunning;
     private volatile boolean muted;
@@ -207,6 +221,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                     : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(wlp);
         }
+        quality.setMode(prefs.getInt("quality", 0));
         buildCamList();
         buildUi();
         hideSystemBars();
@@ -334,6 +349,13 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             }
         }));
         content.addView(sizeButton, spLp);
+
+        qualityButton = dropButton();
+        qualityButton.setOnClickListener(v -> pick("Bildqualit\u00E4t",
+                java.util.Arrays.asList("Auto (empfohlen)", "Hoch (90)", "Mittel (75)", "Niedrig (55)"),
+                qualityIndex(), i -> setQualityMode(QUALITY_MODES[i])));
+        updateQualityButton();
+        content.addView(qualityButton, spLp);
 
         camButton = dropButton();
         camButton.setOnClickListener(v -> {
@@ -834,6 +856,24 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         return b;
     }
 
+    private int qualityIndex() {
+        for (int i = 0; i < QUALITY_MODES.length; i++) {
+            if (QUALITY_MODES[i] == quality.mode()) return i;
+        }
+        return 0;
+    }
+
+    private void setQualityMode(int mode) {
+        quality.setMode(mode);
+        prefs.edit().putInt("quality", mode).apply();
+        updateQualityButton();
+    }
+
+    private void updateQualityButton() {
+        String[] names = {"Auto", "Hoch", "Mittel", "Niedrig"};
+        qualityButton.setText("Qualit\u00E4t: " + names[qualityIndex()] + "  \u25BE");
+    }
+
     private Button dropButton() {
         Button b = new Button(this);
         b.setAllCaps(false);
@@ -1299,37 +1339,26 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             SurfaceTexture st = textureView.getSurfaceTexture();
             st.setDefaultBufferSize(current.getWidth(), current.getHeight());
             Surface preview = new Surface(st);
-            reader = ImageReader.newInstance(current.getWidth(), current.getHeight(), ImageFormat.YUV_420_888, 3);
+            reader = ImageReader.newInstance(current.getWidth(), current.getHeight(), ImageFormat.YUV_420_888, 4);
             reader.setOnImageAvailableListener(r -> {
                 Image img = r.acquireLatestImage();
                 if (img == null) return;
                 camFrames.incrementAndGet();
-                try {
-                    MjpegServer sv = server;
-                    long now = System.currentTimeMillis();
-                    boolean wanted = sv != null && !sv.isPaused() && (sv.clientCount() > 0 || now - lastIdleFrame > 1000);
-                    if (!wanted || !encoding.compareAndSet(false, true)) return;
-                    lastIdleFrame = now;
-                    final int w = img.getWidth(), h = img.getHeight();
-                    final byte[] nv21 = toNv21(img);
-                    encoder.execute(() -> {
-                        try {
-                            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream(w * h / 4);
-                            new android.graphics.YuvImage(nv21, ImageFormat.NV21, w, h, null)
-                                    .compressToJpeg(new Rect(0, 0, w, h), 80, bos);
-                            MjpegServer cur = server;
-                            if (cur != null) {
-                                byte[] jpg = bos.toByteArray();
-                                cur.publish(jpg);
-                                lastJpegSize = jpg.length;
-                                sentFrames.incrementAndGet();
-                            }
-                        } finally {
-                            encoding.set(false);
-                        }
-                    });
-                } finally {
+                MjpegServer sv = server;
+                long now = System.currentTimeMillis();
+                boolean wanted = sv != null && !sv.isPaused() && (sv.clientCount() > 0 || now - lastIdleFrame > 1000);
+                if (!wanted || inflight.get() >= ENCODERS) {
                     img.close();
+                    return;
+                }
+                inflight.incrementAndGet();
+                lastIdleFrame = now;
+                final Image frame = img;
+                try {
+                    encoder.execute(() -> encode(frame));
+                } catch (RuntimeException e) {
+                    inflight.decrementAndGet();
+                    frame.close();
                 }
             }, handler);
 
@@ -1376,30 +1405,44 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
-    private static byte[] toNv21(Image img) {
-        int w = img.getWidth(), h = img.getHeight();
-        byte[] out = new byte[w * h * 3 / 2];
-        Image.Plane yp = img.getPlanes()[0], up = img.getPlanes()[1], vp = img.getPlanes()[2];
-        ByteBuffer yb = yp.getBuffer(), ub = up.getBuffer(), vb = vp.getBuffer();
-        int ys = yp.getRowStride();
-        if (ys == w) {
-            yb.get(out, 0, w * h);
-        } else {
-            for (int row = 0; row < h; row++) {
-                yb.position(row * ys);
-                yb.get(out, row * w, w);
+    /** Runs on an encoder thread: converts one camera image to JPEG and hands it to the server. */
+    private void encode(Image image) {
+        Image img = image;
+        try {
+            final int w = img.getWidth(), h = img.getHeight();
+            final long ts = img.getTimestamp();
+            Image.Plane[] p = img.getPlanes();
+            byte[] nv21 = Nv21.convert(w, h,
+                    p[0].getBuffer(), p[0].getRowStride(),
+                    p[1].getBuffer(), p[1].getRowStride(), p[1].getPixelStride(),
+                    p[2].getBuffer(), p[2].getRowStride(), p[2].getPixelStride(),
+                    scratch.get());
+            img.close();
+            img = null;
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream(w * h / 4);
+            new android.graphics.YuvImage(nv21, ImageFormat.NV21, w, h, null)
+                    .compressToJpeg(new Rect(0, 0, w, h), quality.quality(), bos);
+            byte[] jpg = bos.toByteArray();
+            MjpegServer cur = server;
+            if (cur == null) return;
+            synchronized (publishLock) {
+                if (ts <= lastPublishedTs) return;   // an older frame that finished late
+                lastPublishedTs = ts;
+                cur.publish(jpg);
             }
-        }
-        int us = up.getRowStride(), ups = up.getPixelStride();
-        int vs = vp.getRowStride(), vps = vp.getPixelStride();
-        int o = w * h;
-        for (int r = 0; r < h / 2; r++) {
-            for (int c = 0; c < w / 2; c++) {
-                out[o++] = vb.get(r * vs + c * vps);
-                out[o++] = ub.get(r * us + c * ups);
+            lastJpegSize = jpg.length;
+            sentFrames.incrementAndGet();
+        } catch (Exception ignored) {
+            // the reader can be closed while a frame is still being converted
+        } finally {
+            if (img != null) {
+                try {
+                    img.close();
+                } catch (Exception ignored) {
+                }
             }
+            inflight.decrementAndGet();
         }
-        return out;
     }
 
     private void closeCamera() {

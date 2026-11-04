@@ -1,0 +1,1 @@
+Automatic image quality: on a tight connection the app lowers the JPEG quality and delivers many more frames per second. Fixed levels High, Medium, Low in the menu. Conversion and compression now run on two threads of their own, and the send buffer is smaller.

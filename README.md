@@ -9,7 +9,8 @@ Guckerl macht aus einem Android-Handy eine kabellose WiFi-Webcam für OBS (Bild 
 
 - MJPEG video stream and separate WAV audio stream over the local network
 - Full-screen preview with crosshair, pinch to zoom, automatic wide-angle switching
-- Choose camera and resolution, mute button, FPS display, pause without disconnecting OBS
+- Choose camera, resolution and image quality (automatic, adapts to the connection), mute button, FPS display,
+  pause without disconnecting OBS
 - Several phones at once, each with its own name
 - Optional Windows helper (`pc-helper/`) that gives every camera a fixed, named address
   (`http://localhost:9000/<name>/`) so OBS keeps working when the phone's IP changes.

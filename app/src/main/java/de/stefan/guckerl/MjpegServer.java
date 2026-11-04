@@ -103,6 +103,11 @@ public class MjpegServer {
         clients.incrementAndGet();
         try (Socket socket = s) {
             socket.setTcpNoDelay(true);
+            // a small send buffer keeps the delay low and makes a slow viewer noticeable at once
+            try {
+                socket.setSendBufferSize(96 * 1024);
+            } catch (Exception ignored) {
+            }
             BufferedReader in = new BufferedReader(
                     new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
             String line = in.readLine();
@@ -200,6 +205,27 @@ public class MjpegServer {
         return n;
     }
 
+    private final Object statLock = new Object();
+    private float minRatio = -1f;
+
+    private void reportRatio(float ratio) {
+        synchronized (statLock) {
+            if (minRatio < 0f || ratio < minRatio) minRatio = ratio;
+        }
+    }
+
+    /**
+     * Lowest share of the produced frames that a full-rate viewer received since the last call (0..1),
+     * or -1 if no full-rate viewer reported anything. Preview viewers with a frame rate limit are not counted.
+     */
+    public float takeMinRatio() {
+        synchronized (statLock) {
+            float r = minRatio;
+            minRatio = -1f;
+            return r;
+        }
+    }
+
     private void stream(OutputStream out, int fps) throws IOException {
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n"
                 + "Cache-Control: no-cache\r\nConnection: close\r\n\r\n")
@@ -207,9 +233,13 @@ public class MjpegServer {
         long last = -1;
         long minGap = fps > 0 ? 1000L / fps : 0;
         long nextDue = 0;
+        int delivered = 0, skipped = 0;
+        long windowStart = System.currentTimeMillis();
         while (running) {
             byte[] f;
+            long prevSeq;
             synchronized (lock) {
+                prevSeq = last;
                 while (running && seq == last) {
                     try {
                         lock.wait(2000);
@@ -227,12 +257,23 @@ public class MjpegServer {
                 long now = System.currentTimeMillis();
                 if (now < nextDue) continue;
                 nextDue = Math.max(nextDue, now - minGap) + minGap;
+            } else if (prevSeq >= 0 && last != prevSeq) {
+                // full-rate viewer: count frames that were produced while this viewer was still busy
+                skipped += (int) Math.max(0, last - prevSeq - 1);
+                delivered++;
             }
             out.write(("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + f.length + "\r\n\r\n")
                     .getBytes(StandardCharsets.US_ASCII));
             out.write(f);
             out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
             out.flush();
+            long now = System.currentTimeMillis();
+            if (minGap == 0 && now - windowStart >= 1000) {
+                if (delivered + skipped >= 5) reportRatio(delivered / (float) (delivered + skipped));
+                delivered = 0;
+                skipped = 0;
+                windowStart = now;
+            }
         }
     }
 }

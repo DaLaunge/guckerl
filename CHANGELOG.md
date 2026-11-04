@@ -4,6 +4,23 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-11-04
+
+### Added
+- Automatic image quality: the phone watches how many frames the connected viewers can take. When the connection is
+  too slow it lowers the JPEG quality (down to 25), and when the viewers keep up it raises it again in steps (up to 90).
+  In a simulated 5 Mbit/s link this raised the delivered frame rate from about 6 to about 19 frames per second.
+- Menu entry "Qualität" with the fixed levels Hoch (90), Mittel (75) and Niedrig (55) next to "Auto". The choice is saved
+  and the current quality is shown in the FPS display.
+
+### Changed
+- Converting and compressing the camera images no longer happens on the camera thread. Two encoder threads work in
+  parallel, and a frame that finishes late is dropped instead of being sent after a newer one.
+- The server uses a small send buffer. A slow viewer is noticed at once and old frames no longer pile up in the buffer,
+  which keeps the delay low.
+- The chroma planes are converted from block copies instead of sample by sample. On a desktop Java this is not faster
+  (0.3 ms for a 720p frame), the result is identical; the gain on phones comes from the separate threads.
+
 ## [1.2.0] - 2026-11-04
 
 ### Added
