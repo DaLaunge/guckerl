@@ -112,6 +112,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             float dt = (now - prevTime) / 1000f;
             MjpegServer sv = server;
             if (sv != null) quality.update(sv.takeMinRatio());
+            boolean watched = sv != null && sv.clientCount() > 0;
+            int delay = dimEnabled ? DIM_AFTER_SECONDS : 0;
+            if (!dimmed && delay > 0 && watched && now - lastTouch > delay * 1000L) setDimmed(true);
+            else if (dimmed && (!watched || delay == 0)) setDimmed(false);
             if (streaming && urlView != null) {
                 String addr = addressText();
                 if (!addr.contentEquals(urlView.getText())) urlView.setText(addr);
@@ -229,6 +233,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
         quality.setMode(prefs.getInt("quality", 0));
         camFpsCap = prefs.getInt("camfps", 60);
+        dimEnabled = prefs.getBoolean("dim", true);
         buildCamList();
         buildUi();
         hideSystemBars();
@@ -370,6 +375,17 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 camFpsCap >= 60 ? 0 : 1, i -> setCamFps(i == 0 ? 60 : 30)));
         updateCamFpsButton();
         content.addView(camFpsButton, spLp);
+
+        LinearLayout.LayoutParams dimLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
+        dimLp.topMargin = dp(8);
+        content.addView(switchItem("Display abdunkeln, wenn jemand zuschaut", dimEnabled, on -> {
+            dimEnabled = on;
+            prefs.edit().putBoolean("dim", on).apply();
+            setDimmed(false);
+            lastTouch = android.os.SystemClock.elapsedRealtime();
+            flash(on ? "Display wird abgedunkelt" : "Display bleibt hell", on ? 0xFF2E7D32 : 0xFF455A64);
+        }), dimLp);
 
         camButton = dropButton();
         camButton.setOnClickListener(v -> {
@@ -514,6 +530,21 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         flp.leftMargin = dp(12);
         flp.topMargin = dp(12);
         root.addView(fpsView, flp);
+
+        dimOverlay = new FrameLayout(this);
+        dimOverlay.setBackgroundColor(0xFF000000);
+        dimOverlay.setClickable(true);
+        dimOverlay.setVisibility(View.GONE);
+        TextView dimHint = text("Antippen zum Aufwecken", 14, 0xFF2A2A2A);
+        dimHint.setGravity(Gravity.CENTER);
+        dimOverlay.addView(dimHint, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        dimOverlay.setOnClickListener(v -> {
+            setDimmed(false);
+            lastTouch = android.os.SystemClock.elapsedRealtime();
+        });
+        root.addView(dimOverlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         applyScreenOn();
         setContentView(root);
@@ -1058,6 +1089,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         registerNsd();
         startAnnounce();
         prevTime = 0;
+        setDimmed(false);
+        lastTouch = android.os.SystemClock.elapsedRealtime();
         ui.post(fpsTick);
         startAudio();
         if (textureView.isAvailable()) openCamera();
@@ -1065,6 +1098,28 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     }
 
     private boolean quitting;
+
+    // ---- dimming: once somebody watches, the screen turns black and as dark as possible ----
+    private static final int DIM_AFTER_SECONDS = 10;
+    private boolean dimEnabled = true;       // the switch in the menu: dim when somebody watches, or stay bright
+    private boolean dimmed;
+    private long lastTouch = android.os.SystemClock.elapsedRealtime();
+    private FrameLayout dimOverlay;
+
+    private void setDimmed(boolean on) {
+        if (dimmed == on || dimOverlay == null) return;
+        dimmed = on;
+        dimOverlay.setVisibility(on ? View.VISIBLE : View.GONE);
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = on ? 0.01f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        getWindow().setAttributes(lp);
+    }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        lastTouch = android.os.SystemClock.elapsedRealtime();
+    }
 
     private void confirmQuit() {
         new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
@@ -1701,7 +1756,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + BSN + BSN + "Feste Namen statt IP: Im Men\u00FC " + Q + "PC-Programm senden" + Q
                         + " ausw\u00E4hlen und die Datei per Mail oder Messenger an den PC schicken."
                         + BSN + BSN + "USB-Kabel: Am Handy USB-Tethering einschalten (Einstellungen > Netzwerk > Hotspot und Tethering)."
-                        + " Das Hilfsprogramm am PC schaltet dann automatisch zwischen USB und WLAN um.")
+                        + " Das Hilfsprogramm am PC schaltet dann automatisch zwischen USB und WLAN um."
+                        + BSN + BSN + "Display: Sobald jemand zuschaut, wird der Bildschirm nach kurzer Zeit schwarz und so dunkel wie m\u00F6glich."
+                        + " Antippen weckt ihn. Das spart Strom und Hitze; die App streamt weiter. Mit dem Schalter im Men\u00FC"
+                        + " bleibt das Display stattdessen dauerhaft hell.")
                 .setPositiveButton("OK", null)
                 .setNeutralButton("Feste IP-Adresse", (dlg, which) -> showFixedIpHelp())
                 .show();
