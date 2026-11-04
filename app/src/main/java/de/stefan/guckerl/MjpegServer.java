@@ -206,18 +206,8 @@ public class MjpegServer {
                 .getBytes(StandardCharsets.US_ASCII));
         long last = -1;
         long minGap = fps > 0 ? 1000L / fps : 0;
-        long lastSent = 0;
+        long nextDue = 0;
         while (running) {
-            if (minGap > 0) {
-                long wait = lastSent + minGap - System.currentTimeMillis();
-                if (wait > 0) {
-                    try {
-                        Thread.sleep(wait);
-                    } catch (InterruptedException e) {
-                        return;
-                    }
-                }
-            }
             byte[] f;
             synchronized (lock) {
                 while (running && seq == last) {
@@ -232,12 +222,17 @@ public class MjpegServer {
                 last = seq;
             }
             if (f == null) continue;
+            if (minGap > 0) {
+                // running schedule: sends close to the requested rate, skips frames that come too early
+                long now = System.currentTimeMillis();
+                if (now < nextDue) continue;
+                nextDue = Math.max(nextDue, now - minGap) + minGap;
+            }
             out.write(("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + f.length + "\r\n\r\n")
                     .getBytes(StandardCharsets.US_ASCII));
             out.write(f);
             out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
             out.flush();
-            lastSent = System.currentTimeMillis();
         }
     }
 }

@@ -264,7 +264,16 @@ namespace GuckerlHelper
         }
     }
 
-    /// <summary>Reads the phone's MJPEG stream as one more viewer next to OBS (limited frame rate, see ?fps=).</summary>
+    /// <summary>Numbers measured on the received stream, refreshed once per second.</summary>
+    class PreviewStats
+    {
+        public int Received;    // frames per second that arrived
+        public double Mbit;     // megabit per second
+        public int AvgKb;       // average frame size in KB
+        public int MaxGapMs;    // longest pause between two frames within that second
+    }
+
+    /// <summary>Reads the phone's MJPEG stream as one more viewer next to OBS (frame rate set with ?fps=).</summary>
     class Preview
     {
         class Run
@@ -277,7 +286,9 @@ namespace GuckerlHelper
         Bitmap latest;
         Run run;
         public volatile string State = "off";
-        public volatile int Fps;
+        public volatile PreviewStats Stats = new PreviewStats();
+        public volatile int LastFrameTick;
+        public Action OnFrame;
 
         public Bitmap TakeFrame()
         {
@@ -295,7 +306,8 @@ namespace GuckerlHelper
             Run r = new Run();
             run = r;
             State = "connecting";
-            Fps = 0;
+            Stats = new PreviewStats();
+            LastFrameTick = Environment.TickCount;
             Thread t = new Thread(delegate() { Loop(url, r); });
             t.IsBackground = true;
             t.Start();
@@ -311,7 +323,7 @@ namespace GuckerlHelper
                 try { if (r.Req != null) r.Req.Abort(); } catch (Exception) { }
             }
             State = "off";
-            Fps = 0;
+            Stats = new PreviewStats();
             lock (sync)
             {
                 if (latest != null) { latest.Dispose(); latest = null; }
@@ -349,7 +361,6 @@ namespace GuckerlHelper
                 }
                 if (r.Stop) return;
                 SetState(r, "error");
-                Fps = 0;
                 for (int i = 0; i < 20 && !r.Stop; i++) Thread.Sleep(100);
             }
         }
@@ -371,6 +382,9 @@ namespace GuckerlHelper
         void ReadFrames(Stream s, Run r)
         {
             int frames = 0;
+            long bytes = 0;
+            int maxGap = 0;
+            int prevTick = Environment.TickCount;
             DateTime since = DateTime.Now;
             while (!r.Stop)
             {
@@ -396,29 +410,85 @@ namespace GuckerlHelper
                     if (n <= 0) return;
                     off += n;
                 }
-                Bitmap bmp;
-                using (MemoryStream ms = new MemoryStream(buf))
-                using (Image img = Image.FromStream(ms))
-                {
-                    bmp = new Bitmap(img);
-                }
-                lock (sync)
-                {
-                    if (run == r)
-                    {
-                        if (latest != null) latest.Dispose();
-                        latest = bmp;
-                    }
-                    else bmp.Dispose();
-                }
+
+                int now = Environment.TickCount;
+                if (frames > 0 && now - prevTick > maxGap) maxGap = now - prevTick;
+                prevTick = now;
+                LastFrameTick = now;
+                bytes += len;
                 frames++;
+
+                // decode only when the window has taken the previous picture: otherwise the PC is the bottleneck
+                bool decode;
+                lock (sync) { decode = run == r && latest == null; }
+                if (decode)
+                {
+                    Bitmap bmp;
+                    using (MemoryStream ms = new MemoryStream(buf))
+                    using (Image img = Image.FromStream(ms))
+                    {
+                        bmp = new Bitmap(img);
+                    }
+                    bool stored = false;
+                    lock (sync)
+                    {
+                        if (run == r && latest == null) { latest = bmp; stored = true; }
+                    }
+                    if (!stored) bmp.Dispose();
+                    else
+                    {
+                        Action cb = OnFrame;
+                        if (cb != null) cb();
+                    }
+                }
+
                 double secs = (DateTime.Now - since).TotalSeconds;
                 if (secs >= 1.0)
                 {
-                    if (run == r) Fps = (int)Math.Round(frames / secs);
+                    if (run == r)
+                    {
+                        PreviewStats st = new PreviewStats();
+                        st.Received = (int)Math.Round(frames / secs);
+                        st.Mbit = bytes * 8.0 / secs / 1000000.0;
+                        st.AvgKb = frames > 0 ? (int)(bytes / frames / 1024) : 0;
+                        st.MaxGapMs = maxGap;
+                        Stats = st;
+                    }
                     frames = 0;
+                    bytes = 0;
+                    maxGap = 0;
                     since = DateTime.Now;
                 }
+            }
+        }
+    }
+
+    static class Settings
+    {
+        const string AppKey = @"Software\GuckerlHelper";
+
+        public static int PreviewFps
+        {
+            get
+            {
+                try
+                {
+                    using (RegistryKey k = Registry.CurrentUser.OpenSubKey(AppKey))
+                    {
+                        if (k != null && k.GetValue("PreviewFps") != null) return Convert.ToInt32(k.GetValue("PreviewFps"));
+                    }
+                }
+                catch (Exception) { }
+                return 15;
+            }
+            set
+            {
+                try
+                {
+                    using (RegistryKey k = Registry.CurrentUser.CreateSubKey(AppKey))
+                        k.SetValue("PreviewFps", value);
+                }
+                catch (Exception) { }
             }
         }
     }
@@ -440,7 +510,16 @@ namespace GuckerlHelper
         Label previewStatus = new Label();
         Label previewNote = new Label();
         CheckBox previewCheck = new CheckBox();
-        System.Windows.Forms.Timer picTimer = new System.Windows.Forms.Timer();
+        Label previewStats = new Label();
+        Label fpsLabel = new Label();
+        Label fpsHint = new Label();
+        TrackBar fpsSlider = new TrackBar();
+        TextBox fpsBox = new TextBox();
+        System.Windows.Forms.Timer fpsDebounce = new System.Windows.Forms.Timer();
+        int fpsValue = 15;          // 0 = no stream, 1..60 = frames per second, 61 = unlimited
+        int framePending;
+        int shownTotal, shownPrev, shownFps;
+        DateTime shownTime = DateTime.Now;
         string previewUrl;
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         NotifyIcon tray = new NotifyIcon();
@@ -538,25 +617,73 @@ namespace GuckerlHelper
             pic.SetBounds(814, 76, 300, 169);
             Controls.Add(pic);
 
-            previewStatus.SetBounds(814, 252, 300, 44);
+            previewStatus.SetBounds(814, 250, 300, 22);
             Controls.Add(previewStatus);
+
+            previewStats.Font = new Font("Consolas", 9f);
+            previewStats.SetBounds(814, 274, 300, 96);
+            Controls.Add(previewStats);
+
+            fpsLabel.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            fpsLabel.SetBounds(814, 374, 300, 22);
+            Controls.Add(fpsLabel);
+
+            fpsSlider.Minimum = 0;
+            fpsSlider.Maximum = 61;
+            fpsSlider.TickFrequency = 10;
+            fpsSlider.SmallChange = 1;
+            fpsSlider.LargeChange = 5;
+            fpsSlider.SetBounds(808, 396, 312, 45);
+            fpsSlider.Scroll += delegate { SetFps(fpsSlider.Value); };
+            Controls.Add(fpsSlider);
+
+            fpsBox.TextAlign = HorizontalAlignment.Center;
+            fpsBox.SetBounds(814, 446, 70, 26);
+            fpsBox.TextChanged += delegate
+            {
+                int v;
+                if (TryParseFps(fpsBox.Text, out v) && v != fpsValue) SetFps(v);
+            };
+            fpsBox.Leave += delegate { fpsBox.Text = FpsText(fpsValue); };
+            fpsBox.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter) { fpsBox.Text = FpsText(fpsValue); e.SuppressKeyPress = true; }
+            };
+            Controls.Add(fpsBox);
+
+            fpsHint.ForeColor = Color.DimGray;
+            fpsHint.Text = "0 = aus, max = unbegrenzt";
+            fpsHint.SetBounds(892, 449, 224, 22);
+            Controls.Add(fpsHint);
 
             previewCheck.Text = "Vorschau anzeigen";
             previewCheck.AutoSize = true;
             previewCheck.Checked = true;
-            previewCheck.Location = new Point(814, 300);
+            previewCheck.Location = new Point(814, 482);
             Controls.Add(previewCheck);
 
             previewNote.ForeColor = Color.DimGray;
-            previewNote.Text = "So siehst du sofort, dass die Kamera funktioniert. Die Vorschau läuft nur bei offenem Fenster "
-                + "und nutzt das WLAN nur wenig (höchstens 8 Bilder pro Sekunde). OBS bekommt weiterhin das volle Bild, "
-                + "gleichzeitig und ungestört.";
-            previewNote.SetBounds(814, 330, 300, 120);
+            previewNote.Text = "Der Regler bestimmt, wie viele Bilder pro Sekunde die Vorschau abruft. "
+                + "OBS bekommt weiterhin das volle Bild, gleichzeitig und ungestört.";
+            previewNote.SetBounds(814, 510, 300, 70);
             Controls.Add(previewNote);
 
-            picTimer.Interval = 120;
-            picTimer.Tick += delegate { ShowFrame(); };
-            picTimer.Start();
+            fpsDebounce.Interval = 400;
+            fpsDebounce.Tick += delegate
+            {
+                fpsDebounce.Stop();
+                Settings.PreviewFps = fpsValue;
+                UpdatePreview();
+            };
+            pv.OnFrame = delegate
+            {
+                if (Interlocked.CompareExchange(ref framePending, 1, 0) == 0 && IsHandleCreated)
+                {
+                    try { BeginInvoke(new Action(ShowFrame)); } catch (Exception) { }
+                }
+            };
+            fpsValue = Math.Max(0, Math.Min(61, Settings.PreviewFps));
+            ApplyFpsToControls();
 
             warn.ForeColor = Color.DarkRed;
             warn.SetBounds(14, 530, 772, 50);
@@ -666,14 +793,52 @@ namespace GuckerlHelper
             texts[i].Font = new Font("Segoe UI", 10f, state == "current" ? FontStyle.Bold : FontStyle.Regular);
         }
 
+        static string FpsText(int v)
+        {
+            return v >= 61 ? "max" : v.ToString();
+        }
+
+        static bool TryParseFps(string text, out int v)
+        {
+            v = 0;
+            string t = text.Trim().ToLowerInvariant();
+            if (t == "max" || t == "unbegrenzt" || t == "inf" || t == "∞")
+            {
+                v = 61;
+                return true;
+            }
+            int n;
+            if (!int.TryParse(t, out n) || n < 0) return false;
+            v = n > 60 ? 61 : n;
+            return true;
+        }
+
+        void ApplyFpsToControls()
+        {
+            if (fpsSlider.Value != fpsValue) fpsSlider.Value = fpsValue;
+            if (!fpsBox.Focused) fpsBox.Text = FpsText(fpsValue);
+            fpsLabel.Text = "Bildrate der Vorschau: "
+                + (fpsValue == 0 ? "aus (0 FPS)" : (fpsValue >= 61 ? "unbegrenzt" : fpsValue + " FPS"));
+        }
+
+        void SetFps(int v)
+        {
+            fpsValue = Math.Max(0, Math.Min(61, v));
+            ApplyFpsToControls();
+            fpsDebounce.Stop();
+            fpsDebounce.Start();
+        }
+
         void ShowFrame()
         {
+            Interlocked.Exchange(ref framePending, 0);
             Bitmap b = pv.TakeFrame();
             if (b != null)
             {
                 Image old = pic.Image;
                 pic.Image = b;
                 if (old != null) old.Dispose();
+                shownTotal++;
             }
             else if (previewUrl == null && pic.Image != null)
             {
@@ -688,14 +853,15 @@ namespace GuckerlHelper
             bool open = Visible && WindowState != FormWindowState.Minimized;
             string url = null;
             Cam cam = null;
-            if (previewCheck.Checked && open && list.SelectedItems.Count > 0)
+            if (previewCheck.Checked && open && fpsValue > 0 && list.SelectedItems.Count > 0)
             {
                 string key = list.SelectedItems[0].Tag as string;
                 lock (Hub.Cams)
                 {
                     if (key != null) Hub.Cams.TryGetValue(key, out cam);
                 }
-                if (cam != null) url = "http://" + cam.Ip + ":" + cam.Port + "/video?fps=8";
+                if (cam != null)
+                    url = "http://" + cam.Ip + ":" + cam.Port + "/video" + (fpsValue <= 60 ? "?fps=" + fpsValue : "");
             }
             if (url == null)
             {
@@ -706,22 +872,47 @@ namespace GuckerlHelper
             {
                 pv.Start(url);
                 previewUrl = url;
+                shownTotal = 0;
+                shownPrev = 0;
+                shownFps = 0;
+                shownTime = DateTime.Now;
+            }
+            ShowFrame();
+
+            double secs = (DateTime.Now - shownTime).TotalSeconds;
+            if (secs >= 0.9)
+            {
+                shownFps = (int)Math.Round((shownTotal - shownPrev) / secs);
+                shownPrev = shownTotal;
+                shownTime = DateTime.Now;
             }
 
+            bool ok = previewUrl != null && pv.State == "ok";
+            int silent = Environment.TickCount - pv.LastFrameTick;
             if (!previewCheck.Checked)
             {
                 previewStatus.ForeColor = Color.Gray;
                 previewStatus.Text = "Vorschau ausgeschaltet.";
+            }
+            else if (fpsValue == 0)
+            {
+                previewStatus.ForeColor = Color.Gray;
+                previewStatus.Text = "Kein Stream (0 FPS): Das Handy sendet nichts.";
             }
             else if (list.SelectedItems.Count == 0)
             {
                 previewStatus.ForeColor = Color.Gray;
                 previewStatus.Text = "Wähle links in der Liste eine Kamera aus.";
             }
-            else if (pv.State == "ok")
+            else if (ok && silent > 3000)
+            {
+                previewStatus.ForeColor = Color.DarkOrange;
+                previewStatus.Text = "Verbunden, aber seit " + (silent / 1000) + " s kein Bild.";
+            }
+            else if (ok)
             {
                 previewStatus.ForeColor = Color.SeaGreen;
-                previewStatus.Text = "Bild kommt an: " + pv.Fps + " Bilder pro Sekunde";
+                previewStatus.Text = "Bild kommt an.";
             }
             else if (pv.State == "connecting")
             {
@@ -731,7 +922,33 @@ namespace GuckerlHelper
             else
             {
                 previewStatus.ForeColor = Color.DarkRed;
-                previewStatus.Text = "Kein Bild vom Handy. Ist die App offen und im selben WLAN?";
+                previewStatus.Text = "Kein Bild vom Handy. App offen, selbes WLAN?";
+            }
+
+            PreviewStats st = pv.Stats;
+            if (ok && silent <= 3000 && st.Received > 0)
+            {
+                string hint = "";
+                previewStats.ForeColor = Color.Black;
+                if (shownFps < st.Received * 0.8)
+                {
+                    hint = "\nDer PC zeigt weniger an, als ankommt.";
+                    previewStats.ForeColor = Color.DarkOrange;
+                }
+                else if (st.MaxGapMs > 250)
+                {
+                    hint = "\nPausen im Datenstrom (WLAN?).";
+                    previewStats.ForeColor = Color.DarkOrange;
+                }
+                previewStats.Text = "Empfangen : " + st.Received + " Bilder/s\n"
+                    + "Angezeigt : " + shownFps + " Bilder/s\n"
+                    + "Datenrate : " + st.Mbit.ToString("0.0") + " Mbit/s (Ø " + st.AvgKb + " KB)\n"
+                    + "Längste Pause: " + st.MaxGapMs + " ms" + hint;
+            }
+            else
+            {
+                previewStats.ForeColor = Color.Gray;
+                previewStats.Text = "Empfangen : –\nAngezeigt : –\nDatenrate : –\nLängste Pause: –";
             }
         }
 

@@ -43,8 +43,7 @@ SCHRITT 2 – Kamera mit Namen anmelden
    d) Rechts im Fenster siehst du jetzt das Livebild der Kamera ("Vorschau")
       und darunter "Bild kommt an: ... Bilder pro Sekunde". So weißt du
       sofort, dass alles funktioniert – auch ganz ohne OBS.
-      Die Vorschau läuft nur, solange das Fenster offen ist, und belastet
-      das WLAN nur wenig (höchstens 8 Bilder pro Sekunde). OBS bekommt
+      Die Vorschau läuft nur, solange das Fenster offen ist. OBS bekommt
       gleichzeitig weiterhin das volle Bild. Mit dem Häkchen "Vorschau
       anzeigen" kannst du sie ausschalten.
 
@@ -68,6 +67,30 @@ Im Programmfenster stehen jetzt alle vier Schritte auf "OK".
 WEITERE HANDYS
    Wiederhole die Schritte 2 bis 4 für jedes weitere Handy
    (Schritt 1 gilt nur einmal, das Programm ist ja schon eingerichtet).
+
+
+VORSCHAU UND ÜBERTRAGUNG PRÜFEN (RUCKELT DAS BILD?)
+---------------------------------------------------
+Mit der Vorschau kannst du prüfen, wie gut die Übertragung läuft:
+   - Regler "Bildrate der Vorschau": Links (0) ist aus, das Handy sendet dann
+     nichts. 1 bis 60 sind Bilder pro Sekunde. Ganz rechts ("unbegrenzt")
+     bekommst du so viele Bilder wie das Handy liefert.
+   - Eingabefeld: Dort kannst du die Zahl direkt eintippen (0 bis 60) oder
+     "max" für unbegrenzt. Regler und Feld gehören zusammen. Die Einstellung
+     wird gespeichert.
+   - Zähler unter dem Bild:
+       Empfangen     Bilder pro Sekunde, die vom Handy ankommen
+       Angezeigt     Bilder pro Sekunde, die dieser PC wirklich zeichnet
+       Datenrate     Megabit pro Sekunde und mittlere Bildgröße
+       Längste Pause größte Lücke zwischen zwei Bildern (ruckeln = große Werte)
+   So findest du die Ursache:
+       Empfangen niedrig            -> Handy, Licht oder WLAN liefert zu wenig
+       Empfangen hoch, aber         -> der PC kommt nicht hinterher (Hinweis
+       Angezeigt deutlich niedriger    in Orange)
+       Längste Pause über 250 ms    -> Aussetzer im WLAN (Hinweis in Orange)
+   Tipp: Stelle zum Messen "unbegrenzt" ein. Bei einem hohen Wert belastet
+   die Vorschau das WLAN stärker. Danach wieder niedriger stellen oder auf 0,
+   wenn du sie nicht brauchst. OBS ist davon nicht betroffen.
 
 
 TÄGLICHE BENUTZUNG

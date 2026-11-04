@@ -15,6 +15,8 @@ Guckerl macht aus einem Android-Handy eine kabellose WiFi-Webcam für OBS (Bild 
   (`http://localhost:9000/<name>/`) so OBS keeps working when the phone's IP changes.
   The app can send the helper's source code to the PC (menu: "PC-Programm senden").
   The helper also shows a live preview of the camera, next to OBS, so you see at once that everything works.
+  A slider and input field set the preview frame rate (0 to 60 fps or unlimited), and counters show the received and
+  displayed frames per second, the data rate and the longest pause, to find out where a stutter comes from.
 - No ads, no trackers, no Google services, no third-party libraries
 
 ## Using it with OBS

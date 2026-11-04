@@ -4,6 +4,22 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-11-04
+
+### Added
+- Windows helper: the preview frame rate can be set with a slider (0 = no stream, 1 to 60 fps, far right = unlimited)
+  and by typing a number or "max" into an input field. The value is saved.
+- Windows helper: counters under the preview show the received frames per second, the frames per second actually
+  displayed, the data rate (Mbit/s and average frame size) and the longest pause between two frames.
+  The helper points out whether the PC or the network is the bottleneck.
+- The status shows when the connection is up but no frames arrive.
+
+### Changed
+- The preview is drawn as soon as a frame arrives instead of at most eight times per second, so high frame rates are
+  shown smoothly.
+- The server's `?fps=N` limit now follows a running schedule and hits the requested rate much more closely
+  (before, a limit near the camera's frame rate delivered noticeably fewer frames, for example 33 instead of 45).
+
 ## [1.1.1] - 2026-11-03
 
 ### Changed
