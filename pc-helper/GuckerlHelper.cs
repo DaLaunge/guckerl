@@ -1631,14 +1631,19 @@ namespace GuckerlHelper
             warn.SetBounds(14, 528, 772, 40);
             Controls.Add(warn);
 
-            notice.BackColor = Color.FromArgb(255, 193, 7);
+            notice.BackColor = Color.FromArgb(255, 238, 238);
+            notice.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                using (Pen red = new Pen(Color.FromArgb(200, 0, 0), 3f))
+                    e.Graphics.DrawRectangle(red, 1, 1, notice.Width - 3, notice.Height - 3);
+            };
             notice.SetBounds(14, 528, 772, 67);
             noticeTitle.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
-            noticeTitle.ForeColor = Color.FromArgb(70, 40, 0);
+            noticeTitle.ForeColor = Color.FromArgb(200, 0, 0);
             noticeTitle.BackColor = Color.Transparent;
             noticeTitle.SetBounds(12, 4, 748, 24);
-            noticeText.Font = new Font("Segoe UI", 9.5f);
-            noticeText.ForeColor = Color.FromArgb(70, 40, 0);
+            noticeText.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            noticeText.ForeColor = Color.FromArgb(200, 0, 0);
             noticeText.BackColor = Color.Transparent;
             noticeText.SetBounds(12, 28, 748, 36);
             notice.Controls.Add(noticeTitle);
@@ -2015,8 +2020,31 @@ namespace GuckerlHelper
             }
 
             // no empty space: the window only grows when there is a message at the bottom
-            int wantedHeight = notice.Visible ? 603 : (warn.Text.Length > 0 ? 572 : 540);
-            if (ClientSize.Height != wantedHeight) ClientSize = new Size(ClientSize.Width, wantedHeight);
+            // positions come from the real control sizes (they differ with the Windows scaling), so nothing gets cut off
+            int bottom = Math.Max(Math.Max(copy.Bottom, quit.Bottom), auto.Bottom) + 10;
+            warn.Visible = !notice.Visible && warn.Text.Length > 0;
+            if (notice.Visible)
+            {
+                int w = list.Width;
+                Size room = new Size(w - 24, 0);
+                TextFormatFlags wrap = TextFormatFlags.WordBreak | TextFormatFlags.NoPadding;
+                int th = noticeTitle.Font.Height + 2;
+                int xh = TextRenderer.MeasureText(noticeText.Text, noticeText.Font, room, wrap).Height + 4;
+                noticeTitle.SetBounds(12, 8, w - 24, th);
+                noticeText.SetBounds(12, 8 + th + 2, w - 24, xh);
+                notice.SetBounds(list.Left, Math.Max(copy.Bottom, quit.Bottom) + 10, w, 8 + th + 2 + xh + 10);
+                notice.BringToFront();
+                notice.Invalidate();
+                bottom = Math.Max(bottom, notice.Bottom + 10);
+            }
+            else if (warn.Text.Length > 0)
+            {
+                int w = list.Width;
+                int wh = TextRenderer.MeasureText(warn.Text, warn.Font, new Size(w, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height + 4;
+                warn.SetBounds(list.Left, Math.Max(copy.Bottom, quit.Bottom) + 10, w, wh);
+                bottom = Math.Max(bottom, warn.Bottom + 10);
+            }
+            if (ClientSize.Height != bottom) ClientSize = new Size(ClientSize.Width, bottom);
 
         }
     }

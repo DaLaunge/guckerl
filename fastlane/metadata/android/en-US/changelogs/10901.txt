@@ -1,0 +1,1 @@
+Windows helper: the notice about differing versions is no longer cut off and now appears prominently in red text with a red frame.

@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.9.1] - 2026-11-05
+
+### Fixed
+- Windows helper window: the notice about differing versions was partly covered and cut off. It now sits fully visible
+  below the buttons, in bold red text on a light red background with a red frame; its size and the window height follow
+  the real text size.
+
 ## [1.9.0] - 2026-11-05
 
 ### Changed

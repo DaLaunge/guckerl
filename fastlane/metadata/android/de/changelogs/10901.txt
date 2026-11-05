@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Der Hinweis auf nicht passende Versionen wird nicht mehr abgeschnitten und steht jetzt auffällig in roter Schrift mit rotem Rahmen.
