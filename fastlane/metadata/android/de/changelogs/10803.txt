@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Der Bildraten-Regler steht direkt unter der Vorschau, das Eingabefeld sitzt mittig neben dem Regler, und die drei Haken stehen untereinander. Die Vorschau sitzt ganz oben, und das Fenster ist nur so hoch wie nötig.

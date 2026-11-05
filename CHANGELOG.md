@@ -4,6 +4,16 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.8.3] - 2026-11-05
+
+### Changed
+- Windows helper window: the frame rate slider with its label, input field and explanation now sits directly below the
+  preview. The input field is centred on the slider (the slider has no ticks any more, which shifted its middle).
+  The three check boxes ("Vorschau anzeigen", "Automatisch zwischen USB und WLAN umschalten", "Beim Windows-Start
+  automatisch starten") are stacked below each other at the bottom of the right column.
+  The preview moved to the top and the window is only as tall as its content: it grows only while a message (no camera
+  found, version notice) is shown at the bottom.
+
 ## [1.8.2] - 2026-11-05
 
 ### Changed

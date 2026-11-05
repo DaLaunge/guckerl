@@ -1471,7 +1471,7 @@ namespace GuckerlHelper
         {
             this.startHidden = startHidden;
             Text = "Guckerl Helper " + (Hub.VersionFits("0.0") == 0 ? "(Entwicklung)" : Hub.HelperVersion);
-            ClientSize = new Size(1130, 590);
+            ClientSize = new Size(1130, 540);
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -1523,7 +1523,7 @@ namespace GuckerlHelper
 
             auto.Text = "Beim Windows-Start automatisch starten";
             auto.AutoSize = true;
-            auto.Location = new Point(222, 490);
+            auto.Location = new Point(814, 508);
             auto.Checked = Autostart.IsOn();
             auto.CheckedChanged += delegate { Autostart.Set(auto.Checked); };
             Controls.Add(auto);
@@ -1536,7 +1536,7 @@ namespace GuckerlHelper
             autoSwitch.Text = "Automatisch zwischen USB und WLAN umschalten (empfohlen)";
             autoSwitch.AutoSize = false;
             autoSwitch.Checked = !Hub.DirectMode;
-            autoSwitch.SetBounds(814, 396, 300, 44);
+            autoSwitch.SetBounds(814, 464, 300, 40);
             autoSwitch.CheckedChanged += delegate
             {
                 Hub.DirectMode = !autoSwitch.Checked;
@@ -1546,36 +1546,36 @@ namespace GuckerlHelper
 
             previewTitle.Text = "Vorschau";
             previewTitle.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
-            previewTitle.SetBounds(814, 50, 300, 22);
+            previewTitle.SetBounds(814, 10, 300, 22);
             Controls.Add(previewTitle);
 
             pic.SizeMode = PictureBoxSizeMode.Zoom;
             pic.BackColor = Color.Black;
-            pic.SetBounds(814, 76, 300, 169);
+            pic.SetBounds(814, 36, 300, 169);
             Controls.Add(pic);
 
-            previewStatus.SetBounds(814, 250, 300, 22);
+            previewStatus.SetBounds(814, 210, 300, 22);
             Controls.Add(previewStatus);
 
             previewStats.Font = new Font("Consolas", 9f);
-            previewStats.SetBounds(814, 274, 300, 96);
+            previewStats.SetBounds(814, 234, 300, 88);
             Controls.Add(previewStats);
 
             fpsLabel.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
-            fpsLabel.SetBounds(814, 448, 300, 22);
+            fpsLabel.SetBounds(814, 326, 300, 22);
             Controls.Add(fpsLabel);
 
             fpsSlider.Minimum = 0;
             fpsSlider.Maximum = 61;
-            fpsSlider.TickFrequency = 10;
+            fpsSlider.TickStyle = TickStyle.None;     // without ticks the line is exactly in the middle of the control
             fpsSlider.SmallChange = 1;
             fpsSlider.LargeChange = 5;
-            fpsSlider.SetBounds(808, 470, 236, 45);
+            fpsSlider.SetBounds(808, 348, 236, 30);
             fpsSlider.Scroll += delegate { SetFps(fpsSlider.Value); };
             Controls.Add(fpsSlider);
 
             fpsBox.TextAlign = HorizontalAlignment.Center;
-            fpsBox.SetBounds(1052, 480, 62, 26);
+            fpsBox.SetBounds(1052, 350, 62, 26);       // centre 363 = centre of the slider (348 + 15)
             fpsBox.TextChanged += delegate
             {
                 int v;
@@ -1592,14 +1592,14 @@ namespace GuckerlHelper
             previewCheck.Text = "Vorschau anzeigen";
             previewCheck.AutoSize = true;
             previewCheck.Checked = true;
-            previewCheck.Location = new Point(814, 372);
+            previewCheck.Location = new Point(814, 440);
             Controls.Add(previewCheck);
 
             previewNote.ForeColor = Color.DimGray;
             previewNote.Text = "Der Regler bestimmt, wie viele Bilder pro Sekunde die Vorschau abruft. "
                 + "OBS bekommt weiterhin das volle Bild, gleichzeitig und ungestört.";
             previewNote.Font = new Font("Segoe UI", 9f);
-            previewNote.SetBounds(814, 520, 300, 58);
+            previewNote.SetBounds(814, 382, 300, 50);
             Controls.Add(previewNote);
 
             fpsDebounce.Interval = 400;
@@ -1620,11 +1620,11 @@ namespace GuckerlHelper
             ApplyFpsToControls();
 
             warn.ForeColor = Color.DarkRed;
-            warn.SetBounds(14, 530, 772, 50);
+            warn.SetBounds(14, 528, 772, 40);
             Controls.Add(warn);
 
             notice.BackColor = Color.FromArgb(255, 193, 7);
-            notice.SetBounds(14, 521, 772, 67);
+            notice.SetBounds(14, 528, 772, 67);
             noticeTitle.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
             noticeTitle.ForeColor = Color.FromArgb(70, 40, 0);
             noticeTitle.BackColor = Color.Transparent;
@@ -1980,6 +1980,10 @@ namespace GuckerlHelper
                 noticeText.Text = "Hilfsprogramm " + Hub.HelperVersion + "  ·  " + mismatchNames + ". Sende das Hilfsprogramm in der App neu "
                     + "(Menü \"PC-Programm senden\") oder aktualisiere die App, sonst können Funktionen fehlen.";
             }
+
+            // no empty space: the window only grows when there is a message at the bottom
+            int wantedHeight = notice.Visible ? 603 : (warn.Text.Length > 0 ? 572 : 540);
+            if (ClientSize.Height != wantedHeight) ClientSize = new Size(ClientSize.Width, wantedHeight);
 
         }
     }
