@@ -1239,7 +1239,10 @@ namespace GuckerlHelper
                 info.Visible = true;
                 CenterInfo();
             }
-            Text = "Guckerl – " + camName + (state == "ok" ? "  ·  " + fps + " Bilder/s" : "");
+            PreviewStats st = pv.Stats;
+            // unlimited like OBS, so the numbers show what really arrives
+            Text = "Guckerl – " + camName + (state == "ok"
+                ? "  ·  " + fps + " Bilder/s  ·  " + st.Mbit.ToString("0.0") + " Mbit/s  ·  längste Pause " + st.MaxGapMs + " ms" : "");
         }
 
         void ToggleFull()
@@ -1882,8 +1885,8 @@ namespace GuckerlHelper
                 return;
             }
             string url = Hub.DirectMode
-                ? "http://" + cam.Ip + ":" + cam.Port + "/video?fps=30"
-                : "http://localhost:" + Hub.HttpPort + "/" + cam.Slug + "/video?fps=30";
+                ? "http://" + cam.Ip + ":" + cam.Port + "/video"
+                : "http://localhost:" + Hub.HttpPort + "/" + cam.Slug + "/video";
             v = new ViewerForm(cam.Name, url);
             viewers[key] = v;
             v.FormClosed += delegate { viewers.Remove(key); };

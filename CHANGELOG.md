@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.10.1] - 2026-11-05
+
+### Changed
+- Windows helper: the extra preview windows no longer limit the frame rate to 30; they fetch the stream unlimited like
+  OBS, so they can be used for measuring. The title shows frames per second, megabit per second and the longest pause.
+
 ## [1.10.0] - 2026-11-05
 
 ### Added

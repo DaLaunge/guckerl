@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Die zusätzlichen Vorschaufenster sind nicht mehr auf 30 Bilder pro Sekunde begrenzt und zeigen im Titel Bilder/s, Mbit/s und die längste Pause.

@@ -1,0 +1,1 @@
+Windows helper: the extra preview windows are no longer limited to 30 fps and show fps, Mbit/s and the longest pause in the title.
