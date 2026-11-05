@@ -4,6 +4,14 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.11.0] - 2026-11-05
+
+### Added
+- Menu switch "Beim Hochfahren automatisch starten": Guckerl opens itself after the phone has started (and after an
+  update of the app) and begins to stream. For that Android needs the one-time permission "display over other apps"
+  (the switch leads to the setting), and no screen lock may be set, otherwise Android waits for the unlock first.
+  New permissions: RECEIVE_BOOT_COMPLETED and SYSTEM_ALERT_WINDOW.
+
 ## [1.10.3] - 2026-11-05
 
 ### Fixed

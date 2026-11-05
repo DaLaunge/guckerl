@@ -1,0 +1,1 @@
+New menu switch: "Start automatically after boot". Guckerl opens itself after the phone has started and begins to stream (needs the one-time permission "display over other apps" and no screen lock).

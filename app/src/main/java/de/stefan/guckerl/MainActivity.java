@@ -434,6 +434,14 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }), swLp2);
         content.addView(switchRow, spLp);
 
+        bootRow = switchItem("Beim Hochfahren automatisch starten", prefs.getBoolean("boot", false)
+                && android.provider.Settings.canDrawOverlays(this), this::bootSwitchChanged);
+        bootSwitch = (android.widget.Switch) ((LinearLayout) bootRow).getChildAt(1);
+        LinearLayout.LayoutParams bootLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
+        bootLp.topMargin = dp(8);
+        content.addView(bootRow, bootLp);
+
         LinearLayout helpRow = new LinearLayout(this);
         helpRow.setOrientation(LinearLayout.HORIZONTAL);
         helpRow.setBaselineAligned(false);
@@ -806,6 +814,68 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
+    // ---- start after the phone has booted: needs the permission "display over other apps" ----
+
+    private View bootRow;
+    private android.widget.Switch bootSwitch;
+    private boolean bootGuard;
+    private boolean pendingBoot;
+
+    private void setBootSwitch(boolean on) {
+        bootGuard = true;
+        bootSwitch.setChecked(on);
+        bootGuard = false;
+    }
+
+    private void bootSwitchChanged(boolean on) {
+        if (bootGuard) return;
+        if (!on) {
+            prefs.edit().putBoolean("boot", false).apply();
+            flash("Kein automatischer Start beim Hochfahren", 0xFF455A64);
+            return;
+        }
+        if (android.provider.Settings.canDrawOverlays(this)) {
+            prefs.edit().putBoolean("boot", true).apply();
+            flash("Guckerl startet nach dem Hochfahren von selbst", 0xFF2E7D32);
+            return;
+        }
+        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Erlaubnis nötig")
+                .setMessage("Android lässt eine App nach dem Hochfahren nur dann von selbst starten, wenn sie "
+                        + "„Über anderen Apps einblenden“ darf.\n\n"
+                        + "Tippe gleich auf Guckerl und schalte es ein, dann komm hierher zurück.\n\n"
+                        + "Wichtig: Am Handy darf keine Bildschirmsperre (PIN, Muster, Fingerabdruck) eingestellt sein. "
+                        + "Sonst wartet Android nach dem Neustart auf deine Entsperrung, und die Kamera startet erst dann.")
+                .setPositiveButton("Einstellungen öffnen", (d, w) -> {
+                    pendingBoot = true;
+                    try {
+                        startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:" + getPackageName())));
+                    } catch (Exception e) {
+                        pendingBoot = false;
+                        setBootSwitch(false);
+                        flash("Einstellung nicht gefunden", 0xFFC62828);
+                    }
+                })
+                .setNegativeButton("Abbrechen", (d, w) -> setBootSwitch(false))
+                .setOnCancelListener(d -> setBootSwitch(false))
+                .show();
+    }
+
+    /** Back from the settings screen: was the permission given? */
+    private void checkBootPermission() {
+        if (!pendingBoot) return;
+        pendingBoot = false;
+        if (android.provider.Settings.canDrawOverlays(this)) {
+            prefs.edit().putBoolean("boot", true).apply();
+            setBootSwitch(true);
+            flash("Guckerl startet nach dem Hochfahren von selbst", 0xFF2E7D32);
+        } else {
+            setBootSwitch(false);
+            flash("Ohne die Erlaubnis geht es nicht", 0xFFC62828);
+        }
+    }
+
     private View switchItem(String label, boolean checked, java.util.function.Consumer<Boolean> onChange) {
         final LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1095,6 +1165,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         startAudio();
         if (textureView.isAvailable()) openCamera();
         updateInfo();
+        checkBootPermission();
     }
 
     private boolean quitting;
@@ -1770,7 +1841,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + BSN + BSN + "Display: Sobald jemand zuschaut, wird der Bildschirm nach kurzer Zeit schwarz und so dunkel wie m\u00F6glich."
                         + " Antippen weckt ihn. Das spart Strom und Hitze; die App streamt weiter."
                         + " Der Button \"Bildschirm\" im Men\u00FC schaltet bei jedem Tippen weiter: an und abgedunkelt, dauerhaft hell,"
-                        + " oder der Bildschirm darf ausgehen (dann pausiert die Kamera).")
+                        + " oder der Bildschirm darf ausgehen (dann pausiert die Kamera)."
+                        + BSN + BSN + "Neustart: Mit dem Schalter „Beim Hochfahren automatisch starten“ öffnet sich Guckerl nach dem"
+                        + " Einschalten des Handys von selbst und beginnt zu senden. Dafür braucht die App einmalig die Erlaubnis"
+                        + " „Über anderen Apps einblenden“, und am Handy darf keine Bildschirmsperre eingestellt sein.")
                 .setPositiveButton("OK", null)
                 .setNeutralButton("Feste IP-Adresse", (dlg, which) -> showFixedIpHelp())
                 .show();
