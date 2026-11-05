@@ -1431,7 +1431,6 @@ namespace GuckerlHelper
         CheckBox previewCheck = new CheckBox();
         Label previewStats = new Label();
         Label fpsLabel = new Label();
-        Label fpsHint = new Label();
         TrackBar fpsSlider = new TrackBar();
         TextBox fpsBox = new TextBox();
         System.Windows.Forms.Timer fpsDebounce = new System.Windows.Forms.Timer();
@@ -1442,7 +1441,6 @@ namespace GuckerlHelper
         string previewUrl;
         Cam previewCam;
         CheckBox autoSwitch = new CheckBox();
-        Label versionLabel = new Label();
         bool versionMismatch;
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         NotifyIcon tray = new NotifyIcon();
@@ -1532,20 +1530,15 @@ namespace GuckerlHelper
             Controls.Add(quit);
 
             autoSwitch.Text = "Automatisch zwischen USB und WLAN umschalten (empfohlen)";
-            autoSwitch.AutoSize = true;
+            autoSwitch.AutoSize = false;
             autoSwitch.Checked = !Hub.DirectMode;
-            autoSwitch.Location = new Point(14, 526);
+            autoSwitch.SetBounds(814, 396, 300, 44);
             autoSwitch.CheckedChanged += delegate
             {
                 Hub.DirectMode = !autoSwitch.Checked;
                 Settings.DirectMode = Hub.DirectMode;
             };
             Controls.Add(autoSwitch);
-
-            versionLabel.AutoSize = false;
-            versionLabel.SetBounds(430, 528, 356, 22);
-            versionLabel.TextAlign = ContentAlignment.MiddleRight;
-            Controls.Add(versionLabel);
 
             previewTitle.Text = "Vorschau";
             previewTitle.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
@@ -1565,7 +1558,7 @@ namespace GuckerlHelper
             Controls.Add(previewStats);
 
             fpsLabel.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
-            fpsLabel.SetBounds(814, 374, 300, 22);
+            fpsLabel.SetBounds(814, 448, 300, 22);
             Controls.Add(fpsLabel);
 
             fpsSlider.Minimum = 0;
@@ -1573,12 +1566,12 @@ namespace GuckerlHelper
             fpsSlider.TickFrequency = 10;
             fpsSlider.SmallChange = 1;
             fpsSlider.LargeChange = 5;
-            fpsSlider.SetBounds(808, 396, 312, 45);
+            fpsSlider.SetBounds(808, 470, 236, 45);
             fpsSlider.Scroll += delegate { SetFps(fpsSlider.Value); };
             Controls.Add(fpsSlider);
 
             fpsBox.TextAlign = HorizontalAlignment.Center;
-            fpsBox.SetBounds(814, 446, 70, 26);
+            fpsBox.SetBounds(1052, 480, 62, 26);
             fpsBox.TextChanged += delegate
             {
                 int v;
@@ -1591,21 +1584,18 @@ namespace GuckerlHelper
             };
             Controls.Add(fpsBox);
 
-            fpsHint.ForeColor = Color.DimGray;
-            fpsHint.Text = "0 = aus, max = unbegrenzt";
-            fpsHint.SetBounds(892, 449, 224, 22);
-            Controls.Add(fpsHint);
 
             previewCheck.Text = "Vorschau anzeigen";
             previewCheck.AutoSize = true;
             previewCheck.Checked = true;
-            previewCheck.Location = new Point(814, 482);
+            previewCheck.Location = new Point(814, 372);
             Controls.Add(previewCheck);
 
             previewNote.ForeColor = Color.DimGray;
             previewNote.Text = "Der Regler bestimmt, wie viele Bilder pro Sekunde die Vorschau abruft. "
                 + "OBS bekommt weiterhin das volle Bild, gleichzeitig und ungestört.";
-            previewNote.SetBounds(814, 510, 300, 70);
+            previewNote.Font = new Font("Segoe UI", 9f);
+            previewNote.SetBounds(814, 520, 300, 58);
             Controls.Add(previewNote);
 
             fpsDebounce.Interval = 400;
@@ -1626,7 +1616,7 @@ namespace GuckerlHelper
             ApplyFpsToControls();
 
             warn.ForeColor = Color.DarkRed;
-            warn.SetBounds(14, 552, 772, 34);
+            warn.SetBounds(14, 530, 772, 50);
             Controls.Add(warn);
 
             tray.Icon = AppIcon();
@@ -1903,7 +1893,7 @@ namespace GuckerlHelper
             }
         }
 
-        /// <summary>Shows the version of this program and of the selected phone's app, and whether they fit together.</summary>
+        /// <summary>Sets versionMismatch: true when the selected (or first) phone's app does not fit this program.</summary>
         void UpdateVersionInfo()
         {
             Cam c = null;
@@ -1913,19 +1903,7 @@ namespace GuckerlHelper
             {
                 if (key != null) Hub.Cams.TryGetValue(key, out c);
             }
-            string mine = "Hilfsprogramm " + (Hub.VersionFits("0.0") == 0 ? "(Entwicklung)" : Hub.HelperVersion);
-            versionMismatch = false;
-            if (c == null)
-            {
-                versionLabel.ForeColor = Color.Gray;
-                versionLabel.Text = mine;
-                return;
-            }
-            int fit = Hub.VersionFits(c.Version);
-            string theirs = c.Version.Length > 0 ? c.Version : "älter";
-            versionLabel.Text = mine + "  ·  App " + theirs + (fit > 0 ? "  –  passt" : (fit < 0 ? "  –  passt nicht" : ""));
-            versionLabel.ForeColor = fit > 0 ? Color.SeaGreen : (fit < 0 ? Color.DarkOrange : Color.Gray);
-            versionMismatch = fit < 0;
+            versionMismatch = c != null && Hub.VersionFits(c.Version) < 0;
         }
 
         void Refresh_()

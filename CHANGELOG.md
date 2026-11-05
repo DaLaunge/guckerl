@@ -4,6 +4,15 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.8.1] - 2026-11-05
+
+### Changed
+- Windows helper, tidier window: the switch for the automatic USB/WLAN switching and the checkbox "Vorschau anzeigen"
+  moved next to the preview. The input field ("max") sits to the right of the frame rate slider and its description is
+  gone, the explanation of the slider stands directly below the slider. The line "Hilfsprogramm …" below the list is
+  gone. The version of the helper stays in the window title, the app's version in the column "App", and the hint under
+  the list still appears when the two do not fit together.
+
 ## [1.8.0] - 2026-11-04
 
 ### Added

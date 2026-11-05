@@ -1,0 +1,1 @@
+Tidier window in the Windows helper: the switch for the automatic switching and "Vorschau anzeigen" now sit next to the preview, superfluous texts are gone.

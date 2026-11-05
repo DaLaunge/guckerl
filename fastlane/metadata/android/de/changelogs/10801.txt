@@ -1,0 +1,1 @@
+Aufgeräumtes Fenster im Windows-Hilfsprogramm: Der Schalter für die automatische Umschaltung und "Vorschau anzeigen" stehen jetzt bei der Vorschau, das Eingabefeld neben dem Regler, die Erklärung direkt darunter.
