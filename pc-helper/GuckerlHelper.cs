@@ -1594,6 +1594,7 @@ namespace GuckerlHelper
         Label previewNote = new Label();
         CheckBox previewCheck = new CheckBox();
         Label previewStats = new Label();
+        Label previewHint = new Label();
         Label fpsLabel = new Label();
         Label fpsUnit = new Label();
         TrackBar fpsSlider = new TrackBar();
@@ -1759,6 +1760,11 @@ namespace GuckerlHelper
             previewStats.Font = new Font("Consolas", 9f);
             previewStats.SetBounds(814, 234, 300, 88);
             Controls.Add(previewStats);
+
+            previewHint.Font = new Font("Segoe UI", 9f);
+            previewHint.ForeColor = Color.DarkOrange;
+            previewHint.SetBounds(814, 322, 300, 20);
+            Controls.Add(previewHint);
 
             fpsLabel.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
             fpsLabel.SetBounds(814, 326, 300, 22);
@@ -1967,6 +1973,7 @@ namespace GuckerlHelper
                 pic.Width = rw;
                 previewStatus.Width = rw;
                 previewStats.Width = rw - 46;
+                previewHint.Width = rw;
                 previewNote.Width = rw;
                 autoSwitch.Width = rw;
                 fpsSlider.Width = rw + 6;
@@ -2234,24 +2241,24 @@ namespace GuckerlHelper
                 double expected = fpsValue <= 60 ? Math.Min(st.Received, fpsValue) : st.Received;
                 if (shownFps < expected * 0.8)
                 {
-                    hint = "\nDer PC zeigt weniger an, als ankommt.";
-                    previewStats.ForeColor = Color.DarkOrange;
+                    hint = "Der PC zeigt weniger an, als ankommt.";
                 }
                 else if (st.MaxGapMs > 250)
                 {
-                    hint = "\nPausen im Datenstrom (WLAN?).";
-                    previewStats.ForeColor = Color.DarkOrange;
+                    hint = "Pausen im Datenstrom (WLAN?).";
                 }
                 string way = rl != null && rl.ActiveIp.Length > 0 && previewCam != null
                     ? "Verbindung: " + Hub.PathLabel(previewCam, rl.ActiveIp) + "\n" : "";
                 previewStats.Text = way + "Empfangen : " + st.Received + " Bilder/s\n"
                     + "Angezeigt : " + shownFps + " Bilder/s\n"
                     + "Datenrate : " + st.Mbit.ToString("0.0") + " Mbit/s (Ø " + st.AvgKb + " KB)\n"
-                    + "Längste Pause: " + st.MaxGapMs + " ms" + hint;
+                    + "Längste Pause: " + st.MaxGapMs + " ms";
+                previewHint.Text = hint;           // only the hint is orange, the numbers stay as they are
             }
             else
             {
                 previewStats.ForeColor = Color.Gray;
+                previewHint.Text = "";
                 previewStats.Text = "Empfangen : –\nAngezeigt : –\nDatenrate : –\nLängste Pause: –";
             }
             LayoutRight();
@@ -2262,11 +2269,13 @@ namespace GuckerlHelper
         void LayoutRight()
         {
             int lines = previewStats.Text.Split((char)10).Length;
-            previewStats.Height = Math.Max(lines, 6) * previewStats.Font.Height + 4;   // fixed room, otherwise everything below hops
+            previewStats.Height = Math.Max(lines, 5) * previewStats.Font.Height + 4;   // fixed room, otherwise everything below hops
             previewStatus.Top = pic.Bottom + 5;
             previewStats.Top = previewStatus.Bottom + 2;
             maxBtn.Top = previewStats.Top;
-            int y = previewStats.Bottom + 6;
+            previewHint.Height = previewHint.Font.Height + 4;                           // the line for the hint is always reserved
+            previewHint.Top = previewStats.Bottom;
+            int y = previewHint.Bottom + 4;
             // the input field sits right behind the label, the slider gets the full width below
             // reads like one sentence: "Bildrate der Vorschau: [ 53 ] FPS", all centred on one line
             Size noLimit = new Size(1000, 100);

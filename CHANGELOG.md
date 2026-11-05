@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.12.1] - 2026-11-05
+
+### Changed
+- Windows helper: a hint such as "Der PC zeigt weniger an, als ankommt." is shown as its own orange line below the
+  numbers. The numbers themselves are no longer coloured.
+
 ## [1.12.0] - 2026-11-05
 
 ### Added
