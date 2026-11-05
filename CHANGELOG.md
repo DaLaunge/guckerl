@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.12.3] - 2026-11-05
+
+### Changed
+- Windows helper, Start.bat: a Guckerl Helper that is still running from the same folder is now closed at every start,
+  not only before rebuilding. So a double click on Start.bat always gives exactly one fresh instance (restart) instead
+  of a second instance that only says "läuft bereits".
+
 ## [1.12.2] - 2026-11-05
 
 ### Fixed

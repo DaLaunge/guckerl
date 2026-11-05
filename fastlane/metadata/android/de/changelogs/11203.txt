@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Start.bat beendet ein noch laufendes Guckerl Helper aus demselben Ordner bei jedem Start. Ein Doppelklick ergibt immer genau eine frische Instanz.

@@ -1,12 +1,13 @@
 @echo off
 cd /d "%~dp0"
+rem a Guckerl Helper that is still running from this folder is closed first (also for a restart and before rebuilding)
+set "GH_EXE=%CD%\GuckerlHelper.exe"
+powershell -NoProfile -Command "Get-Process GuckerlHelper -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:GH_EXE } | Stop-Process -Force; Start-Sleep -Milliseconds 800" >nul 2>&1
 fc /b "Quellcode\Version.cs" "GuckerlHelper.built.cs" >nul 2>&1
 if errorlevel 1 goto build
 if exist "GuckerlHelper.exe" goto run
 :build
 echo Guckerl Helper wird erstellt (beim ersten Start und nach einem Update). Das dauert einige Sekunden ...
-set "GH_EXE=%CD%\GuckerlHelper.exe"
-powershell -NoProfile -Command "Get-Process GuckerlHelper -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:GH_EXE } | Stop-Process -Force; Start-Sleep -Milliseconds 800" >nul 2>&1
 set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if not exist "%CSC%" set "CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
 if not exist "%CSC%" goto nocsc

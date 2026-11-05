@@ -1,0 +1,1 @@
+Windows helper: Start.bat closes a still running Guckerl Helper from the same folder at every start, so a double click always gives exactly one fresh instance.
