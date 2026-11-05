@@ -1420,7 +1420,6 @@ namespace GuckerlHelper
         Label[] texts = new Label[4];
         Label listTitle = new Label();
         Label warn = new Label();
-        int sliderLineShift = -4;   // the slider line sits a little above the middle of its control
         Button copy = new Button();
         Button quit = new Button();
         CheckBox auto = new CheckBox();
@@ -1572,12 +1571,12 @@ namespace GuckerlHelper
             fpsSlider.TickStyle = TickStyle.None;     // without ticks the line is exactly in the middle of the control
             fpsSlider.SmallChange = 1;
             fpsSlider.LargeChange = 5;
-            fpsSlider.SetBounds(808, 348, 236, 30);
+            fpsSlider.SetBounds(808, 348, 306, 30);
             fpsSlider.Scroll += delegate { SetFps(fpsSlider.Value); };
             Controls.Add(fpsSlider);
 
             fpsBox.TextAlign = HorizontalAlignment.Center;
-            fpsBox.SetBounds(1052, 350, 62, 26);       // centre 363 = centre of the slider (348 + 15)
+            fpsBox.SetBounds(1000, 326, 62, 26);       // position is set in LayoutRight
             fpsBox.TextChanged += delegate
             {
                 int v;
@@ -1768,8 +1767,7 @@ namespace GuckerlHelper
         {
             if (fpsSlider.Value != fpsValue) fpsSlider.Value = fpsValue;
             if (!fpsBox.Focused) fpsBox.Text = FpsText(fpsValue);
-            fpsLabel.Text = "Bildrate der Vorschau: "
-                + (fpsValue == 0 ? "aus (0 FPS)" : (fpsValue >= 61 ? "unbegrenzt" : fpsValue + " FPS"));
+            fpsLabel.Text = "Bildrate der Vorschau (FPS):";
         }
 
         void SetFps(int v)
@@ -1922,10 +1920,15 @@ namespace GuckerlHelper
             int lines = previewStats.Text.Split((char)10).Length;
             previewStats.Height = lines * previewStats.Font.Height + 4;
             int y = previewStats.Bottom + 6;
-            fpsLabel.Top = y;
-            fpsSlider.Top = fpsLabel.Bottom + 2;
-            fpsBox.Top = fpsSlider.Top + (fpsSlider.Height - fpsBox.Height) / 2 + sliderLineShift;
-            previewNote.Top = Math.Max(fpsSlider.Bottom, fpsBox.Bottom) + 2;
+            // the input field sits right behind the label, the slider gets the full width below
+            int labelW = TextRenderer.MeasureText(fpsLabel.Text, fpsLabel.Font).Width;
+            fpsLabel.Width = labelW;
+            fpsBox.Left = fpsLabel.Right + 6;
+            int rowH = Math.Max(fpsLabel.Height, fpsBox.Height);
+            fpsLabel.Top = y + (rowH - fpsLabel.Height) / 2;
+            fpsBox.Top = y + (rowH - fpsBox.Height) / 2;
+            fpsSlider.Top = y + rowH + 2;
+            previewNote.Top = fpsSlider.Bottom + 2;
             previewCheck.Top = previewNote.Bottom + 6;
             autoSwitch.Top = previewCheck.Bottom + 4;
             auto.Top = autoSwitch.Bottom + 4;

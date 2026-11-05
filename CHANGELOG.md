@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.8.5] - 2026-11-05
+
+### Changed
+- Windows helper window: the frame rate input field now sits right behind the label "Bildrate der Vorschau (FPS)"
+  and replaces the redundant displayed value. The slider below uses the full width.
+
 ## [1.8.4] - 2026-11-05
 
 ### Fixed

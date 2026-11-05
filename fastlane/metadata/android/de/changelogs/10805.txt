@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Das Eingabefeld für die Bildrate steht direkt hinter der Beschriftung, der Regler darunter nutzt die volle Breite.

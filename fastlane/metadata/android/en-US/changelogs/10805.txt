@@ -1,0 +1,1 @@
+Windows helper: the frame rate input field sits right behind the label, and the slider below uses the full width.
