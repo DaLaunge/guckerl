@@ -1420,6 +1420,7 @@ namespace GuckerlHelper
         Label[] texts = new Label[4];
         Label listTitle = new Label();
         Label warn = new Label();
+        int sliderLineShift = -4;   // the slider line sits a little above the middle of its control
         Button copy = new Button();
         Button quit = new Button();
         CheckBox auto = new CheckBox();
@@ -1567,6 +1568,7 @@ namespace GuckerlHelper
 
             fpsSlider.Minimum = 0;
             fpsSlider.Maximum = 61;
+            fpsSlider.AutoSize = false;               // otherwise Windows makes it taller with larger scaling and it covers the text below
             fpsSlider.TickStyle = TickStyle.None;     // without ticks the line is exactly in the middle of the control
             fpsSlider.SmallChange = 1;
             fpsSlider.LargeChange = 5;
@@ -1910,6 +1912,23 @@ namespace GuckerlHelper
                 previewStats.ForeColor = Color.Gray;
                 previewStats.Text = "Empfangen : –\nAngezeigt : –\nDatenrate : –\nLängste Pause: –";
             }
+            LayoutRight();
+        }
+
+        /// <summary>Places everything below the preview from the real control sizes (they differ with the Windows scaling),
+        /// so nothing overlaps and no gap remains.</summary>
+        void LayoutRight()
+        {
+            int lines = previewStats.Text.Split((char)10).Length;
+            previewStats.Height = lines * previewStats.Font.Height + 4;
+            int y = previewStats.Bottom + 6;
+            fpsLabel.Top = y;
+            fpsSlider.Top = fpsLabel.Bottom + 2;
+            fpsBox.Top = fpsSlider.Top + (fpsSlider.Height - fpsBox.Height) / 2 + sliderLineShift;
+            previewNote.Top = Math.Max(fpsSlider.Bottom, fpsBox.Bottom) + 2;
+            previewCheck.Top = previewNote.Bottom + 6;
+            autoSwitch.Top = previewCheck.Bottom + 4;
+            auto.Top = autoSwitch.Bottom + 4;
         }
 
         /// <summary>Checks every phone seen lately: does its app fit this program? Fills versionMismatch and mismatchNames.</summary>

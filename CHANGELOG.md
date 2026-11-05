@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.8.4] - 2026-11-05
+
+### Fixed
+- Windows helper window: with larger Windows scaling the slider covered the explanation and the input field sat too
+  low. Everything below the preview is now placed from the real control sizes, so nothing overlaps, no gap remains and
+  the input field is centred on the slider line.
+
 ## [1.8.3] - 2026-11-05
 
 ### Changed

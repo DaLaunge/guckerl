@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Bei größerer Windows-Skalierung überdeckt der Regler nicht mehr die Erklärung, und das Eingabefeld sitzt mittig zum Regler.
