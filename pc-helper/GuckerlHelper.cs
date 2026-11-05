@@ -1431,6 +1431,7 @@ namespace GuckerlHelper
         CheckBox previewCheck = new CheckBox();
         Label previewStats = new Label();
         Label fpsLabel = new Label();
+        Label fpsUnit = new Label();
         TrackBar fpsSlider = new TrackBar();
         TextBox fpsBox = new TextBox();
         System.Windows.Forms.Timer fpsDebounce = new System.Windows.Forms.Timer();
@@ -1563,7 +1564,13 @@ namespace GuckerlHelper
 
             fpsLabel.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
             fpsLabel.SetBounds(814, 326, 300, 22);
+            fpsLabel.TextAlign = ContentAlignment.MiddleLeft;
             Controls.Add(fpsLabel);
+            fpsUnit.Font = fpsLabel.Font;
+            fpsUnit.Text = "FPS";
+            fpsUnit.TextAlign = ContentAlignment.MiddleLeft;
+            fpsUnit.SetBounds(1070, 326, 44, 22);
+            Controls.Add(fpsUnit);
 
             fpsSlider.Minimum = 0;
             fpsSlider.Maximum = 61;
@@ -1576,7 +1583,7 @@ namespace GuckerlHelper
             Controls.Add(fpsSlider);
 
             fpsBox.TextAlign = HorizontalAlignment.Center;
-            fpsBox.SetBounds(1000, 326, 62, 26);       // position is set in LayoutRight
+            fpsBox.SetBounds(1000, 326, 48, 26);       // position is set in LayoutRight
             fpsBox.TextChanged += delegate
             {
                 int v;
@@ -1767,7 +1774,7 @@ namespace GuckerlHelper
         {
             if (fpsSlider.Value != fpsValue) fpsSlider.Value = fpsValue;
             if (!fpsBox.Focused) fpsBox.Text = FpsText(fpsValue);
-            fpsLabel.Text = "Bildrate der Vorschau (FPS):";
+            fpsLabel.Text = "Bildrate der Vorschau:";
         }
 
         void SetFps(int v)
@@ -1921,12 +1928,16 @@ namespace GuckerlHelper
             previewStats.Height = lines * previewStats.Font.Height + 4;
             int y = previewStats.Bottom + 6;
             // the input field sits right behind the label, the slider gets the full width below
-            int labelW = TextRenderer.MeasureText(fpsLabel.Text, fpsLabel.Font).Width;
-            fpsLabel.Width = labelW;
-            fpsBox.Left = fpsLabel.Right + 6;
-            int rowH = Math.Max(fpsLabel.Height, fpsBox.Height);
-            fpsLabel.Top = y + (rowH - fpsLabel.Height) / 2;
+            // reads like one sentence: "Bildrate der Vorschau: [ 53 ] FPS", all centred on one line
+            Size noLimit = new Size(1000, 100);
+            TextFormatFlags tight = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
+            int labelW = TextRenderer.MeasureText(fpsLabel.Text, fpsLabel.Font, noLimit, tight).Width;
+            int unitW = TextRenderer.MeasureText(fpsUnit.Text, fpsUnit.Font, noLimit, tight).Width;
+            int rowH = Math.Max(fpsLabel.Font.Height + 4, fpsBox.Height);
+            fpsLabel.SetBounds(fpsLabel.Left, y, labelW + 2, rowH);
+            fpsBox.Left = fpsLabel.Right + 2;
             fpsBox.Top = y + (rowH - fpsBox.Height) / 2;
+            fpsUnit.SetBounds(fpsBox.Right + 2, y, unitW + 4, rowH);
             fpsSlider.Top = y + rowH + 2;
             previewNote.Top = fpsSlider.Bottom + 2;
             previewCheck.Top = previewNote.Bottom + 6;

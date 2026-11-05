@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.8.6] - 2026-11-05
+
+### Changed
+- Windows helper window: the frame rate reads like one sentence now ("Bildrate der Vorschau: [53] FPS"), with the input
+  field placed directly behind the label and exactly centred on the same line.
+
 ## [1.8.5] - 2026-11-05
 
 ### Changed
