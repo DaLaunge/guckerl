@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.10.2] - 2026-11-05
+
+### Changed
+- Windows helper: the frame rate slider of the main window applies to all preview windows together. At "max" the
+  windows fetch everything the phone delivers; at 0 they stop. (1.10.1 had made them always unlimited.)
+
 ## [1.10.1] - 2026-11-05
 
 ### Changed

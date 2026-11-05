@@ -1,0 +1,1 @@
+Windows helper: the frame rate slider applies to all preview windows together. At "max" they fetch everything the phone delivers.

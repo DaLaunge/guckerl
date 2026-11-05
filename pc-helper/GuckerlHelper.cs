@@ -1161,6 +1161,7 @@ namespace GuckerlHelper
         readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
         int framePending;
         int framesTotal, framesPrev;
+        string cur = "";
         bool full;
         FormWindowState prevState;
         Rectangle prevBounds;
@@ -1208,7 +1209,25 @@ namespace GuckerlHelper
             tick.Interval = 1000;
             tick.Tick += delegate { Tick(); };
             tick.Start();
-            pv.Start(url);
+            SetUrl(url);
+        }
+
+        /// <summary>Called by the main window: the frame rate slider applies to all windows together. null = off (0 FPS).</summary>
+        public void SetUrl(string url)
+        {
+            if (url == cur) return;
+            cur = url;
+            if (url == null)
+            {
+                pv.Stop();
+                info.Text = "Vorschau ist aus (Bildrate 0)";
+                info.Visible = true;
+                CenterInfo();
+            }
+            else
+            {
+                pv.Start(url);
+            }
         }
 
         void CenterInfo()
@@ -1233,7 +1252,13 @@ namespace GuckerlHelper
             int fps = framesTotal - framesPrev;
             framesPrev = framesTotal;
             string state = pv.State;
-            if (state != "ok")
+            if (cur == null)
+            {
+                info.Text = "Vorschau ist aus (Bildrate 0)";
+                info.Visible = true;
+                CenterInfo();
+            }
+            else if (state != "ok")
             {
                 info.Text = state == "error" ? "Keine Verbindung zum Handy – versuche es weiter ..." : "Verbinde mit dem Handy ...";
                 info.Visible = true;
@@ -1570,6 +1595,7 @@ namespace GuckerlHelper
         Button maxBtn = new Button();
         ToolTip tips = new ToolTip();
         readonly Dictionary<string, ViewerForm> viewers = new Dictionary<string, ViewerForm>();
+        readonly Dictionary<string, Cam> viewerCams = new Dictionary<string, Cam>();
         int baseClientW = -1;
         int lastAutoH = -1;
         bool inLayout;
@@ -1884,13 +1910,31 @@ namespace GuckerlHelper
                 v.Activate();
                 return;
             }
-            string url = Hub.DirectMode
-                ? "http://" + cam.Ip + ":" + cam.Port + "/video"
-                : "http://localhost:" + Hub.HttpPort + "/" + cam.Slug + "/video";
-            v = new ViewerForm(cam.Name, url);
+            v = new ViewerForm(cam.Name, ViewerUrl(cam));
             viewers[key] = v;
-            v.FormClosed += delegate { viewers.Remove(key); };
+            viewerCams[key] = cam;
+            v.FormClosed += delegate { viewers.Remove(key); viewerCams.Remove(key); };
             v.Show();
+        }
+
+        /// <summary>The stream address for a viewer window; the slider of the main window limits all windows together
+        /// (max = no limit, 0 = off).</summary>
+        string ViewerUrl(Cam cam)
+        {
+            if (fpsValue <= 0) return null;
+            string q = fpsValue <= 60 ? "?fps=" + fpsValue : "";
+            return Hub.DirectMode
+                ? "http://" + cam.Ip + ":" + cam.Port + "/video" + q
+                : "http://localhost:" + Hub.HttpPort + "/" + cam.Slug + "/video" + q;
+        }
+
+        void UpdateViewers()
+        {
+            foreach (KeyValuePair<string, ViewerForm> kv in viewers)
+            {
+                Cam c;
+                if (viewerCams.TryGetValue(kv.Key, out c)) kv.Value.SetUrl(ViewerUrl(c));
+            }
         }
 
         /// <summary>Everything depends on the window size: the right side (picture) and the camera list take the extra
@@ -2078,6 +2122,7 @@ namespace GuckerlHelper
 
         void UpdatePreview()
         {
+            UpdateViewers();
             bool open = Visible && WindowState != FormWindowState.Minimized;
             string url = null;
             Cam cam = null;
