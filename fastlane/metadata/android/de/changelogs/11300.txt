@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Neuer Regler "Glättung gegen Pausen" (0 bis 1000 ms oder auto). Bild und Ton werden gleich lang zurückgehalten und gleichmäßig an OBS weitergegeben, kurze Pausen im Netz fallen nicht mehr auf.

@@ -9,10 +9,12 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Collections.Concurrent;
 using System.IO;
+using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using Microsoft.Win32;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -129,6 +131,20 @@ namespace GuckerlHelper
         public static string HttpError;
         public static int Redirects;        // browser or media sources of OBS that connected (the preview does not count)
         public static bool DirectMode;      // true = redirect to the phone without switching (the old behaviour)
+        public static volatile int SmoothMs;        // smoothing buffer for OBS (0 = off)
+        public static volatile bool SmoothAuto;     // true: the buffer follows the pauses seen lately
+
+        /// <summary>The buffer that "auto" currently uses (the largest of all phones), for the display.</summary>
+        public static int CurrentAutoMs()
+        {
+            int max = 0;
+            lock (Cams)
+            {
+                foreach (Cam c in Cams.Values)
+                    if (c.Relay != null && c.Relay.AutoMs > max) max = c.Relay.AutoMs;
+            }
+            return max;
+        }
         public static Action<CamPath> ClassifyHook;   // for tests
         public static readonly Dictionary<string, Cam> Cams = new Dictionary<string, Cam>();
 
@@ -836,7 +852,7 @@ namespace GuckerlHelper
             }
         }
 
-        void Publish(byte[] f)
+        void PublishNow(byte[] f)
         {
             lock (frameLock)
             {
@@ -845,6 +861,153 @@ namespace GuckerlHelper
                 Monitor.PulseAll(frameLock);
             }
             LastFrameTick = Environment.TickCount;
+        }
+
+        // ---------- smoothing: a jitter buffer between the phone and OBS ----------
+
+        [DllImport("winmm.dll")]
+        static extern uint timeBeginPeriod(uint ms);
+
+        static readonly Stopwatch clock = Stopwatch.StartNew();
+        static long NowMs() { return clock.ElapsedMilliseconds; }
+
+        class Timed
+        {
+            public long T;
+            public byte[] F;
+        }
+
+        readonly object qLock = new object();
+        readonly Queue<Timed> queue = new Queue<Timed>();
+        readonly Queue<long> arrivals = new Queue<long>();
+        Thread playThread;
+        readonly Queue<KeyValuePair<long, int>> gaps = new Queue<KeyValuePair<long, int>>();
+        public volatile int AutoMs;
+
+        /// <summary>The buffer in use: the fixed value, or in auto mode what the pauses of the last 30 seconds need.</summary>
+        int Smooth()
+        {
+            return Hub.SmoothAuto ? AutoMs : Hub.SmoothMs;
+        }
+
+        /// <summary>Every second: the longest gap of that second; the auto buffer follows the worst of the last 30 s.</summary>
+        void NoteGap(int maxGapMs, double intervalMs)
+        {
+            long now = NowMs();
+            int worst = 0;
+            lock (gaps)
+            {
+                gaps.Enqueue(new KeyValuePair<long, int>(now, maxGapMs));
+                while (gaps.Count > 0 && now - gaps.Peek().Key > 30000) gaps.Dequeue();
+                foreach (KeyValuePair<long, int> g in gaps) if (g.Value > worst) worst = g.Value;
+            }
+            double extra = worst - intervalMs;
+            AutoMs = extra > 30 ? (int)Math.Min(1000, extra * 1.5 + 40) : 0;
+        }
+
+        /// <summary>A long gap just ended: the auto buffer reacts at once instead of after the next full second.</summary>
+        void RaiseAuto(int gapMs)
+        {
+            double extra = gapMs - Interval();
+            if (extra > 30)
+            {
+                int v = (int)Math.Min(1000, extra * 1.5 + 40);
+                if (v > AutoMs) AutoMs = v;
+            }
+        }
+
+        void Publish(byte[] f)
+        {
+            long now = NowMs();
+            lock (qLock)
+            {
+                if (queue.Count == 0 && Smooth() <= 0)
+                {
+                    arrivals.Clear();
+                    PublishNow(f);                  // smoothing is off: straight through as before
+                    return;
+                }
+                queue.Enqueue(new Timed { T = now, F = f });
+                arrivals.Enqueue(now);
+                while (arrivals.Count > 0 && now - arrivals.Peek() > 3000) arrivals.Dequeue();
+                Monitor.Pulse(qLock);
+                if (playThread == null)
+                {
+                    playThread = new Thread(PlayLoop);
+                    playThread.IsBackground = true;
+                    playThread.Start();
+                }
+            }
+        }
+
+        double Interval()
+        {
+            lock (qLock)
+            {
+                if (arrivals.Count < 6) return 33;
+                long last = 0, first = arrivals.Peek();
+                foreach (long t in arrivals) last = t;
+                return Math.Max(5, (last - first) / (double)(arrivals.Count - 1));
+            }
+        }
+
+        /// <summary>Plays the frames out in the rhythm they arrive on average, but at least "buffer" milliseconds late,
+        /// so that a pause in the network is covered by what is already waiting.</summary>
+        void PlayLoop()
+        {
+            try { timeBeginPeriod(1); } catch (Exception) { }
+            bool started = false;
+            double nextOut = 0;
+            while (true)
+            {
+                Timed head;
+                lock (qLock)
+                {
+                    if (queue.Count == 0)
+                    {
+                        started = false;
+                        Monitor.Wait(qLock, 200);
+                        continue;
+                    }
+                    head = queue.Peek();
+                }
+                long now = NowMs();
+                int d = Smooth();
+                if (d <= 0)
+                {
+                    // smoothing was switched off: let everything through at once
+                    Timed last = null;
+                    lock (qLock) { while (queue.Count > 0) last = queue.Dequeue(); }
+                    if (last != null) PublishNow(last.F);
+                    started = false;
+                    continue;
+                }
+                long age = now - head.T;
+                if (!started)
+                {
+                    if (age < d) { Thread.Sleep(1); continue; }
+                    started = true;
+                    nextOut = now;
+                }
+                if (age > d * 2 + 300)
+                {
+                    // far behind (the buffer was made smaller): drop the oldest frames
+                    lock (qLock)
+                    {
+                        while (queue.Count > 1 && now - queue.Peek().T > d + 100) queue.Dequeue();
+                        head = queue.Peek();
+                    }
+                    age = now - head.T;
+                }
+                if (now < nextOut) { Thread.Sleep(1); continue; }
+                lock (qLock) { if (queue.Count > 0) queue.Dequeue(); }
+                PublishNow(head.F);
+                double interval = Interval();
+                double err = (d - age) / (double)d;          // > 0: buffer smaller than wanted, play a little slower
+                double factor = 1 + Math.Max(-0.3, Math.Min(0.3, err * 0.3));
+                nextOut += interval * factor;
+                if (nextOut < now - interval) nextOut = now;
+            }
         }
 
         void VideoLoop()
@@ -907,6 +1070,7 @@ namespace GuckerlHelper
                         State = "ok";
                         int now = Environment.TickCount;
                         if (frames > 0 && now - prevTick > maxGap) maxGap = now - prevTick;
+                        if (frames > 0 && now - prevTick > 100) RaiseAuto(now - prevTick);
                         prevTick = now;
                         bytes += f.Length;
                         frames++;
@@ -921,6 +1085,7 @@ namespace GuckerlHelper
                             st.AvgKb = frames > 0 ? (int)(bytes / frames / 1024) : 0;
                             st.MaxGapMs = maxGap;
                             Stats = st;
+                            NoteGap(maxGap, st.Received > 0 ? 1000.0 / st.Received : 33);
                             frames = 0;
                             bytes = 0;
                             maxGap = 0;
@@ -1093,6 +1258,51 @@ namespace GuckerlHelper
             get { lock (audioLock) { return audioClients.Count; } }
         }
 
+        readonly object audioQLock = new object();
+        readonly Queue<Timed> audioQ = new Queue<Timed>();
+        Thread audioPlayThread;
+
+        /// <summary>Audio chunk from the phone: delayed by the same buffer as the picture, so both stay in sync.</summary>
+        void AudioIn(byte[] chunk)
+        {
+            lock (audioQLock)
+            {
+                if (audioQ.Count == 0 && Smooth() <= 0)
+                {
+                    Broadcast(chunk);
+                    return;
+                }
+                audioQ.Enqueue(new Timed { T = NowMs(), F = chunk });
+                Monitor.Pulse(audioQLock);
+                if (audioPlayThread == null)
+                {
+                    audioPlayThread = new Thread(AudioPlayLoop);
+                    audioPlayThread.IsBackground = true;
+                    audioPlayThread.Start();
+                }
+            }
+        }
+
+        void AudioPlayLoop()
+        {
+            try { timeBeginPeriod(1); } catch (Exception) { }
+            while (true)
+            {
+                Timed head;
+                lock (audioQLock)
+                {
+                    if (audioQ.Count == 0) { Monitor.Wait(audioQLock, 200); continue; }
+                    head = audioQ.Peek();
+                }
+                if (NowMs() - head.T >= Smooth())
+                {
+                    lock (audioQLock) { if (audioQ.Count > 0) audioQ.Dequeue(); }
+                    Broadcast(head.F);
+                }
+                else Thread.Sleep(1);
+            }
+        }
+
         void Broadcast(byte[] chunk)
         {
             lock (audioLock)
@@ -1155,7 +1365,7 @@ namespace GuckerlHelper
                         if (n <= 0) break;
                         byte[] chunk = new byte[n];
                         Buffer.BlockCopy(buf, 0, chunk, 0, n);
-                        Broadcast(chunk);
+                        AudioIn(chunk);
                         if (AudioViewers == 0 || ActiveIp != path.Ip) return;
                     }
                 }
@@ -1525,54 +1735,62 @@ namespace GuckerlHelper
     {
         const string AppKey = @"Software\GuckerlHelper";
 
+        /// <summary>true (option --volatile): nothing is read from or written to the registry; used for tests.</summary>
+        public static bool Volatile;
+        static readonly Dictionary<string, int> mem = new Dictionary<string, int>();
+
+        static int GetInt(string name, int def)
+        {
+            if (Volatile)
+            {
+                int v;
+                return mem.TryGetValue(name, out v) ? v : def;
+            }
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(AppKey))
+                {
+                    if (k != null && k.GetValue(name) != null) return Convert.ToInt32(k.GetValue(name));
+                }
+            }
+            catch (Exception) { }
+            return def;
+        }
+
+        static void SetInt(string name, int value)
+        {
+            if (Volatile) { mem[name] = value; return; }
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.CreateSubKey(AppKey))
+                    k.SetValue(name, value);
+            }
+            catch (Exception) { }
+        }
+
         public static bool DirectMode
         {
-            get
-            {
-                try
-                {
-                    using (RegistryKey k = Registry.CurrentUser.OpenSubKey(AppKey))
-                    {
-                        if (k != null && k.GetValue("DirectMode") != null) return Convert.ToInt32(k.GetValue("DirectMode")) != 0;
-                    }
-                }
-                catch (Exception) { }
-                return false;
-            }
-            set
-            {
-                try
-                {
-                    using (RegistryKey k = Registry.CurrentUser.CreateSubKey(AppKey))
-                        k.SetValue("DirectMode", value ? 1 : 0);
-                }
-                catch (Exception) { }
-            }
+            get { return GetInt("DirectMode", 0) != 0; }
+            set { SetInt("DirectMode", value ? 1 : 0); }
         }
 
         public static int PreviewFps
         {
-            get
-            {
-                try
-                {
-                    using (RegistryKey k = Registry.CurrentUser.OpenSubKey(AppKey))
-                    {
-                        if (k != null && k.GetValue("PreviewFps") != null) return Convert.ToInt32(k.GetValue("PreviewFps"));
-                    }
-                }
-                catch (Exception) { }
-                return 15;
-            }
-            set
-            {
-                try
-                {
-                    using (RegistryKey k = Registry.CurrentUser.CreateSubKey(AppKey))
-                        k.SetValue("PreviewFps", value);
-                }
-                catch (Exception) { }
-            }
+            get { return GetInt("PreviewFps", 15); }
+            set { SetInt("PreviewFps", value); }
+        }
+
+        /// <summary>Smoothing buffer for OBS in milliseconds (0 = off).</summary>
+        public static int SmoothMs
+        {
+            get { return Math.Max(0, Math.Min(1000, GetInt("SmoothMs", 0))); }
+            set { SetInt("SmoothMs", value); }
+        }
+
+        public static bool SmoothAuto
+        {
+            get { return GetInt("SmoothAuto", 0) != 0; }
+            set { SetInt("SmoothAuto", value ? 1 : 0); }
         }
     }
 
@@ -1597,6 +1815,11 @@ namespace GuckerlHelper
         Label previewHint = new Label();
         Label fpsLabel = new Label();
         Label fpsUnit = new Label();
+        Label smoothLabel = new Label();
+        Label smoothUnit = new Label();
+        Label smoothNote = new Label();
+        TrackBar smoothSlider = new TrackBar();
+        TextBox smoothBox = new TextBox();
         TrackBar fpsSlider = new TrackBar();
         TextBox fpsBox = new TextBox();
         System.Windows.Forms.Timer fpsDebounce = new System.Windows.Forms.Timer();
@@ -1814,6 +2037,52 @@ namespace GuckerlHelper
             previewNote.SetBounds(814, 382, 300, 50);
             Controls.Add(previewNote);
 
+            // smoothing: buffer for OBS; slider 0..20 = 0..1000 ms in steps of 50, 21 = auto
+            smoothLabel.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            smoothLabel.Text = "Glättung gegen Pausen:";
+            smoothLabel.TextAlign = ContentAlignment.MiddleLeft;
+            smoothLabel.SetBounds(814, 440, 200, 22);
+            Controls.Add(smoothLabel);
+            smoothUnit.Font = smoothLabel.Font;
+            smoothUnit.TextAlign = ContentAlignment.MiddleLeft;
+            smoothUnit.SetBounds(1070, 440, 44, 22);
+            Controls.Add(smoothUnit);
+            smoothSlider.Minimum = 0;
+            smoothSlider.Maximum = 21;
+            smoothSlider.AutoSize = false;
+            smoothSlider.TickStyle = TickStyle.None;
+            smoothSlider.SmallChange = 1;
+            smoothSlider.LargeChange = 4;
+            smoothSlider.SetBounds(808, 466, 306, 30);
+            smoothSlider.Scroll += delegate
+            {
+                if (smoothSlider.Value >= 21) SetSmooth(Hub.SmoothMs, true);
+                else SetSmooth(smoothSlider.Value * 50, false);
+            };
+            Controls.Add(smoothSlider);
+            smoothBox.TextAlign = HorizontalAlignment.Center;
+            smoothBox.SetBounds(1000, 440, 56, 26);
+            smoothBox.TextChanged += delegate
+            {
+                string t = smoothBox.Text.Trim().ToLowerInvariant();
+                int v;
+                if (t == "auto") { if (!Hub.SmoothAuto) SetSmooth(Hub.SmoothMs, true); }
+                else if (int.TryParse(t, out v) && v >= 0 && v <= 1000 && (Hub.SmoothAuto || v != Hub.SmoothMs)) SetSmooth(v, false);
+            };
+            smoothBox.Leave += delegate { ApplySmoothToControls(); };
+            smoothBox.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter) { ApplySmoothToControls(); e.SuppressKeyPress = true; }
+            };
+            Controls.Add(smoothBox);
+            smoothNote.ForeColor = Color.DimGray;
+            smoothNote.Font = new Font("Segoe UI", 9f);
+            smoothNote.Text = "Gleicht Pausen für OBS aus. Bild und Ton kommen um diese Zeit später. Ganz rechts: auto.";
+            smoothNote.SetBounds(814, 500, 300, 40);
+            Controls.Add(smoothNote);
+            tips.SetToolTip(smoothSlider, "Puffer zwischen Handy und OBS. 0 = aus. Wirkt nur mit der automatischen USB/WLAN-Umschaltung.");
+            ApplySmoothToControls();
+
             fpsDebounce.Interval = 400;
             fpsDebounce.Tick += delegate
             {
@@ -1977,6 +2246,8 @@ namespace GuckerlHelper
                 previewNote.Width = rw;
                 autoSwitch.Width = rw;
                 fpsSlider.Width = rw + 6;
+                smoothSlider.Width = rw + 6;
+                smoothNote.Width = rw;
                 maxBtn.Left = rx + rw - maxBtn.Width;
 
                 LayoutRight();
@@ -2111,6 +2382,23 @@ namespace GuckerlHelper
             if (!int.TryParse(t, out n) || n < 0) return false;
             v = n > 60 ? 61 : n;
             return true;
+        }
+
+        void SetSmooth(int ms, bool auto)
+        {
+            Hub.SmoothMs = Math.Max(0, Math.Min(1000, ms));
+            Hub.SmoothAuto = auto;
+            Settings.SmoothMs = Hub.SmoothMs;
+            Settings.SmoothAuto = auto;
+            ApplySmoothToControls();
+        }
+
+        void ApplySmoothToControls()
+        {
+            int sv = Hub.SmoothAuto ? 21 : Math.Min(20, (Hub.SmoothMs + 25) / 50);
+            if (smoothSlider.Value != sv) smoothSlider.Value = sv;
+            if (!smoothBox.Focused) smoothBox.Text = Hub.SmoothAuto ? "auto" : Hub.SmoothMs.ToString();
+            smoothUnit.Text = Hub.SmoothAuto ? "ms  (jetzt " + Hub.CurrentAutoMs() + ")" : "ms";
         }
 
         void ApplyFpsToControls()
@@ -2289,7 +2577,18 @@ namespace GuckerlHelper
             fpsUnit.SetBounds(fpsBox.Right + 2, y, unitW + 4, rowH);
             fpsSlider.Top = y + rowH + 2;
             previewNote.Top = fpsSlider.Bottom + 2;
-            previewCheck.Top = previewNote.Bottom + 6;
+            int sy = previewNote.Bottom + 6;
+            int sLabelW = TextRenderer.MeasureText(smoothLabel.Text, smoothLabel.Font, noLimit, tight).Width;
+            int sUnitW = TextRenderer.MeasureText(smoothUnit.Text, smoothUnit.Font, noLimit, tight).Width;
+            int sRowH = Math.Max(smoothLabel.Font.Height + 4, smoothBox.Height);
+            smoothLabel.SetBounds(smoothLabel.Left, sy, sLabelW + 2, sRowH);
+            smoothBox.Left = smoothLabel.Right + 2;
+            smoothBox.Top = sy + (sRowH - smoothBox.Height) / 2;
+            smoothUnit.SetBounds(smoothBox.Right + 2, sy, sUnitW + 4, sRowH);
+            smoothSlider.Top = sy + sRowH + 2;
+            smoothNote.Height = 2 * smoothNote.Font.Height + 4;
+            smoothNote.Top = smoothSlider.Bottom + 2;
+            previewCheck.Top = smoothNote.Bottom + 6;
             autoSwitch.Top = previewCheck.Bottom + 4;
             auto.Top = autoSwitch.Bottom + 4;
         }
@@ -2310,6 +2609,7 @@ namespace GuckerlHelper
 
         void Refresh_()
         {
+            ApplySmoothToControls();
             string sel = list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as string : null;
             list.BeginUpdate();
             list.Items.Clear();
@@ -2399,6 +2699,7 @@ namespace GuckerlHelper
         {
             bool headless = false;
             bool minimized = false;
+            string smoothArg = null;
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--headless") headless = true;
@@ -2408,6 +2709,8 @@ namespace GuckerlHelper
                     Autostart.Set(args[i + 1] == "on");
                     return;
                 }
+                else if (args[i] == "--volatile") Settings.Volatile = true;
+                else if (args[i] == "--smooth" && i + 1 < args.Length) smoothArg = args[i + 1];
                 else if (args[i] == "--port" && i + 1 < args.Length) int.TryParse(args[i + 1], out Hub.HttpPort);
                 else if (args[i] == "--udp-port" && i + 1 < args.Length) int.TryParse(args[i + 1], out Hub.UdpPort);
             }
@@ -2419,6 +2722,13 @@ namespace GuckerlHelper
                 return;
             }
             Hub.DirectMode = Settings.DirectMode;
+            Hub.SmoothMs = Settings.SmoothMs;
+            Hub.SmoothAuto = Settings.SmoothAuto;
+            if (smoothArg != null)
+            {
+                if (smoothArg == "auto") Hub.SmoothAuto = true;
+                else { int ms; if (int.TryParse(smoothArg, out ms)) { Hub.SmoothAuto = false; Hub.SmoothMs = ms; } }
+            }
             Hub.StartUdp();
             Hub.StartHttp();
             Hub.StartProbe();

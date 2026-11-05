@@ -4,6 +4,17 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.13.0] - 2026-11-05
+
+### Added
+- Windows helper: slider "Glättung gegen Pausen" (0 to 1000 ms, or "auto" at the far right, with an input field). The
+  helper then holds picture and sound back for that time and passes them to OBS evenly, so that short pauses in the
+  network are covered. Picture and sound are delayed by the same time and stay in sync. In "auto" the buffer follows
+  the longest pause of the last 30 seconds; the time in use is shown behind the slider. Default is off (0 ms).
+  Only applies while the automatic USB/WLAN switching is on.
+- Helper options for tests: `--volatile` (no registry access) and `--smooth <ms|auto>`.
+- The Anleitung explains the new setting.
+
 ## [1.12.5] - 2026-11-05
 
 ### Changed

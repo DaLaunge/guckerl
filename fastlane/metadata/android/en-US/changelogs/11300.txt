@@ -1,0 +1,1 @@
+Windows helper: new slider "smoothing against pauses" (0 to 1000 ms or auto). Picture and sound are held back by the same time and passed to OBS evenly, so short network pauses go unnoticed.

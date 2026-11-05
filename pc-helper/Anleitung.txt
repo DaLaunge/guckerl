@@ -144,6 +144,22 @@ Mit der Vorschau kannst du prüfen, wie gut die Übertragung läuft:
    wenn du sie nicht brauchst. OBS ist davon nicht betroffen.
 
 
+PAUSEN IM BILD AUSGLEICHEN (GLÄTTUNG)
+-------------------------------------
+Wenn das Bild in OBS immer wieder kurz stehen bleibt (zum Beispiel über den Hotspot des
+Handys), hilft der Regler "Glättung gegen Pausen" im Fenster. Das Programm hält dann
+Bild und Ton für diese Zeit zurück und gibt sie gleichmäßig an OBS weiter. Eine kurze
+Pause im Netz fällt dadurch nicht mehr auf. Der Preis: Bild und Ton kommen um diese
+Zeit später an.
+
+   - 0 ms: aus (Standard), keine Verzögerung.
+   - Ein Wert bis 1000 ms: feste Verzögerung. Als Richtwert: etwas mehr als die
+     "Längste Pause" in der Vorschau.
+   - Ganz rechts "auto": Das Programm sucht sich den Wert selbst aus den Pausen der
+     letzten 30 Sekunden. Die gerade benutzte Zeit steht hinter dem Regler.
+
+Das gilt nur, solange die automatische USB/WLAN-Umschaltung eingeschaltet ist.
+
 MEHR ALS 30 BILDER PRO SEKUNDE
 ------------------------------
 Die Guckerl-App filmt bis zu 60 Bilder pro Sekunde (Menü "Kamera-Bildrate").
