@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.12.2] - 2026-11-05
+
+### Fixed
+- Windows helper, Start.bat: before the program is rebuilt (first start or after an update), a still running Guckerl
+  Helper from the same folder is closed. Before, the build failed because the file was in use. Also, the harmless
+  compiler warning is no longer shown.
+
 ## [1.12.1] - 2026-11-05
 
 ### Changed

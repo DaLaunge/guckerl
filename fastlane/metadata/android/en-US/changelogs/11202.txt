@@ -1,0 +1,1 @@
+Windows helper: Start.bat closes a still running Guckerl Helper from the same folder before rebuilding, so the build no longer fails because the file is in use.

@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Start.bat beendet vor dem Neuerstellen ein noch laufendes Guckerl Helper aus demselben Ordner. Das Erstellen scheitert nicht mehr an der gesperrten Datei.
