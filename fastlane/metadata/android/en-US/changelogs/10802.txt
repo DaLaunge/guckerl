@@ -1,0 +1,1 @@
+Windows helper: when the versions of the helper and the phone app do not fit together, a prominent orange notice appears at the bottom of the window, naming the phone and what to do. When everything fits, nothing is shown.

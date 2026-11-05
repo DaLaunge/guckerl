@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Passen die Versionen von Hilfsprogramm und Handy-App nicht zusammen, erscheint unten im Fenster ein auffälliges orangefarbenes Feld mit dem betroffenen Handy und einer Anleitung. Passt alles, ist nichts zu sehen.

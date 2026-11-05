@@ -1442,6 +1442,10 @@ namespace GuckerlHelper
         Cam previewCam;
         CheckBox autoSwitch = new CheckBox();
         bool versionMismatch;
+        string mismatchNames = "";
+        Panel notice = new Panel();
+        Label noticeTitle = new Label();
+        Label noticeText = new Label();
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         NotifyIcon tray = new NotifyIcon();
         bool reallyExit;
@@ -1618,6 +1622,21 @@ namespace GuckerlHelper
             warn.ForeColor = Color.DarkRed;
             warn.SetBounds(14, 530, 772, 50);
             Controls.Add(warn);
+
+            notice.BackColor = Color.FromArgb(255, 193, 7);
+            notice.SetBounds(14, 521, 772, 67);
+            noticeTitle.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
+            noticeTitle.ForeColor = Color.FromArgb(70, 40, 0);
+            noticeTitle.BackColor = Color.Transparent;
+            noticeTitle.SetBounds(12, 4, 748, 24);
+            noticeText.Font = new Font("Segoe UI", 9.5f);
+            noticeText.ForeColor = Color.FromArgb(70, 40, 0);
+            noticeText.BackColor = Color.Transparent;
+            noticeText.SetBounds(12, 28, 748, 36);
+            notice.Controls.Add(noticeTitle);
+            notice.Controls.Add(noticeText);
+            notice.Visible = false;
+            Controls.Add(notice);
 
             tray.Icon = AppIcon();
             this.Icon = tray.Icon;
@@ -1893,17 +1912,18 @@ namespace GuckerlHelper
             }
         }
 
-        /// <summary>Sets versionMismatch: true when the selected (or first) phone's app does not fit this program.</summary>
+        /// <summary>Checks every phone seen lately: does its app fit this program? Fills versionMismatch and mismatchNames.</summary>
         void UpdateVersionInfo()
         {
-            Cam c = null;
-            string key = list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as string
-                : (list.Items.Count > 0 ? list.Items[0].Tag as string : null);
-            lock (Hub.Cams)
+            List<string> bad = new List<string>();
+            foreach (KeyValuePair<string, Cam> kv in Hub.Snapshot())
             {
-                if (key != null) Hub.Cams.TryGetValue(key, out c);
+                if ((DateTime.Now - kv.Value.Seen).TotalSeconds > 60) continue;
+                if (Hub.VersionFits(kv.Value.Version) < 0)
+                    bad.Add(kv.Value.Name + " (App " + (kv.Value.Version.Length > 0 ? kv.Value.Version : "älter als 1.8") + ")");
             }
-            versionMismatch = c != null && Hub.VersionFits(c.Version) < 0;
+            versionMismatch = bad.Count > 0;
+            mismatchNames = string.Join(", ", bad.ToArray());
         }
 
         void Refresh_()
@@ -1945,14 +1965,22 @@ namespace GuckerlHelper
             UpdateVersionInfo();
             UpdatePreview();
 
-            warn.ForeColor = (Hub.HttpError != null || Hub.UdpError != null || list.Items.Count == 0 || !versionMismatch)
-                ? Color.DarkRed : Color.DarkOrange;
+            warn.ForeColor = Color.DarkRed;
             warn.Text = Hub.HttpError != null ? "Webserver konnte nicht starten (Port " + Hub.HttpPort + "): " + Hub.HttpError
                 : (Hub.UdpError != null ? "Suche im Netzwerk nicht möglich: " + Hub.UdpError
                 : (list.Items.Count == 0 ? "Noch keine Kamera gefunden. Ist die App auf dem Handy offen und im selben WLAN? "
-                    + "Falls Windows nach der Firewall fragt: \"Zugriff zulassen\" für private Netzwerke bestätigen." : (versionMismatch
-                    ? "Hilfsprogramm und Handy-App haben nicht dieselbe Version. Sende das Hilfsprogramm in der App neu "
-                      + "(Menü \"PC-Programm senden\") oder aktualisiere die App, sonst können Funktionen fehlen." : "")));
+                    + "Falls Windows nach der Firewall fragt: \"Zugriff zulassen\" für private Netzwerke bestätigen." : ""));
+
+            // errors come first; otherwise a difference in versions gets the orange notice
+            bool hasError = Hub.HttpError != null || Hub.UdpError != null;
+            notice.Visible = versionMismatch && !hasError;
+            if (notice.Visible)
+            {
+                noticeTitle.Text = "Achtung: Hilfsprogramm und Handy-App passen nicht zusammen";
+                noticeText.Text = "Hilfsprogramm " + Hub.HelperVersion + "  ·  " + mismatchNames + ". Sende das Hilfsprogramm in der App neu "
+                    + "(Menü \"PC-Programm senden\") oder aktualisiere die App, sonst können Funktionen fehlen.";
+            }
+
         }
     }
 

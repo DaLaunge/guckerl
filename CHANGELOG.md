@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.8.2] - 2026-11-05
+
+### Changed
+- Windows helper: when the version of the helper and of a phone's app do not fit together, an orange notice with a bold
+  headline appears at the bottom of the window. It names the phones concerned (all phones seen lately, not only the
+  selected one) and says what to do. As long as everything fits, nothing is shown.
+
 ## [1.8.1] - 2026-11-05
 
 ### Changed

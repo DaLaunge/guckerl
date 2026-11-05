@@ -107,8 +107,9 @@ PASSEN APP UND HILFSPROGRAMM ZUSAMMEN? (VERSIONEN)
 Die Version dieses Programms steht im Fenstertitel hinter dem Namen. Die
 Version der Guckerl-App auf dem Handy zeigt die Spalte "App" in der Liste.
 Beide Teile passen zusammen, wenn die ersten beiden Zahlen gleich sind (1.8.x
-passt zu 1.8.y). Passt es nicht, wird die App-Version orange, und unter der
-Liste erscheint ein Hinweis. Manche Funktionen können dann fehlen.
+passt zu 1.8.y). Passt es nicht, wird die App-Version orange, und unten im
+Fenster erscheint ein auffälliges orangefarbenes Feld mit dem Hinweis. Solange
+alles zusammenpasst, ist es nicht zu sehen. Manche Funktionen können sonst fehlen.
    So bringst du beide auf denselben Stand:
    1. In der App aktualisieren (neue APK installieren).
    2. In der App im Menü auf "PC-Programm senden" tippen und das neue Zip an den
