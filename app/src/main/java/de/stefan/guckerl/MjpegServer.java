@@ -40,6 +40,10 @@ public class MjpegServer {
     }
 
     private final List<BlockingQueue<byte[]>> audioClients = new CopyOnWriteArrayList<>();
+    private final List<BlockingQueue<byte[]>> aacClients = new CopyOnWriteArrayList<>();
+    private volatile boolean audioCompressed;   // /audio delivers AAC instead of WAV (new connections)
+    private volatile boolean aacFailed;         // the phone has no usable AAC encoder: stay with WAV
+    private AacEncoder aacEncoder;              // only touched by the audio thread (publishAudio)
     private final int port;
     private final Object lock = new Object();
     private final AtomicInteger clients = new AtomicInteger();
@@ -95,11 +99,38 @@ public class MjpegServer {
         return clients.get();
     }
 
+    /** true: /audio delivers compressed AAC (about 64 kbit/s), false: uncompressed WAV (768 kbit/s). */
+    public void setAudioCompressed(boolean compressed) {
+        audioCompressed = compressed;
+    }
+
     public void publishAudio(byte[] pcm) {
-        for (BlockingQueue<byte[]> q : audioClients) {
-            if (!q.offer(pcm)) {
+        offerAll(audioClients, pcm);
+        if (!aacClients.isEmpty() && !aacFailed) {
+            try {
+                if (aacEncoder == null) aacEncoder = new AacEncoder(AUDIO_RATE, 64000);
+                for (byte[] frame : aacEncoder.encode(pcm)) offerAll(aacClients, frame);
+            } catch (Exception e) {
+                aacFailed = true;                // viewers get WAV from now on (they reconnect)
+                releaseEncoder();
+            }
+        } else if (aacClients.isEmpty()) {
+            releaseEncoder();
+        }
+    }
+
+    private void releaseEncoder() {
+        if (aacEncoder != null) {
+            aacEncoder.release();
+            aacEncoder = null;
+        }
+    }
+
+    private static void offerAll(List<BlockingQueue<byte[]>> clients, byte[] data) {
+        for (BlockingQueue<byte[]> q : clients) {
+            if (!q.offer(data)) {
                 q.poll();
-                q.offer(pcm);
+                q.offer(data);
             }
         }
     }
@@ -154,6 +185,10 @@ public class MjpegServer {
     }
 
     private void streamAudio(OutputStream out) throws IOException {
+        if (audioCompressed && !aacFailed) {
+            streamAac(out);
+            return;
+        }
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nCache-Control: no-cache\r\n"
                 + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
         // WAV header with unknown (maximum) length for endless streaming.
@@ -187,6 +222,28 @@ public class MjpegServer {
             }
         } finally {
             audioClients.remove(q);
+        }
+    }
+
+    private void streamAac(OutputStream out) throws IOException {
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: audio/aac\r\nCache-Control: no-cache\r\n"
+                + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        BlockingQueue<byte[]> q = new LinkedBlockingQueue<>(200);
+        aacClients.add(q);
+        try {
+            while (running && !aacFailed && audioCompressed) {
+                byte[] chunk;
+                try {
+                    chunk = q.poll(2, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (chunk == null) continue;
+                out.write(chunk);
+                out.flush();
+            }
+        } finally {
+            aacClients.remove(q);
         }
     }
 

@@ -4,6 +4,18 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.12.0] - 2026-11-05
+
+### Added
+- Menu switch "Ton komprimiert (AAC, spart Daten)": the phone then delivers /audio as AAC (about 64 kbit/s) instead of
+  uncompressed WAV (768 kbit/s). The PC helper passes either format on. Experimental: whether OBS plays the compressed
+  stream well has to be tested (after switching, load the source in OBS again). If the phone has no AAC encoder, it
+  stays with WAV.
+
+### Removed
+- The switch "Beim Hochfahren automatisch starten" of 1.11.0 (the system of the user does not grant the permission
+  "display over other apps"), together with the boot receiver and the two permissions.
+
 ## [1.11.0] - 2026-11-05
 
 ### Added

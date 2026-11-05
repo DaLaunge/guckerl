@@ -1,7 +1,7 @@
 # Guckerl (WiFi Cam)
 
 Guckerl turns an Android phone into a wireless webcam. The phone streams video (MJPEG)
-and audio (WAV) over WiFi; OBS Studio (browser source or media source) shows it as a camera.
+and audio (WAV, or compressed AAC) over WiFi; OBS Studio (browser source or media source) shows it as a camera.
 
 Guckerl macht aus einem Android-Handy eine kabellose WiFi-Webcam für OBS (Bild und Ton per WLAN).
 

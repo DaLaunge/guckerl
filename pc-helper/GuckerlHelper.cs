@@ -769,6 +769,7 @@ namespace GuckerlHelper
         readonly List<BlockingCollection<byte[]>> audioClients = new List<BlockingCollection<byte[]>>();
         Thread audioThread;
         volatile byte[] wavHeader;
+        volatile string audioType;      // what the phone delivers: "audio/wav" or "audio/aac" (null = not known yet)
 
         public Relay(Cam cam)
         {
@@ -1056,18 +1057,24 @@ namespace GuckerlHelper
             }
             try
             {
-                c.Response.ContentType = "audio/wav";
+                // the format is what the phone delivers (WAV, or AAC when "Ton komprimiert" is on)
+                DateTime end = DateTime.Now.AddSeconds(10);
+                while (audioType == null && DateTime.Now < end) Thread.Sleep(50);
+                string type = audioType ?? "audio/wav";
+                c.Response.ContentType = type;
                 c.Response.SendChunked = true;
                 Stream o = c.Response.OutputStream;
-                DateTime end = DateTime.Now.AddSeconds(10);
-                while (wavHeader == null && DateTime.Now < end) Thread.Sleep(50);
-                byte[] h = wavHeader ?? DefaultWavHeader();
-                o.Write(h, 0, h.Length);
-                o.Flush();
+                if (type == "audio/wav")
+                {
+                    byte[] h = wavHeader ?? DefaultWavHeader();
+                    o.Write(h, 0, h.Length);
+                    o.Flush();
+                }
                 while (true)
                 {
                     byte[] chunk;
                     if (!q.TryTake(out chunk, 2000)) continue;
+                    if (chunk == null) break;       // the phone switched the format: the listener has to reconnect
                     o.Write(chunk, 0, chunk.Length);
                     o.Flush();
                 }
@@ -1110,6 +1117,7 @@ namespace GuckerlHelper
                 CamPath path = ip.Length > 0 ? Hub.PathByIp(cam, ip) : null;
                 if (AudioViewers == 0 || path == null)
                 {
+                    if (AudioViewers == 0) audioType = null;     // the next listener waits for what the phone delivers now
                     Thread.Sleep(300);
                     continue;
                 }
@@ -1131,9 +1139,15 @@ namespace GuckerlHelper
                 using (Stream raw = resp.GetResponseStream())
                 using (BufferedStream s = new BufferedStream(raw, 16384))
                 {
-                    byte[] h = new byte[44];
-                    if (!Frames.ReadFully(s, h, 44)) return;
-                    if (wavHeader == null) wavHeader = h;
+                    string type = (resp.ContentType ?? "").ToLowerInvariant().StartsWith("audio/aac") ? "audio/aac" : "audio/wav";
+                    if (audioType != null && audioType != type) Broadcast(null);    // format changed: end old listeners cleanly
+                    if (type == "audio/wav")
+                    {
+                        byte[] h = new byte[44];
+                        if (!Frames.ReadFully(s, h, 44)) return;
+                        if (wavHeader == null) wavHeader = h;
+                    }
+                    audioType = type;
                     byte[] buf = new byte[3840];
                     while (true)
                     {
