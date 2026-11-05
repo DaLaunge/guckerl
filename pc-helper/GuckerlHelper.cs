@@ -1958,13 +1958,13 @@ namespace GuckerlHelper
                 fpsSlider.Width = rw + 6;
                 maxBtn.Left = rx + rw - maxBtn.Width;
 
-                pic.Height = PicMinH;
                 LayoutRight();
-                int rightNeed = auto.Bottom + 10;
+                int rightNeed = pic.Top + PicMinH + (auto.Bottom - pic.Bottom) + 10;
                 int msgH = notice.Visible ? notice.Height : (warn.Visible ? warn.Height : 0);
                 int leftNeed = list.Top + ListMinH + 12 + copy.Height + (msgH > 0 ? 10 + msgH : 0) + 10;
                 int minH = Math.Max(rightNeed, leftNeed);
-                MinimumSize = SizeFromClientSize(new Size(baseClientW, minH));
+                Size minSize = SizeFromClientSize(new Size(baseClientW, minH));
+                if (MinimumSize != minSize) MinimumSize = minSize;
 
                 if (WindowState == FormWindowState.Normal
                     && (lastAutoH < 0 || ClientSize.Height == lastAutoH || ClientSize.Height < minH))
@@ -1973,13 +1973,19 @@ namespace GuckerlHelper
                     lastAutoH = minH;
                 }
                 int extra = Math.Max(0, ClientSize.Height - minH);
-                pic.Height = PicMinH + extra;
-                list.Height = ListMinH + extra;
-                LayoutRight();
-                copy.Top = list.Bottom + 12;
-                quit.Top = copy.Top;
-                if (notice.Visible) notice.Top = copy.Bottom + 10;
-                else if (warn.Visible) warn.Top = copy.Bottom + 10;
+                if (pic.Height != PicMinH + extra || list.Height != ListMinH + extra)
+                {
+                    pic.Height = PicMinH + extra;
+                    list.Height = ListMinH + extra;
+                    LayoutRight();
+                }
+                if (copy.Top != list.Bottom + 12)
+                {
+                    copy.Top = list.Bottom + 12;
+                    quit.Top = copy.Top;
+                }
+                if (notice.Visible && notice.Top != copy.Bottom + 10) notice.Top = copy.Bottom + 10;
+                else if (warn.Visible && warn.Top != copy.Bottom + 10) warn.Top = copy.Bottom + 10;
             }
             finally
             {
@@ -2242,7 +2248,7 @@ namespace GuckerlHelper
         void LayoutRight()
         {
             int lines = previewStats.Text.Split((char)10).Length;
-            previewStats.Height = lines * previewStats.Font.Height + 4;
+            previewStats.Height = Math.Max(lines, 6) * previewStats.Font.Height + 4;   // fixed room, otherwise everything below hops
             previewStatus.Top = pic.Bottom + 5;
             previewStats.Top = previewStatus.Bottom + 2;
             maxBtn.Top = previewStats.Top;

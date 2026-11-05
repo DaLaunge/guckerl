@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.10.3] - 2026-11-05
+
+### Fixed
+- Windows helper: the whole window no longer "hops". The statistics block had a different height depending on the
+  state (no picture / picture / pause hint), which moved everything below it and resized the window again and again.
+  It now has a fixed height, and the layout only changes controls whose position really changed.
+
 ## [1.10.2] - 2026-11-05
 
 ### Changed

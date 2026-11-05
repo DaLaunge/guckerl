@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Das Fenster hüpft nicht mehr. Der Zählerblock hat eine feste Höhe, dadurch bleibt alles darunter und die Fenstergröße ruhig.
