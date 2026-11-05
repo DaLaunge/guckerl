@@ -4,6 +4,16 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.10.0] - 2026-11-05
+
+### Added
+- Windows helper: the window can be resized and maximized. The picture on the right side and the camera list take
+  the extra room.
+- Windows helper: a button next to the preview statistics (and a double click on the preview picture, or the right
+  mouse button on a camera in the list) opens the live picture of a phone in its own window. This works for every phone;
+  each phone gets its own window, which can be resized freely.
+- In such a window, a double click (or F11) switches to borderless full screen; Esc or another double click goes back.
+
 ## [1.9.1] - 2026-11-05
 
 ### Fixed

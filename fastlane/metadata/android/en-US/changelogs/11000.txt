@@ -1,0 +1,1 @@
+Windows helper: the window can be resized and maximized. The preview of every phone opens in its own freely resizable window (button or double click), and with a double click or F11 in borderless full screen.

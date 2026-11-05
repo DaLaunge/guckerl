@@ -1151,6 +1151,128 @@ namespace GuckerlHelper
     }
 
     /// <summary>Numbers measured on the received stream, refreshed once per second.</summary>
+    /// <summary>Own window with the live picture of one phone: freely resizable, double click = borderless full screen.</summary>
+    class ViewerForm : Form
+    {
+        readonly Preview pv = new Preview();
+        readonly PictureBox pic = new PictureBox();
+        readonly Label info = new Label();
+        readonly string camName;
+        readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
+        int framePending;
+        int framesTotal, framesPrev;
+        bool full;
+        FormWindowState prevState;
+        Rectangle prevBounds;
+
+        public ViewerForm(string name, string url)
+        {
+            camName = name;
+            Text = "Guckerl – " + name;
+            BackColor = Color.Black;
+            ClientSize = new Size(960, 540);
+            MinimumSize = new Size(320, 220);
+            StartPosition = FormStartPosition.CenterScreen;
+            KeyPreview = true;
+            DoubleBuffered = true;
+            Icon = MainForm.AppIcon();
+
+            pic.Dock = DockStyle.Fill;
+            pic.SizeMode = PictureBoxSizeMode.Zoom;
+            pic.BackColor = Color.Black;
+            pic.DoubleClick += delegate { ToggleFull(); };
+            Controls.Add(pic);
+
+            info.AutoSize = true;
+            info.ForeColor = Color.Gray;
+            info.BackColor = Color.Transparent;
+            info.Font = new Font("Segoe UI", 12f);
+            info.Text = "Verbinde mit dem Handy ...";
+            info.Parent = pic;
+            pic.Resize += delegate { CenterInfo(); };
+            CenterInfo();
+
+            KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Escape && full) { ToggleFull(); e.Handled = true; }
+                else if (e.KeyCode == Keys.F11 || (e.KeyCode == Keys.Enter && e.Alt)) { ToggleFull(); e.Handled = true; }
+            };
+
+            pv.OnFrame = delegate
+            {
+                if (Interlocked.CompareExchange(ref framePending, 1, 0) == 0 && IsHandleCreated)
+                {
+                    try { BeginInvoke(new Action(ShowFrame)); } catch (Exception) { }
+                }
+            };
+            tick.Interval = 1000;
+            tick.Tick += delegate { Tick(); };
+            tick.Start();
+            pv.Start(url);
+        }
+
+        void CenterInfo()
+        {
+            info.Location = new Point(Math.Max(0, (pic.Width - info.Width) / 2), Math.Max(0, (pic.Height - info.Height) / 2));
+        }
+
+        void ShowFrame()
+        {
+            Interlocked.Exchange(ref framePending, 0);
+            Bitmap b = pv.TakeFrame();
+            if (b == null) return;
+            Image old = pic.Image;
+            pic.Image = b;
+            if (old != null) old.Dispose();
+            framesTotal++;
+            if (info.Visible) info.Visible = false;
+        }
+
+        void Tick()
+        {
+            int fps = framesTotal - framesPrev;
+            framesPrev = framesTotal;
+            string state = pv.State;
+            if (state != "ok")
+            {
+                info.Text = state == "error" ? "Keine Verbindung zum Handy – versuche es weiter ..." : "Verbinde mit dem Handy ...";
+                info.Visible = true;
+                CenterInfo();
+            }
+            Text = "Guckerl – " + camName + (state == "ok" ? "  ·  " + fps + " Bilder/s" : "");
+        }
+
+        void ToggleFull()
+        {
+            if (!full)
+            {
+                prevState = WindowState;
+                prevBounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+                WindowState = FormWindowState.Normal;
+                FormBorderStyle = FormBorderStyle.None;
+                Bounds = Screen.FromControl(this).Bounds;
+                full = true;
+            }
+            else
+            {
+                full = false;
+                FormBorderStyle = FormBorderStyle.Sizable;
+                if (prevState == FormWindowState.Maximized) WindowState = FormWindowState.Maximized;
+                else Bounds = prevBounds;
+            }
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            tick.Stop();
+            pv.Stop();
+            Image old = pic.Image;
+            pic.Image = null;
+            if (old != null) old.Dispose();
+            base.OnFormClosed(e);
+        }
+    }
+
     class PreviewStats
     {
         public int Received;    // frames per second that arrived
@@ -1442,6 +1564,14 @@ namespace GuckerlHelper
         string previewUrl;
         Cam previewCam;
         CheckBox autoSwitch = new CheckBox();
+        Button maxBtn = new Button();
+        ToolTip tips = new ToolTip();
+        readonly Dictionary<string, ViewerForm> viewers = new Dictionary<string, ViewerForm>();
+        int baseClientW = -1;
+        int lastAutoH = -1;
+        bool inLayout;
+        const int PicMinH = 169;
+        const int ListMinH = 140;
         bool versionMismatch;
         string mismatchNames = "";
         Panel notice = new Panel();
@@ -1473,8 +1603,9 @@ namespace GuckerlHelper
             this.startHidden = startHidden;
             Text = "Guckerl Helper " + (Hub.VersionFits("0.0") == 0 ? "(Entwicklung)" : Hub.HelperVersion);
             ClientSize = new Size(1130, 540);
-            FormBorderStyle = FormBorderStyle.FixedSingle;
-            MaximizeBox = false;
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MaximizeBox = true;
+            DoubleBuffered = true;
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 10f);
 
@@ -1515,6 +1646,9 @@ namespace GuckerlHelper
             list.Columns.Add("Status", 95);
             list.SetBounds(14, 328, 772, 140);
             list.DoubleClick += delegate { CopySelected(); };
+            ContextMenuStrip listMenu = new ContextMenuStrip();
+            listMenu.Items.Add("Vorschau in eigenem Fenster öffnen", null, delegate { OpenSelectedViewer(); });
+            list.ContextMenuStrip = listMenu;
             Controls.Add(list);
 
             copy.Text = "Adresse kopieren";
@@ -1553,7 +1687,28 @@ namespace GuckerlHelper
             pic.SizeMode = PictureBoxSizeMode.Zoom;
             pic.BackColor = Color.Black;
             pic.SetBounds(814, 36, 300, 169);
+            pic.DoubleClick += delegate { OpenSelectedViewer(); };
             Controls.Add(pic);
+
+            maxBtn.SetBounds(1074, 234, 40, 40);
+            maxBtn.TabStop = false;
+            maxBtn.Cursor = Cursors.Hand;
+            maxBtn.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                // four corner marks: "bigger"
+                int w = maxBtn.Width, h = maxBtn.Height, m = 11, l = 7;
+                using (Pen p = new Pen(Color.FromArgb(50, 50, 50), 2f))
+                {
+                    e.Graphics.DrawLines(p, new Point[] { new Point(m, m + l), new Point(m, m), new Point(m + l, m) });
+                    e.Graphics.DrawLines(p, new Point[] { new Point(w - m - l, m), new Point(w - m, m), new Point(w - m, m + l) });
+                    e.Graphics.DrawLines(p, new Point[] { new Point(m, h - m - l), new Point(m, h - m), new Point(m + l, h - m) });
+                    e.Graphics.DrawLines(p, new Point[] { new Point(w - m - l, h - m), new Point(w - m, h - m), new Point(w - m, h - m - l) });
+                }
+            };
+            maxBtn.Click += delegate { OpenSelectedViewer(); };
+            tips.SetToolTip(maxBtn, "Vorschau in eigenem, großem Fenster öffnen");
+            tips.SetToolTip(pic, "Doppelklick: Vorschau in eigenem, großem Fenster öffnen");
+            Controls.Add(maxBtn);
 
             previewStatus.SetBounds(814, 210, 300, 22);
             Controls.Add(previewStatus);
@@ -1662,6 +1817,7 @@ namespace GuckerlHelper
             tray.DoubleClick += delegate { ShowWindow(); };
 
             Shown += delegate { AskAutostart(); };
+            Resize += delegate { DoLayout(); };
 
             timer.Interval = 1000;
             timer.Tick += delegate { Refresh_(); };
@@ -1669,7 +1825,7 @@ namespace GuckerlHelper
             Refresh_();
         }
 
-        static System.Drawing.Icon AppIcon()
+        internal static System.Drawing.Icon AppIcon()
         {
             try
             {
@@ -1680,10 +1836,118 @@ namespace GuckerlHelper
             return SystemIcons.Application;
         }
 
+        Cam SelectedCam()
+        {
+            Cam cam = null;
+            if (list.SelectedItems.Count > 0)
+            {
+                string key = list.SelectedItems[0].Tag as string;
+                lock (Hub.Cams)
+                {
+                    if (key != null) Hub.Cams.TryGetValue(key, out cam);
+                }
+            }
+            return cam;
+        }
+
+        void OpenSelectedViewer()
+        {
+            Cam cam = SelectedCam();
+            if (cam == null)
+            {
+                // only one phone around: take it
+                lock (Hub.Cams)
+                {
+                    if (Hub.Cams.Count == 1)
+                        foreach (Cam c in Hub.Cams.Values) cam = c;
+                }
+            }
+            if (cam == null)
+            {
+                MessageBox.Show(this, "Wähle zuerst links in der Liste eine Kamera aus.", "Vorschau",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            OpenViewer(cam);
+        }
+
+        void OpenViewer(Cam cam)
+        {
+            string key = cam.Slug;
+            ViewerForm v;
+            if (viewers.TryGetValue(key, out v) && !v.IsDisposed)
+            {
+                if (v.WindowState == FormWindowState.Minimized) v.WindowState = FormWindowState.Normal;
+                v.Activate();
+                return;
+            }
+            string url = Hub.DirectMode
+                ? "http://" + cam.Ip + ":" + cam.Port + "/video?fps=30"
+                : "http://localhost:" + Hub.HttpPort + "/" + cam.Slug + "/video?fps=30";
+            v = new ViewerForm(cam.Name, url);
+            viewers[key] = v;
+            v.FormClosed += delegate { viewers.Remove(key); };
+            v.Show();
+        }
+
+        /// <summary>Everything depends on the window size: the right side (picture) and the camera list take the extra
+        /// room, the window never gets smaller than its content needs.</summary>
+        void DoLayout()
+        {
+            if (inLayout || WindowState == FormWindowState.Minimized || ClientSize.Width <= 0) return;
+            inLayout = true;
+            try
+            {
+                if (baseClientW < 0) baseClientW = ClientSize.Width;
+                int rx = pic.Left;
+                int margin = baseClientW - (rx + 300);
+                int rw = Math.Max(300, ClientSize.Width - rx - margin);
+                previewTitle.Width = rw;
+                pic.Width = rw;
+                previewStatus.Width = rw;
+                previewStats.Width = rw - 46;
+                previewNote.Width = rw;
+                autoSwitch.Width = rw;
+                fpsSlider.Width = rw + 6;
+                maxBtn.Left = rx + rw - maxBtn.Width;
+
+                pic.Height = PicMinH;
+                LayoutRight();
+                int rightNeed = auto.Bottom + 10;
+                int msgH = notice.Visible ? notice.Height : (warn.Visible ? warn.Height : 0);
+                int leftNeed = list.Top + ListMinH + 12 + copy.Height + (msgH > 0 ? 10 + msgH : 0) + 10;
+                int minH = Math.Max(rightNeed, leftNeed);
+                MinimumSize = SizeFromClientSize(new Size(baseClientW, minH));
+
+                if (WindowState == FormWindowState.Normal
+                    && (lastAutoH < 0 || ClientSize.Height == lastAutoH || ClientSize.Height < minH))
+                {
+                    ClientSize = new Size(ClientSize.Width, minH);
+                    lastAutoH = minH;
+                }
+                int extra = Math.Max(0, ClientSize.Height - minH);
+                pic.Height = PicMinH + extra;
+                list.Height = ListMinH + extra;
+                LayoutRight();
+                copy.Top = list.Bottom + 12;
+                quit.Top = copy.Top;
+                if (notice.Visible) notice.Top = copy.Bottom + 10;
+                else if (warn.Visible) warn.Top = copy.Bottom + 10;
+            }
+            finally
+            {
+                inLayout = false;
+            }
+        }
+
         void ExitApp()
         {
             reallyExit = true;
             pv.Stop();
+            foreach (ViewerForm v in new List<ViewerForm>(viewers.Values))
+            {
+                try { v.Close(); } catch (Exception) { }
+            }
             tray.Visible = false;
             Application.Exit();
         }
@@ -1931,6 +2195,9 @@ namespace GuckerlHelper
         {
             int lines = previewStats.Text.Split((char)10).Length;
             previewStats.Height = lines * previewStats.Font.Height + 4;
+            previewStatus.Top = pic.Bottom + 5;
+            previewStats.Top = previewStatus.Bottom + 2;
+            maxBtn.Top = previewStats.Top;
             int y = previewStats.Bottom + 6;
             // the input field sits right behind the label, the slider gets the full width below
             // reads like one sentence: "Bildrate der Vorschau: [ 53 ] FPS", all centred on one line
@@ -2021,7 +2288,6 @@ namespace GuckerlHelper
 
             // no empty space: the window only grows when there is a message at the bottom
             // positions come from the real control sizes (they differ with the Windows scaling), so nothing gets cut off
-            int bottom = Math.Max(Math.Max(copy.Bottom, quit.Bottom), auto.Bottom) + 10;
             warn.Visible = !notice.Visible && warn.Text.Length > 0;
             if (notice.Visible)
             {
@@ -2032,19 +2298,19 @@ namespace GuckerlHelper
                 int xh = TextRenderer.MeasureText(noticeText.Text, noticeText.Font, room, wrap).Height + 4;
                 noticeTitle.SetBounds(12, 8, w - 24, th);
                 noticeText.SetBounds(12, 8 + th + 2, w - 24, xh);
-                notice.SetBounds(list.Left, Math.Max(copy.Bottom, quit.Bottom) + 10, w, 8 + th + 2 + xh + 10);
+                notice.Size = new Size(w, 8 + th + 2 + xh + 10);
+                notice.Left = list.Left;
                 notice.BringToFront();
                 notice.Invalidate();
-                bottom = Math.Max(bottom, notice.Bottom + 10);
             }
             else if (warn.Text.Length > 0)
             {
                 int w = list.Width;
                 int wh = TextRenderer.MeasureText(warn.Text, warn.Font, new Size(w, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height + 4;
-                warn.SetBounds(list.Left, Math.Max(copy.Bottom, quit.Bottom) + 10, w, wh);
-                bottom = Math.Max(bottom, warn.Bottom + 10);
+                warn.Size = new Size(w, wh);
+                warn.Left = list.Left;
             }
-            if (ClientSize.Height != bottom) ClientSize = new Size(ClientSize.Width, bottom);
+            DoLayout();
 
         }
     }

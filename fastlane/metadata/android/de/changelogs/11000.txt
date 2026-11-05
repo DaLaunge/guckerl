@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Das Fenster ist jetzt in der Größe veränderbar und maximierbar. Die Vorschau lässt sich für jedes Handy in einem eigenen, frei skalierbaren Fenster öffnen (Button oder Doppelklick), per Doppelklick oder F11 auch im randlosen Vollbild.
