@@ -1,8 +1,8 @@
 @echo off
 cd /d "%~dp0"
-rem a Guckerl Helper that is still running from this folder is closed first (also for a restart and before rebuilding)
-set "GH_EXE=%CD%\GuckerlHelper.exe"
-powershell -NoProfile -Command "Get-Process GuckerlHelper -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $env:GH_EXE } | Stop-Process -Force; Start-Sleep -Milliseconds 800" >nul 2>&1
+rem every Guckerl Helper that is still running (from any folder) is closed first: restart, and no locked file when rebuilding
+taskkill /f /im GuckerlHelper.exe >nul 2>&1
+ping -n 2 127.0.0.1 >nul
 fc /b "Quellcode\Version.cs" "GuckerlHelper.built.cs" >nul 2>&1
 if errorlevel 1 goto build
 if exist "GuckerlHelper.exe" goto run

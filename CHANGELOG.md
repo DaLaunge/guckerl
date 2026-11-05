@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.12.4] - 2026-11-05
+
+### Changed
+- Windows helper, Start.bat: closes every running Guckerl Helper (with `taskkill`), also those that were started from
+  another folder. Before, only the one from the same folder was closed.
+
 ## [1.12.3] - 2026-11-05
 
 ### Changed

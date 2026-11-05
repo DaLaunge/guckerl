@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Start.bat beendet jetzt jedes laufende Guckerl Helper, auch wenn es aus einem anderen Ordner gestartet wurde.

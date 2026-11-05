@@ -1,0 +1,1 @@
+Windows helper: Start.bat now closes every running Guckerl Helper, also those started from another folder.
