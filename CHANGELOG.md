@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.12.5] - 2026-11-05
+
+### Changed
+- While the app is open, it now holds a WiFi lock in low-latency mode (Android 10 and newer, otherwise high-performance
+  mode). Android's WiFi power saving can otherwise delay data by 100 to 300 ms in bursts, which shows up as pauses
+  in the stream.
+
 ## [1.12.4] - 2026-11-05
 
 ### Changed

@@ -1104,6 +1104,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         lastTouch = android.os.SystemClock.elapsedRealtime();
         ui.post(fpsTick);
         startAudio();
+        acquireWifiLock();
         if (textureView.isAvailable()) openCamera();
         updateInfo();
     }
@@ -1158,6 +1159,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     @Override
     protected void onPause() {
         ui.removeCallbacks(fpsTick);
+        releaseWifiLock();
         unregisterNsd();
         stopAnnounce();
         stopAudio();
@@ -1195,6 +1197,34 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             openCamera();
         } else {
             info.setText("Kamera-Berechtigung fehlt.");
+        }
+    }
+
+    // ---- WiFi: no power saving while streaming (it causes pauses of 100 to 300 ms) ----
+
+    private android.net.wifi.WifiManager.WifiLock wifiLock;
+
+    private void acquireWifiLock() {
+        try {
+            if (wifiLock == null) {
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager)
+                        getApplicationContext().getSystemService(WIFI_SERVICE);
+                if (wm == null) return;
+                int mode = Build.VERSION.SDK_INT >= 29 ? android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                        : android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                wifiLock = wm.createWifiLock(mode, "guckerl");
+                wifiLock.setReferenceCounted(false);
+            }
+            if (!wifiLock.isHeld()) wifiLock.acquire();
+        } catch (Exception ignored) {
+            // not available on this phone: streaming works without it
+        }
+    }
+
+    private void releaseWifiLock() {
+        try {
+            if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+        } catch (Exception ignored) {
         }
     }
 

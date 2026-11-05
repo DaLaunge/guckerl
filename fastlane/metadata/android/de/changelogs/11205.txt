@@ -1,0 +1,1 @@
+Die App hält jetzt das WLAN im Niedrig-Latenz-Modus, solange sie offen ist. Das Energiesparen des WLANs verursacht sonst Pausen von 100 bis 300 ms im Stream.
