@@ -233,7 +233,11 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
         quality.setMode(prefs.getInt("quality", 0));
         camFpsCap = prefs.getInt("camfps", 60);
-        dimEnabled = prefs.getBoolean("dim", true);
+        // screen mode: 0 = stays on and is dimmed when somebody watches, 1 = stays on and bright, 2 = may switch off
+        // (older versions had a separate "dim" switch, which decides the start value)
+        screenMode = prefs.getInt("screenmode", prefs.getBoolean("dim", true) ? 0 : 1);
+        screenOn = screenMode != 2;
+        dimEnabled = screenMode == 0;
         buildCamList();
         buildUi();
         hideSystemBars();
@@ -376,17 +380,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         updateCamFpsButton();
         content.addView(camFpsButton, spLp);
 
-        LinearLayout.LayoutParams dimLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
-        dimLp.topMargin = dp(8);
-        content.addView(switchItem("Display abdunkeln, wenn jemand zuschaut", dimEnabled, on -> {
-            dimEnabled = on;
-            prefs.edit().putBoolean("dim", on).apply();
-            setDimmed(false);
-            lastTouch = android.os.SystemClock.elapsedRealtime();
-            flash(on ? "Display wird abgedunkelt" : "Display bleibt hell", on ? 0xFF2E7D32 : 0xFF455A64);
-        }), dimLp);
-
         camButton = dropButton();
         camButton.setOnClickListener(v -> {
             List<String> labels = new ArrayList<>();
@@ -410,10 +403,16 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
         keepButton = dropButton();
         keepButton.setOnClickListener(v -> {
-            screenOn = !screenOn;
+            screenMode = (screenMode + 1) % 3;
+            screenOn = screenMode != 2;
+            dimEnabled = screenMode == 0;
+            prefs.edit().putInt("screenmode", screenMode).apply();
+            setDimmed(false);
+            lastTouch = android.os.SystemClock.elapsedRealtime();
             applyScreenOn();
-            flash(screenOn ? "Bildschirm bleibt an" : "Bildschirm darf ausgehen",
-                    screenOn ? 0xFF2E7D32 : 0xFFC62828);
+            flash(screenMode == 0 ? "Bildschirm bleibt an und wird abgedunkelt"
+                    : (screenMode == 1 ? "Bildschirm bleibt hell an" : "Bildschirm darf ausgehen"),
+                    screenMode == 2 ? 0xFFC62828 : 0xFF2E7D32);
         });
         content.addView(keepButton, spLp);
 
@@ -711,7 +710,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
-        keepButton.setText(screenOn ? "Bildschirm bleibt an: Ja" : "Bildschirm bleibt an: Nein");
+        keepButton.setText(screenMode == 0 ? "Bildschirm: an, wird abgedunkelt"
+                : (screenMode == 1 ? "Bildschirm: bleibt hell an" : "Bildschirm: darf ausgehen"));
         keepButton.setBackgroundColor(screenOn ? 0xFF2E7D32 : 0xFF37474F);
     }
 
@@ -1101,6 +1101,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
     // ---- dimming: once somebody watches, the screen turns black and as dark as possible ----
     private static final int DIM_AFTER_SECONDS = 10;
+    private int screenMode;                  // see onCreate: 0 on + dimmed, 1 on + bright, 2 may switch off
     private boolean dimEnabled = true;       // the switch in the menu: dim when somebody watches, or stay bright
     private boolean dimmed;
     private long lastTouch = android.os.SystemClock.elapsedRealtime();
@@ -1767,8 +1768,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + BSN + BSN + "USB-Kabel: Am Handy USB-Tethering einschalten (Einstellungen > Netzwerk > Hotspot und Tethering)."
                         + " Das Hilfsprogramm am PC schaltet dann automatisch zwischen USB und WLAN um."
                         + BSN + BSN + "Display: Sobald jemand zuschaut, wird der Bildschirm nach kurzer Zeit schwarz und so dunkel wie m\u00F6glich."
-                        + " Antippen weckt ihn. Das spart Strom und Hitze; die App streamt weiter. Mit dem Schalter im Men\u00FC"
-                        + " bleibt das Display stattdessen dauerhaft hell.")
+                        + " Antippen weckt ihn. Das spart Strom und Hitze; die App streamt weiter."
+                        + " Der Button \"Bildschirm\" im Men\u00FC schaltet bei jedem Tippen weiter: an und abgedunkelt, dauerhaft hell,"
+                        + " oder der Bildschirm darf ausgehen (dann pausiert die Kamera).")
                 .setPositiveButton("OK", null)
                 .setNeutralButton("Feste IP-Adresse", (dlg, which) -> showFixedIpHelp())
                 .show();

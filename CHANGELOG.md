@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.9.0] - 2026-11-05
+
+### Changed
+- The two menu items "Display abdunkeln, wenn jemand zuschaut" (switch) and "Bildschirm bleibt an" (button) are merged
+  into one button "Bildschirm" with three steps that change with every tap: stays on and is dimmed when somebody
+  watches (default), stays on and bright, may switch off. The previous dimming setting is taken over.
+
 ## [1.8.6] - 2026-11-05
 
 ### Changed
