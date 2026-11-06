@@ -1,0 +1,1 @@
+Windows helper: the camera list no longer flickers; rows are updated in place and the selection stays.

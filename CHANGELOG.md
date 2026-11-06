@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.17.1] - 2026-11-06
+
+### Fixed
+- Windows helper: the camera list no longer flickers. It was cleared and filled again every second; now the rows are
+  updated in place (only changed texts are touched), the selection stays, and the list is drawn double-buffered.
+
 ## [1.17.0] - 2026-11-06
 
 ### Added

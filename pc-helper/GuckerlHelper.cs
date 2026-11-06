@@ -2409,6 +2409,8 @@ namespace GuckerlHelper
             list.Columns.Add("App", 65);
             list.Columns.Add("Status", 95);
             list.SetBounds(14, 328, 772, 140);
+            typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                .SetValue(list, true, null);
             list.DoubleClick += delegate { CopySelected(); };
             ContextMenuStrip listMenu = new ContextMenuStrip();
             listMenu.Items.Add("Vorschau in eigenem Fenster öffnen", null, delegate { OpenSelectedViewer(); });
@@ -3251,26 +3253,60 @@ namespace GuckerlHelper
             if (gridCheck.Checked != Hub.GridOn) gridCheck.Checked = Hub.GridOn;
             ApplySmoothToControls();
             string sel = list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as string : null;
-            list.BeginUpdate();
-            list.Items.Clear();
-            foreach (KeyValuePair<string, Cam> kv in Hub.Snapshot())
+            // update the rows in place: clearing and refilling the list every second made it flicker
+            List<KeyValuePair<string, Cam>> snapshot = new List<KeyValuePair<string, Cam>>(Hub.Snapshot());
+            for (int i = 0; i < snapshot.Count; i++)
             {
+                KeyValuePair<string, Cam> kv = snapshot[i];
                 bool online = (DateTime.Now - kv.Value.Seen).TotalSeconds < 10;
-                ListViewItem it = new ListViewItem(kv.Value.Name);
-                it.SubItems.Add(Hub.ConnectionText(kv.Value));
-                it.SubItems.Add(Hub.UrlFor(kv.Key));
-                it.SubItems.Add(kv.Value.Version.Length > 0 ? kv.Value.Version : "älter");
-                it.SubItems.Add(online ? "online" : "offline");
-                it.UseItemStyleForSubItems = false;
-                foreach (ListViewItem.ListViewSubItem si in it.SubItems) si.ForeColor = online ? Color.Black : Color.Gray;
-                if (Hub.VersionFits(kv.Value.Version) < 0) it.SubItems[3].ForeColor = Color.DarkOrange;
-                it.ForeColor = online ? Color.Black : Color.Gray;
-                it.Tag = kv.Key;
-                it.Selected = kv.Key == sel;
-                list.Items.Add(it);
+                string[] texts = new string[]
+                {
+                    kv.Value.Name,
+                    Hub.ConnectionText(kv.Value),
+                    Hub.UrlFor(kv.Key),
+                    kv.Value.Version.Length > 0 ? kv.Value.Version : "älter",
+                    online ? "online" : "offline"
+                };
+                Color baseColor = online ? Color.Black : Color.Gray;
+                Color versionColor = Hub.VersionFits(kv.Value.Version) < 0 ? Color.DarkOrange : baseColor;
+
+                ListViewItem it = null;
+                for (int j = 0; j < list.Items.Count; j++)
+                {
+                    if ((string)list.Items[j].Tag == kv.Key) { it = list.Items[j]; break; }
+                }
+                if (it == null)
+                {
+                    it = new ListViewItem(texts[0]);
+                    for (int c = 1; c < texts.Length; c++) it.SubItems.Add(texts[c]);
+                    it.UseItemStyleForSubItems = false;
+                    it.Tag = kv.Key;
+                    list.Items.Insert(Math.Min(i, list.Items.Count), it);
+                }
+                else if (list.Items.IndexOf(it) != i)
+                {
+                    bool wasSelected = it.Selected;
+                    list.Items.Remove(it);
+                    list.Items.Insert(Math.Min(i, list.Items.Count), it);
+                    it.Selected = wasSelected;
+                }
+                for (int c = 0; c < texts.Length; c++)
+                {
+                    ListViewItem.ListViewSubItem si = it.SubItems[c];
+                    if (si.Text != texts[c]) si.Text = texts[c];
+                    Color want = c == 3 ? versionColor : baseColor;
+                    if (si.ForeColor != want) si.ForeColor = want;
+                }
+            }
+            // phones that are no longer known
+            for (int j = list.Items.Count - 1; j >= 0; j--)
+            {
+                string key = (string)list.Items[j].Tag;
+                bool known = false;
+                foreach (KeyValuePair<string, Cam> kv in snapshot) if (kv.Key == key) { known = true; break; }
+                if (!known) list.Items.RemoveAt(j);
             }
             if (sel == null && list.Items.Count == 1) list.Items[0].Selected = true;
-            list.EndUpdate();
 
             if (copy.Text == "Kopiert!" && (DateTime.Now - copiedAt).TotalSeconds > 3) copy.Text = "Adresse kopieren";
 
