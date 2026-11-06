@@ -1390,27 +1390,53 @@ namespace GuckerlHelper
             return new Rectangle((p.ClientSize.Width - w) / 2, (p.ClientSize.Height - h) / 2, w, h);
         }
 
+        /// <summary>
+        /// Squares counted from the centre of the picture, dashed. Size: eight squares across the picture width, so a
+        /// billiard table (1:2, 4 x 8 squares) fits exactly; where the picture's size does not fit the squares, the
+        /// partial squares are at the edges. The centre lines are stronger and the centre has a ring.
+        /// </summary>
         public static void Draw(Graphics g, Rectangle r)
         {
-            if (r.Width < 30 || r.Height < 30) return;
-            using (Pen dark = new Pen(Color.FromArgb(130, 0, 0, 0), 3f))
-            using (Pen light = new Pen(Color.FromArgb(210, 255, 255, 255), 1f))
+            if (r.Width < 40 || r.Height < 40) return;
+            float cx = r.Left + r.Width / 2f, cy = r.Top + r.Height / 2f;
+            float cell = Math.Min(r.Width / 8f, r.Height / 4f);
+            if (cell < 6f) return;
+            System.Drawing.Drawing2D.GraphicsState state = g.Save();
+            g.SetClip(r);
+            // (colour, width, strong lines only)
+            for (int pass = 0; pass < 2; pass++)
             {
-                foreach (Pen p in new Pen[] { dark, light })
+                bool shadow = pass == 0;
+                Color col = shadow ? Color.FromArgb(130, 0, 0, 0) : Color.FromArgb(215, 255, 255, 255);
+                float thin = shadow ? 3f : 1f;
+                float thick = shadow ? 4f : 2f;
+                for (int axis = 0; axis < 2; axis++)
                 {
-                    for (int i = 1; i <= 2; i++)
+                    bool vertical = axis == 0;
+                    float span = vertical ? r.Width : r.Height;
+                    float mid = vertical ? cx : cy;
+                    int n = (int)Math.Floor(span / 2f / cell + 0.001f);
+                    for (int k = -n; k <= n; k++)
                     {
-                        int x = r.Left + r.Width * i / 3;
-                        int y = r.Top + r.Height * i / 3;
-                        g.DrawLine(p, x, r.Top, x, r.Bottom);
-                        g.DrawLine(p, r.Left, y, r.Right, y);
+                        float width = k == 0 ? thick : thin;
+                        using (Pen p = new Pen(col, width))
+                        {
+                            // a dash of 5 px and a gap of 4 px, whatever the pen width is
+                            p.DashPattern = new float[] { 5f / width, 4f / width };
+                            float pos = mid + k * cell;
+                            if (vertical) g.DrawLine(p, pos, r.Top, pos, r.Bottom);
+                            else g.DrawLine(p, r.Left, pos, r.Right, pos);
+                        }
                     }
-                    int cx = r.Left + r.Width / 2, cy = r.Top + r.Height / 2;
-                    int a = Math.Max(6, Math.Min(r.Width, r.Height) / 30);
-                    g.DrawLine(p, cx - a, cy, cx + a, cy);
-                    g.DrawLine(p, cx, cy - a, cx, cy + a);
+                }
+                // marker in the centre: a ring
+                float ring = Math.Max(7f, cell / 6f);
+                using (Pen p = new Pen(col, shadow ? 4f : 2f))
+                {
+                    g.DrawEllipse(p, cx - ring, cy - ring, ring * 2, ring * 2);
                 }
             }
+            g.Restore(state);
         }
     }
 
@@ -2115,6 +2141,7 @@ namespace GuckerlHelper
                 foreach (ViewerForm v in new List<ViewerForm>(viewers.Values)) v.RefreshGrid();
             };
             Controls.Add(gridCheck);
+            tips.SetToolTip(gridCheck, "Quadrate vom Mittelpunkt aus, gestrichelt. Acht Quadrate über die Bildbreite: ein Billardtisch (1:2) passt als 4 x 8 Quadrate hinein.");
 
             previewNote.ForeColor = Color.DimGray;
             previewNote.Text = "Der Regler bestimmt, wie viele Bilder pro Sekunde die Vorschau abruft. "

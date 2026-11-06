@@ -1,0 +1,1 @@
+Windows helper: the grid is dashed and made of squares counted from the centre of the picture (eight across the width, fitting a 4 x 8 billiard table). The centre is marked with a ring.

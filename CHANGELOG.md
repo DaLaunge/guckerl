@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.14.1] - 2026-11-06
+
+### Changed
+- Windows helper, grid: the lines are dashed now and form squares counted from the centre of the picture, eight squares
+  across the picture width. A billiard table (1:2) fits exactly as 4 x 8 squares; where the picture size does not fit
+  the squares, the partial squares are at the edges. The two centre lines are stronger and the centre has a ring.
+
 ## [1.14.0] - 2026-11-06
 
 ### Added
