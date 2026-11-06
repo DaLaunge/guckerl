@@ -4,6 +4,14 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.14.0] - 2026-11-06
+
+### Added
+- Windows helper: check box "Raster über der Vorschau einblenden" in the settings area on the right. The grid (thirds in
+  both directions and a small cross in the middle) is drawn over the preview picture and over the preview windows, to
+  align the phone. In a preview window the key G or the right mouse button switches it too. The setting is remembered.
+- The check boxes in the settings area are laid out evenly: same distance, long texts get as many lines as they need.
+
 ## [1.13.0] - 2026-11-05
 
 ### Added

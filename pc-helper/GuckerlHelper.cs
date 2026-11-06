@@ -133,6 +133,7 @@ namespace GuckerlHelper
         public static bool DirectMode;      // true = redirect to the phone without switching (the old behaviour)
         public static volatile int SmoothMs;        // smoothing buffer for OBS (0 = off)
         public static volatile bool SmoothAuto;     // true: the buffer follows the pauses seen lately
+        public static volatile bool GridOn;         // grid over the preview pictures
 
         /// <summary>The buffer that "auto" currently uses (the largest of all phones), for the display.</summary>
         public static int CurrentAutoMs()
@@ -1375,6 +1376,44 @@ namespace GuckerlHelper
     }
 
     /// <summary>Numbers measured on the received stream, refreshed once per second.</summary>
+    /// <summary>Grid over a picture: thirds in both directions and a small cross in the middle, drawn in light with a
+    /// dark shadow so that it can be seen on bright and dark pictures.</summary>
+    static class GridPainter
+    {
+        /// <summary>The area the picture really covers inside a PictureBox in zoom mode (without the black bars).</summary>
+        public static Rectangle ImageRect(PictureBox p)
+        {
+            Image img = p.Image;
+            if (img == null || img.Width == 0 || img.Height == 0) return Rectangle.Empty;
+            double r = Math.Min((double)p.ClientSize.Width / img.Width, (double)p.ClientSize.Height / img.Height);
+            int w = (int)(img.Width * r), h = (int)(img.Height * r);
+            return new Rectangle((p.ClientSize.Width - w) / 2, (p.ClientSize.Height - h) / 2, w, h);
+        }
+
+        public static void Draw(Graphics g, Rectangle r)
+        {
+            if (r.Width < 30 || r.Height < 30) return;
+            using (Pen dark = new Pen(Color.FromArgb(130, 0, 0, 0), 3f))
+            using (Pen light = new Pen(Color.FromArgb(210, 255, 255, 255), 1f))
+            {
+                foreach (Pen p in new Pen[] { dark, light })
+                {
+                    for (int i = 1; i <= 2; i++)
+                    {
+                        int x = r.Left + r.Width * i / 3;
+                        int y = r.Top + r.Height * i / 3;
+                        g.DrawLine(p, x, r.Top, x, r.Bottom);
+                        g.DrawLine(p, r.Left, y, r.Right, y);
+                    }
+                    int cx = r.Left + r.Width / 2, cy = r.Top + r.Height / 2;
+                    int a = Math.Max(6, Math.Min(r.Width, r.Height) / 30);
+                    g.DrawLine(p, cx - a, cy, cx + a, cy);
+                    g.DrawLine(p, cx, cy - a, cx, cy + a);
+                }
+            }
+        }
+    }
+
     /// <summary>Own window with the live picture of one phone: freely resizable, double click = borderless full screen.</summary>
     class ViewerForm : Form
     {
@@ -1406,6 +1445,14 @@ namespace GuckerlHelper
             pic.SizeMode = PictureBoxSizeMode.Zoom;
             pic.BackColor = Color.Black;
             pic.DoubleClick += delegate { ToggleFull(); };
+            pic.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                if (Hub.GridOn) GridPainter.Draw(e.Graphics, GridPainter.ImageRect(pic));
+            };
+            ContextMenuStrip menu = new ContextMenuStrip();
+            menu.Items.Add("Raster ein/aus (G)", null, delegate { ToggleGrid(); });
+            menu.Items.Add("Vollbild ein/aus (Doppelklick, F11)", null, delegate { ToggleFull(); });
+            pic.ContextMenuStrip = menu;
             Controls.Add(pic);
 
             info.AutoSize = true;
@@ -1421,6 +1468,7 @@ namespace GuckerlHelper
             {
                 if (e.KeyCode == Keys.Escape && full) { ToggleFull(); e.Handled = true; }
                 else if (e.KeyCode == Keys.F11 || (e.KeyCode == Keys.Enter && e.Alt)) { ToggleFull(); e.Handled = true; }
+                else if (e.KeyCode == Keys.G) { ToggleGrid(); e.Handled = true; }
             };
 
             pv.OnFrame = delegate
@@ -1454,6 +1502,18 @@ namespace GuckerlHelper
             }
         }
 
+        void ToggleGrid()
+        {
+            Hub.GridOn = !Hub.GridOn;
+            Settings.GridOn = Hub.GridOn;
+            pic.Invalidate();
+        }
+
+        public void RefreshGrid()
+        {
+            pic.Invalidate();
+        }
+
         void CenterInfo()
         {
             info.Location = new Point(Math.Max(0, (pic.Width - info.Width) / 2), Math.Max(0, (pic.Height - info.Height) / 2));
@@ -1476,6 +1536,7 @@ namespace GuckerlHelper
             int fps = framesTotal - framesPrev;
             framesPrev = framesTotal;
             string state = pv.State;
+            pic.Invalidate();           // the grid may have been switched in another window
             if (cur == null)
             {
                 info.Text = "Vorschau ist aus (Bildrate 0)";
@@ -1792,6 +1853,13 @@ namespace GuckerlHelper
             get { return GetInt("SmoothAuto", 0) != 0; }
             set { SetInt("SmoothAuto", value ? 1 : 0); }
         }
+
+        /// <summary>Grid over the preview (to align the phone).</summary>
+        public static bool GridOn
+        {
+            get { return GetInt("GridOn", 0) != 0; }
+            set { SetInt("GridOn", value ? 1 : 0); }
+        }
     }
 
     class MainForm : Form
@@ -1831,6 +1899,7 @@ namespace GuckerlHelper
         Cam previewCam;
         CheckBox autoSwitch = new CheckBox();
         Button maxBtn = new Button();
+        CheckBox gridCheck = new CheckBox();
         ToolTip tips = new ToolTip();
         readonly Dictionary<string, ViewerForm> viewers = new Dictionary<string, ViewerForm>();
         readonly Dictionary<string, Cam> viewerCams = new Dictionary<string, Cam>();
@@ -1955,6 +2024,10 @@ namespace GuckerlHelper
             pic.BackColor = Color.Black;
             pic.SetBounds(814, 36, 300, 169);
             pic.DoubleClick += delegate { OpenSelectedViewer(); };
+            pic.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                if (Hub.GridOn) GridPainter.Draw(e.Graphics, GridPainter.ImageRect(pic));
+            };
             Controls.Add(pic);
 
             maxBtn.SetBounds(1074, 234, 40, 40);
@@ -2029,6 +2102,19 @@ namespace GuckerlHelper
             previewCheck.Checked = true;
             previewCheck.Location = new Point(814, 440);
             Controls.Add(previewCheck);
+
+            gridCheck.Text = "Raster über der Vorschau einblenden";
+            gridCheck.AutoSize = false;
+            gridCheck.Checked = Hub.GridOn;
+            gridCheck.SetBounds(814, 456, 300, 24);
+            gridCheck.CheckedChanged += delegate
+            {
+                Hub.GridOn = gridCheck.Checked;
+                Settings.GridOn = Hub.GridOn;
+                pic.Invalidate();
+                foreach (ViewerForm v in new List<ViewerForm>(viewers.Values)) v.RefreshGrid();
+            };
+            Controls.Add(gridCheck);
 
             previewNote.ForeColor = Color.DimGray;
             previewNote.Text = "Der Regler bestimmt, wie viele Bilder pro Sekunde die Vorschau abruft. "
@@ -2245,6 +2331,7 @@ namespace GuckerlHelper
                 previewHint.Width = rw;
                 previewNote.Width = rw;
                 autoSwitch.Width = rw;
+                gridCheck.Width = rw;
                 fpsSlider.Width = rw + 6;
                 smoothSlider.Width = rw + 6;
                 smoothNote.Width = rw;
@@ -2588,9 +2675,18 @@ namespace GuckerlHelper
             smoothSlider.Top = sy + sRowH + 2;
             smoothNote.Height = 2 * smoothNote.Font.Height + 4;
             smoothNote.Top = smoothSlider.Bottom + 2;
-            previewCheck.Top = smoothNote.Bottom + 6;
-            autoSwitch.Top = previewCheck.Bottom + 4;
-            auto.Top = autoSwitch.Bottom + 4;
+            Size boxRoom = new Size(autoSwitch.Width - 24, 0);
+            TextFormatFlags wrapFlags = TextFormatFlags.WordBreak | TextFormatFlags.NoPadding;
+            int cy2 = smoothNote.Bottom + 10;
+            previewCheck.Top = cy2;
+            cy2 = previewCheck.Bottom + 6;
+            gridCheck.Top = cy2;
+            gridCheck.Height = TextRenderer.MeasureText(gridCheck.Text, gridCheck.Font, boxRoom, wrapFlags).Height + 6;
+            cy2 = gridCheck.Bottom + 6;
+            autoSwitch.Top = cy2;
+            autoSwitch.Height = TextRenderer.MeasureText(autoSwitch.Text, autoSwitch.Font, boxRoom, wrapFlags).Height + 6;
+            cy2 = autoSwitch.Bottom + 6;
+            auto.Top = cy2;
         }
 
         /// <summary>Checks every phone seen lately: does its app fit this program? Fills versionMismatch and mismatchNames.</summary>
@@ -2609,6 +2705,7 @@ namespace GuckerlHelper
 
         void Refresh_()
         {
+            if (gridCheck.Checked != Hub.GridOn) gridCheck.Checked = Hub.GridOn;
             ApplySmoothToControls();
             string sel = list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as string : null;
             list.BeginUpdate();
@@ -2724,6 +2821,7 @@ namespace GuckerlHelper
             Hub.DirectMode = Settings.DirectMode;
             Hub.SmoothMs = Settings.SmoothMs;
             Hub.SmoothAuto = Settings.SmoothAuto;
+            Hub.GridOn = Settings.GridOn;
             if (smoothArg != null)
             {
                 if (smoothArg == "auto") Hub.SmoothAuto = true;
