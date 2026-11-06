@@ -1,0 +1,1 @@
+Windows helper: it notices when the Windows Firewall blocks it and, after asking, fixes it (one Windows administrator prompt). Also available from the tray menu.

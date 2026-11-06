@@ -1376,6 +1376,96 @@ namespace GuckerlHelper
     }
 
     /// <summary>Numbers measured on the received stream, refreshed once per second.</summary>
+    /// <summary>
+    /// Windows Firewall: checks whether it lets this program through and, with the user's consent and the administrator
+    /// prompt of Windows, fixes it. Only rules for this one program file are touched.
+    /// </summary>
+    static class FirewallFix
+    {
+        const string RuleName = "Guckerl Helper";
+
+        /// <returns>null when the firewall lets the program through; otherwise a short reason</returns>
+        public static string Check(string exe)
+        {
+            try
+            {
+                Type t = Type.GetTypeFromProgID("HNetCfg.FwPolicy2");
+                if (t == null) return null;
+                dynamic policy = Activator.CreateInstance(t);
+                int profiles = (int)policy.CurrentProfileTypes;        // bit mask: 1 domain, 2 private, 4 public
+                bool allowed = false, blocked = false;
+                foreach (dynamic rule in policy.Rules)
+                {
+                    string app = rule.ApplicationName as string;
+                    if (app == null || !string.Equals(app, exe, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!(bool)rule.Enabled || (int)rule.Direction != 1) continue;     // 1 = incoming
+                    if (((int)rule.Profiles & profiles) == 0) continue;
+                    if ((int)rule.Action == 0) blocked = true; else allowed = true;
+                }
+                if (blocked) return "eine Regel verbietet dem Programm eingehende Verbindungen";
+                if (!allowed) return "es gibt keine Regel, die dem Programm eingehende Verbindungen erlaubt";
+                return null;
+            }
+            catch (Exception)
+            {
+                return null;               // cannot tell: do not bother the user
+            }
+        }
+
+        /// <summary>The command lines that make the firewall let this program through (for the fix and for tests).</summary>
+        public static string[] Commands(string exe)
+        {
+            return new string[]
+            {
+                "advfirewall firewall delete rule name=all program=\"" + exe + "\"",
+                "advfirewall firewall add rule name=\"" + RuleName + "\" dir=in action=allow program=\"" + exe
+                    + "\" enable=yes profile=any"
+            };
+        }
+
+        static int Run(string args)
+        {
+            ProcessStartInfo psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "netsh.exe"), args);
+            psi.CreateNoWindow = true;
+            psi.UseShellExecute = false;
+            psi.WindowStyle = ProcessWindowStyle.Hidden;
+            using (Process p = Process.Start(psi))
+            {
+                p.WaitForExit(20000);
+                return p.HasExited ? p.ExitCode : -1;
+            }
+        }
+
+        /// <summary>Runs in the elevated copy of the program (option --fix-firewall).</summary>
+        public static int Fix(string exe)
+        {
+            string[] c = Commands(exe);
+            Run(c[0]);                      // removes old rules for this file, including a "block" rule
+            return Run(c[1]) == 0 ? 0 : 1;
+        }
+
+        /// <summary>Starts this program again with administrator rights (Windows asks the user) and waits.</summary>
+        /// <returns>true when the rule was set; false when it failed or the user said no to the Windows prompt</returns>
+        public static bool RunElevated()
+        {
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo(Application.ExecutablePath, "--fix-firewall");
+                psi.Verb = "runas";
+                psi.UseShellExecute = true;
+                using (Process p = Process.Start(psi))
+                {
+                    p.WaitForExit(60000);
+                    return p.HasExited && p.ExitCode == 0;
+                }
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+    }
+
     /// <summary>Talks to the phone's remote control (/control/state and /control/set) over the best connection.</summary>
     static class PhoneControl
     {
@@ -2252,6 +2342,8 @@ namespace GuckerlHelper
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
         NotifyIcon tray = new NotifyIcon();
         bool reallyExit;
+        readonly DateTime startedAt = DateTime.Now;
+        bool fwAsked, fwChecking;
         bool startHidden;
         bool firstShow = true;
         bool copiedOnce;
@@ -2559,6 +2651,7 @@ namespace GuckerlHelper
             tray.Visible = true;
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Öffnen", null, delegate { ShowWindow(); });
+            menu.Items.Add("Firewall prüfen und freigeben …", null, delegate { ShowWindow(); CheckFirewall(false); });
             menu.Items.Add("Beenden", null, delegate { ExitApp(); });
             tray.ContextMenuStrip = menu;
             tray.DoubleClick += delegate { ShowWindow(); };
@@ -3088,8 +3181,73 @@ namespace GuckerlHelper
             mismatchNames = string.Join(", ", bad.ToArray());
         }
 
+        /// <summary>Looks at the Windows Firewall in the background; asks the user before it changes anything.</summary>
+        void CheckFirewall(bool automatic)
+        {
+            if (fwChecking) return;
+            fwChecking = true;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string problem = FirewallFix.Check(Application.ExecutablePath);
+                try
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        fwChecking = false;
+                        if (problem == null)
+                        {
+                            if (!automatic)
+                                MessageBox.Show(this, "Die Windows-Firewall lässt Guckerl Helper durch. Daran liegt es nicht.",
+                                    "Firewall", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            return;
+                        }
+                        AskFirewallFix(problem);
+                    }));
+                }
+                catch (Exception) { fwChecking = false; }
+            });
+        }
+
+        void AskFirewallFix(string problem)
+        {
+            fwAsked = true;
+            DialogResult r = MessageBox.Show(this,
+                "Die Windows-Firewall blockiert Guckerl Helper: " + problem + ".\n\n"
+                + "Deshalb finden die Handys das Programm nicht. Soll das jetzt in Ordnung gebracht werden?\n\n"
+                + "Windows fragt dafür einmal nach Administratorrechten. Es wird nur eine Regel für diese eine Datei angelegt:\n"
+                + Application.ExecutablePath,
+                "Firewall freigeben?", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (r != DialogResult.Yes) return;
+            fwChecking = true;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                bool ok = FirewallFix.RunElevated();
+                try
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        fwChecking = false;
+                        if (ok)
+                            MessageBox.Show(this, "Fertig. Die Handys sollten gleich in der Liste erscheinen.", "Firewall",
+                                MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        else
+                            MessageBox.Show(this, "Die Freigabe hat nicht geklappt. Vielleicht wurde die Administrator-Abfrage von Windows abgebrochen. "
+                                + "Du kannst es über das Symbol neben der Uhr (Rechtsklick, \"Firewall prüfen und freigeben\") erneut versuchen.",
+                                "Firewall", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }));
+                }
+                catch (Exception) { fwChecking = false; }
+            });
+        }
+
         void Refresh_()
         {
+            if (!fwAsked && !fwChecking && (DateTime.Now - startedAt).TotalSeconds > 20)
+            {
+                int known;
+                lock (Hub.Cams) { known = Hub.Cams.Count; }
+                if (known == 0) CheckFirewall(true);
+            }
             if (gridCheck.Checked != Hub.GridOn) gridCheck.Checked = Hub.GridOn;
             ApplySmoothToControls();
             string sel = list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as string : null;
@@ -3189,6 +3347,15 @@ namespace GuckerlHelper
                 else if (args[i] == "--autostart" && i + 1 < args.Length)
                 {
                     Autostart.Set(args[i + 1] == "on");
+                    return;
+                }
+                else if (args[i] == "--fix-firewall") Environment.Exit(FirewallFix.Fix(Application.ExecutablePath));
+                else if (args[i] == "--firewall-test")
+                {
+                    // prints what the check says and the commands the fix would run; changes nothing
+                    string exeArg = i + 1 < args.Length ? args[i + 1] : Application.ExecutablePath;
+                    Console.WriteLine("check: " + (FirewallFix.Check(exeArg) ?? "ok"));
+                    foreach (string line in FirewallFix.Commands(exeArg)) Console.WriteLine("netsh " + line);
                     return;
                 }
                 else if (args[i] == "--volatile") Settings.Volatile = true;

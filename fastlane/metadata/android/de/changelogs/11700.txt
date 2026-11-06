@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Es erkennt selbst, wenn die Windows-Firewall es blockiert, und bringt das nach Rückfrage in Ordnung (einmalige Administrator-Abfrage von Windows). Auch über das Symbol neben der Uhr möglich.

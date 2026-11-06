@@ -4,6 +4,17 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.17.0] - 2026-11-06
+
+### Added
+- Windows helper: it notices when the Windows Firewall blocks it (a block rule for this program file, or no rule that
+  allows incoming connections in the current network profile). When no phone has shown up after 20 seconds it asks the
+  user whether to fix that; on "Ja" it starts itself again with administrator rights (the Windows prompt appears once)
+  and replaces the rules of this one file by an "allow" rule for all profiles. The same is available any time in the
+  tray menu ("Firewall prüfen und freigeben ..."). Nothing is changed without the user's answer.
+- Test option `--firewall-test [file]` prints the check result and the commands, and changes nothing.
+- The Anleitung has a section about the firewall.
+
 ## [1.16.0] - 2026-11-06
 
 ### Added

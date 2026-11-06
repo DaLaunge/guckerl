@@ -211,6 +211,17 @@ PROGRAMM BEENDEN / FENSTER
    - Autostart an/aus: Häkchen unten im Fenster.
 
 
+WINDOWS-FIREWALL
+----------------
+Beim ersten Start fragt Windows, ob das Programm durch die Firewall darf. Dort "Zugriff zulassen"
+wählen und bei einem als "öffentlich" eingestuften WLAN auch den Haken bei "Öffentliche Netzwerke" setzen.
+Sonst findet das Programm die Handys nicht.
+
+Erscheint nach etwa 20 Sekunden keine Kamera und blockiert die Firewall das Programm, erkennt es das selbst
+und fragt, ob es das in Ordnung bringen soll. Bei "Ja" fragt Windows einmal nach Administratorrechten, dann
+wird eine Regel für diese eine Datei angelegt. Von Hand geht das auch: Rechtsklick auf das Symbol neben der Uhr,
+"Firewall prüfen und freigeben ...".
+
 WENN ETWAS NICHT KLAPPT
 -----------------------
    - Vorschau zeigt "Kein Bild vom Handy": Ist die Guckerl-App offen und ist
