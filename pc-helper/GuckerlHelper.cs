@@ -1466,6 +1466,16 @@ namespace GuckerlHelper
         }
     }
 
+    /// <summary>A panel that draws without flicker and fully again when its size changes.</summary>
+    class BufferedPanel : Panel
+    {
+        public BufferedPanel()
+        {
+            DoubleBuffered = true;
+            ResizeRedraw = true;
+        }
+    }
+
     /// <summary>Talks to the phone's remote control (/control/state and /control/set) over the best connection.</summary>
     static class PhoneControl
     {
@@ -2336,7 +2346,8 @@ namespace GuckerlHelper
         const int ListMinH = 140;
         bool versionMismatch;
         string mismatchNames = "";
-        Panel notice = new Panel();
+        Panel notice = new BufferedPanel();
+        bool noticeShown;
         Label noticeTitle = new Label();
         Label noticeText = new Label();
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
@@ -3353,11 +3364,17 @@ namespace GuckerlHelper
                 noticeText.SetBounds(12, 8 + th + 2, w - 24, xh);
                 notice.Size = new Size(w, 8 + th + 2 + xh + 10);
                 notice.Left = list.Left;
-                notice.BringToFront();
-                notice.Invalidate();
+                if (!noticeShown)
+                {
+                    // only when it appears: doing this every second made the notice flicker
+                    noticeShown = true;
+                    notice.BringToFront();
+                    notice.Invalidate();
+                }
             }
             else if (warn.Text.Length > 0)
             {
+                noticeShown = false;
                 int w = list.Width;
                 int wh = TextRenderer.MeasureText(warn.Text, warn.Font, new Size(w, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height + 4;
                 warn.Size = new Size(w, wh);

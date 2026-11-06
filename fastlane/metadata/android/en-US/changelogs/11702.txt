@@ -1,0 +1,1 @@
+Windows helper: the notice at the bottom of the window no longer flickers.

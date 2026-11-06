@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.17.2] - 2026-11-06
+
+### Fixed
+- Windows helper: the notice at the bottom (versions do not fit) no longer flickers. It was brought to the front and
+  redrawn every second; now this happens only when it appears, and the panel draws double-buffered.
+
 ## [1.17.1] - 2026-11-06
 
 ### Fixed

@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Der Hinweis unten im Fenster flackert nicht mehr.
