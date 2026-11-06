@@ -4,6 +4,17 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.18.0] - 2026-11-06
+
+### Changed
+- Windows helper, remote control window: the changes are no longer sent one by one. They are collected and sent
+  together with the new button "OK", then the window closes; "Abbrechen" (or Esc) closes it without sending anything.
+  Enter works as OK. While the user is editing, the regular polling of the phone no longer overwrites the changed
+  settings. If the phone cannot be reached or has the remote control switched off, the window stays open with the
+  changes and says so.
+- After a camera change, a changed zoom is sent after the camera has started (the zoom range belongs to the new
+  camera); a resolution chosen for the old camera is not sent.
+
 ## [1.17.2] - 2026-11-06
 
 ### Fixed

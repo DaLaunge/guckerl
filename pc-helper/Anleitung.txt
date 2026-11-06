@@ -154,7 +154,7 @@ Fenster für das gewählte Handy. Dort stellst du ein:
    - Zoom
    - Ton stumm schalten und Stream senden oder pausieren
 
-Änderungen wirken sofort. Beim Wechsel von Kamera, Auflösung oder Bildrate steht das Bild kurz still.
+Die Änderungen gelten erst mit OK, Abbrechen verwirft sie. Beim Wechsel von Kamera, Auflösung oder Bildrate steht das Bild kurz still.
 Die Anzeige fragt das Handy alle drei Sekunden ab, Änderungen am Handy erscheinen also auch hier.
 
 Am Handy lässt sich das im Menü mit "Fernsteuerung vom PC erlauben" ausschalten. Die Befehle gehen

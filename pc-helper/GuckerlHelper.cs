@@ -1533,7 +1533,9 @@ namespace GuckerlHelper
     }
 
     /// <summary>Window to change the settings of one phone from the PC: camera, resolution, frame rate, quality,
-    /// zoom, sound and stream on/off. It asks the phone every few seconds, so changes made at the phone show up too.</summary>
+    /// zoom, sound and stream on/off. The changes are collected and sent with OK; Abbrechen throws them away.
+    /// The window asks the phone every few seconds, so settings changed at the phone show up too (but never overwrite
+    /// what the user has just changed here).</summary>
     class RemoteForm : Form
     {
         readonly Cam cam;
@@ -1546,11 +1548,12 @@ namespace GuckerlHelper
         readonly Label zoomValue = new Label();
         readonly CheckBox chkMute = new CheckBox();
         readonly CheckBox chkStream = new CheckBox();
+        readonly Button ok = new Button();
+        readonly Button cancel = new Button();
         readonly List<Control> inputs = new List<Control>();
+        readonly HashSet<string> dirty = new HashSet<string>();     // settings the user has changed in this window
         readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer();
-        readonly System.Windows.Forms.Timer zoomDebounce = new System.Windows.Forms.Timer();
-        readonly System.Windows.Forms.Timer later = new System.Windows.Forms.Timer();
-        bool busy;
+        bool busy, sending;
         double zoomMin = 1, zoomMax = 1;
 
         public RemoteForm(Cam cam)
@@ -1560,8 +1563,9 @@ namespace GuckerlHelper
             Font = new Font("Segoe UI", 10f);
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
+            MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(500, 420);
+            ClientSize = new Size(500, 480);
             Icon = MainForm.AppIcon();
 
             status.SetBounds(16, 12, 468, 44);
@@ -1606,35 +1610,39 @@ namespace GuckerlHelper
             Label note = new Label();
             note.ForeColor = Color.DimGray;
             note.Font = new Font("Segoe UI", 9f);
-            note.Text = "Änderungen wirken sofort. Beim Wechsel von Kamera, Auflösung oder Bildrate steht das Bild kurz still. "
-                + "Das Handy muss dafür offen sein und \"Fernsteuerung vom PC erlauben\" eingeschaltet haben.";
+            note.Text = "Die Änderungen gelten erst mit OK, Abbrechen verwirft sie. Beim Wechsel von Kamera, Auflösung oder "
+                + "Bildrate steht das Bild kurz still. Das Handy muss offen sein und \"Fernsteuerung vom PC erlauben\" "
+                + "eingeschaltet haben.";
             note.SetBounds(16, 346, 468, 64);
             Controls.Add(note);
 
-            cbCamera.SelectionChangeCommitted += delegate { if (cbCamera.SelectedIndex >= 0) Send("camera=" + cbCamera.SelectedIndex); };
-            cbSize.SelectionChangeCommitted += delegate { if (cbSize.SelectedIndex >= 0) Send("size=" + cbSize.SelectedIndex); };
-            cbFps.SelectionChangeCommitted += delegate { Send("camfps=" + (cbFps.SelectedIndex == 0 ? 60 : 30)); };
-            cbQuality.SelectionChangeCommitted += delegate { if (cbQuality.SelectedIndex >= 0) Send("quality=" + cbQuality.SelectedIndex); };
-            chkMute.Click += delegate { Send("mute=" + (chkMute.Checked ? 1 : 0)); };
-            chkStream.Click += delegate { Send("stream=" + (chkStream.Checked ? 1 : 0)); };
+            ok.Text = "OK";
+            ok.SetBounds(270, 428, 100, 36);
+            ok.Click += delegate { Commit(); };
+            Controls.Add(ok);
+            cancel.Text = "Abbrechen";
+            cancel.SetBounds(384, 428, 100, 36);
+            cancel.Click += delegate { Close(); };
+            Controls.Add(cancel);
+            AcceptButton = ok;
+            CancelButton = cancel;
+
+            // a change only marks the setting; nothing is sent before OK
+            cbCamera.SelectionChangeCommitted += delegate { dirty.Add("camera"); };
+            cbSize.SelectionChangeCommitted += delegate { dirty.Add("size"); };
+            cbFps.SelectionChangeCommitted += delegate { dirty.Add("camfps"); };
+            cbQuality.SelectionChangeCommitted += delegate { dirty.Add("quality"); };
+            chkMute.Click += delegate { dirty.Add("mute"); };
+            chkStream.Click += delegate { dirty.Add("stream"); };
             zoom.Scroll += delegate
             {
+                dirty.Add("zoom");
                 ShowZoom();
-                zoomDebounce.Stop();
-                zoomDebounce.Start();
-            };
-            zoomDebounce.Interval = 250;
-            zoomDebounce.Tick += delegate
-            {
-                zoomDebounce.Stop();
-                Send("zoom=" + ZoomValue().ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
             };
 
             SetInputs(false);
             poll.Interval = 3000;
             poll.Tick += delegate { Refresh_(); };
-            later.Interval = 1500;
-            later.Tick += delegate { later.Stop(); Refresh_(); };
             poll.Start();
             Refresh_();
         }
@@ -1667,19 +1675,71 @@ namespace GuckerlHelper
             foreach (Control c in inputs) c.Enabled = on;
         }
 
-        /// <summary>Sends a change to the phone in the background, shows the answer and asks again a moment later.</summary>
-        void Send(string query)
+        /// <summary>OK: sends everything that was changed in one go, then closes the window.</summary>
+        void Commit()
         {
+            if (sending) return;
+            if (dirty.Count == 0) { Close(); return; }
+            bool cameraChanged = dirty.Contains("camera") && cbCamera.SelectedIndex >= 0;
+            List<string> parts = new List<string>();
+            if (cameraChanged) parts.Add("camera=" + cbCamera.SelectedIndex);
+            // the list of resolutions belongs to the old camera: after a camera change the phone chooses by itself
+            if (!cameraChanged && dirty.Contains("size") && cbSize.SelectedIndex >= 0) parts.Add("size=" + cbSize.SelectedIndex);
+            if (dirty.Contains("camfps")) parts.Add("camfps=" + (cbFps.SelectedIndex == 0 ? 60 : 30));
+            if (dirty.Contains("quality") && cbQuality.SelectedIndex >= 0) parts.Add("quality=" + cbQuality.SelectedIndex);
+            if (dirty.Contains("mute")) parts.Add("mute=" + (chkMute.Checked ? 1 : 0));
+            if (dirty.Contains("stream")) parts.Add("stream=" + (chkStream.Checked ? 1 : 0));
+            string zoomQuery = dirty.Contains("zoom")
+                ? "zoom=" + ZoomValue().ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : null;
+            string later = null;
+            if (zoomQuery != null)
+            {
+                if (cameraChanged) later = zoomQuery;       // the zoom range belongs to the new camera: after it has started
+                else parts.Add(zoomQuery);
+            }
+            string query = string.Join("&", parts.ToArray());
+
+            sending = true;
+            SetInputs(false);
+            ok.Enabled = false;
+            cancel.Enabled = false;
+            status.ForeColor = Color.DimGray;
+            status.Text = "Sende an das Handy ...";
             ThreadPool.QueueUserWorkItem(delegate
             {
-                string answer = PhoneControl.Request(cam, "POST", "/control/set?" + query);
-                try { BeginInvoke(new Action(delegate { Apply(answer); later.Stop(); later.Start(); })); } catch (Exception) { }
+                string answer = query.Length > 0 ? PhoneControl.Request(cam, "POST", "/control/set?" + query) : "enabled=1\n";
+                if (answer != null && answer.StartsWith("enabled=1") && later != null)
+                {
+                    Thread.Sleep(1800);
+                    PhoneControl.Request(cam, "POST", "/control/set?" + later);
+                }
+                try { BeginInvoke(new Action(delegate { Done(answer); })); } catch (Exception) { }
             });
+        }
+
+        void Done(string answer)
+        {
+            if (IsDisposed) return;
+            sending = false;
+            ok.Enabled = true;
+            cancel.Enabled = true;
+            if (answer == null || !answer.StartsWith("enabled=1"))
+            {
+                // keep the window open with the changes, so nothing is lost
+                SetInputs(true);
+                string reason = answer == null ? "Das Handy ist nicht erreichbar."
+                    : "Die Fernsteuerung ist am Handy ausgeschaltet.";
+                Say(reason + " Die Änderungen wurden nicht gesendet.", Color.DarkRed);
+                MessageBox.Show(this, reason + "\nDie Änderungen wurden nicht gesendet.", "Handy fernsteuern",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            Close();
         }
 
         void Refresh_()
         {
-            if (busy) return;
+            if (busy || sending) return;
             busy = true;
             ThreadPool.QueueUserWorkItem(delegate
             {
@@ -1718,7 +1778,7 @@ namespace GuckerlHelper
 
         void Apply(string text)
         {
-            if (IsDisposed) return;
+            if (IsDisposed || sending) return;
             if (text == null)
             {
                 Say("Das Handy ist nicht erreichbar.", Color.DarkRed);
@@ -1745,36 +1805,38 @@ namespace GuckerlHelper
             if (err.Length > 0) Say("Handy meldet: " + err, Color.DarkOrange);
             else Say("Verbunden mit " + who + " (App " + ver + ")", Color.DarkGreen);
             SetInputs(true);
-            Fill(cbCamera, d.ContainsKey("cameras") ? d["cameras"] : "", IntOf(d, "camera", -1));
-            Fill(cbSize, d.ContainsKey("sizes") ? d["sizes"] : "", IntOf(d, "size", -1));
-            Fill(cbQuality, d.ContainsKey("qualities") ? d["qualities"] : "", IntOf(d, "quality", -1));
-            if (!cbFps.DroppedDown)
+            // only what the user has not touched is taken over from the phone
+            if (!dirty.Contains("camera")) Fill(cbCamera, d.ContainsKey("cameras") ? d["cameras"] : "", IntOf(d, "camera", -1));
+            if (!dirty.Contains("size") && !dirty.Contains("camera")) Fill(cbSize, d.ContainsKey("sizes") ? d["sizes"] : "", IntOf(d, "size", -1));
+            if (!dirty.Contains("quality")) Fill(cbQuality, d.ContainsKey("qualities") ? d["qualities"] : "", IntOf(d, "quality", -1));
+            if (!dirty.Contains("camfps") && !cbFps.DroppedDown)
             {
                 int fi = IntOf(d, "camfps", 60) >= 60 ? 0 : 1;
                 if (cbFps.SelectedIndex != fi) cbFps.SelectedIndex = fi;
             }
-            chkMute.Checked = IntOf(d, "muted", 0) != 0;
-            chkStream.Checked = IntOf(d, "streaming", 1) != 0;
+            if (!dirty.Contains("mute")) chkMute.Checked = IntOf(d, "muted", 0) != 0;
+            if (!dirty.Contains("stream")) chkStream.Checked = IntOf(d, "streaming", 1) != 0;
             double zmin = 1, zmax = 1, zcur = 1;
             double.TryParse(d.ContainsKey("minzoom") ? d["minzoom"] : "1", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out zmin);
             double.TryParse(d.ContainsKey("maxzoom") ? d["maxzoom"] : "1", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out zmax);
             double.TryParse(d.ContainsKey("zoom") ? d["zoom"] : "1", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out zcur);
-            zoomMin = zmin;
-            zoomMax = Math.Max(zmax, zmin);
-            zoom.Enabled = zoomMax > zoomMin;
-            if (!zoomDebounce.Enabled && zoom.Enabled && !zoom.Capture)
+            if (!dirty.Contains("zoom"))
             {
-                int pos = (int)Math.Round((zcur - zoomMin) / (zoomMax - zoomMin) * 100);
-                zoom.Value = Math.Max(0, Math.Min(100, pos));
+                zoomMin = zmin;
+                zoomMax = Math.Max(zmax, zmin);
+                zoom.Enabled = zoomMax > zoomMin;
+                if (zoom.Enabled)
+                {
+                    int pos = (int)Math.Round((zcur - zoomMin) / (zoomMax - zoomMin) * 100);
+                    zoom.Value = Math.Max(0, Math.Min(100, pos));
+                }
+                ShowZoom();
             }
-            ShowZoom();
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             poll.Stop();
-            later.Stop();
-            zoomDebounce.Stop();
             base.OnFormClosed(e);
         }
     }
