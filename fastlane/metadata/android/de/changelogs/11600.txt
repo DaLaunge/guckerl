@@ -1,0 +1,1 @@
+Das Hilfsprogramm kann das Handy jetzt fernsteuern: Kamera, Auflösung, Bildrate, Qualität, Zoom und Ton lassen sich vom PC aus ändern. Am Handy gibt es dafür den Schalter "Fernsteuerung vom PC erlauben".

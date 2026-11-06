@@ -1376,6 +1376,309 @@ namespace GuckerlHelper
     }
 
     /// <summary>Numbers measured on the received stream, refreshed once per second.</summary>
+    /// <summary>Talks to the phone's remote control (/control/state and /control/set) over the best connection.</summary>
+    static class PhoneControl
+    {
+        /// <returns>the answer text, or null when the phone cannot be reached</returns>
+        public static string Request(Cam cam, string method, string pathAndQuery)
+        {
+            try
+            {
+                // the best path that is alive; a path the stream relay has marked as failed is still fine for a short
+                // command (the relay marks paths after a stalled picture, which says nothing about the remote control)
+                CamPath p = null;
+                lock (Hub.Cams)
+                {
+                    foreach (CamPath x in cam.Paths.Values)
+                    {
+                        if (!x.Alive) continue;
+                        if (p == null || x.Rank < p.Rank || (x.Rank == p.Rank && x.Seen > p.Seen)) p = x;
+                    }
+                }
+                if (p == null) return null;
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("http://" + p.Ip + ":" + p.Port + pathAndQuery);
+                req.Method = method;
+                req.Proxy = null;
+                req.KeepAlive = false;
+                req.Timeout = 5000;
+                req.ReadWriteTimeout = 5000;
+                req.Headers["X-Guckerl-Control"] = "1";      // without it the phone refuses (protects against web pages)
+                if (method == "POST") req.ContentLength = 0;
+                using (WebResponse resp = req.GetResponse())
+                using (StreamReader rd = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    return rd.ReadToEnd();
+            }
+            catch (WebException e)
+            {
+                HttpWebResponse r = e.Response as HttpWebResponse;
+                if (r != null && r.StatusCode == HttpStatusCode.Forbidden) return "enabled=0\n";
+                return null;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        public static Dictionary<string, string> Parse(string text)
+        {
+            Dictionary<string, string> d = new Dictionary<string, string>();
+            foreach (string line in text.Split('\n'))
+            {
+                int i = line.IndexOf('=');
+                if (i > 0) d[line.Substring(0, i).Trim()] = line.Substring(i + 1).TrimEnd('\r');
+            }
+            return d;
+        }
+    }
+
+    /// <summary>Window to change the settings of one phone from the PC: camera, resolution, frame rate, quality,
+    /// zoom, sound and stream on/off. It asks the phone every few seconds, so changes made at the phone show up too.</summary>
+    class RemoteForm : Form
+    {
+        readonly Cam cam;
+        readonly Label status = new Label();
+        readonly ComboBox cbCamera = new ComboBox();
+        readonly ComboBox cbSize = new ComboBox();
+        readonly ComboBox cbFps = new ComboBox();
+        readonly ComboBox cbQuality = new ComboBox();
+        readonly TrackBar zoom = new TrackBar();
+        readonly Label zoomValue = new Label();
+        readonly CheckBox chkMute = new CheckBox();
+        readonly CheckBox chkStream = new CheckBox();
+        readonly List<Control> inputs = new List<Control>();
+        readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer();
+        readonly System.Windows.Forms.Timer zoomDebounce = new System.Windows.Forms.Timer();
+        readonly System.Windows.Forms.Timer later = new System.Windows.Forms.Timer();
+        bool busy;
+        double zoomMin = 1, zoomMax = 1;
+
+        public RemoteForm(Cam cam)
+        {
+            this.cam = cam;
+            Text = "Handy fernsteuern – " + cam.Name;
+            Font = new Font("Segoe UI", 10f);
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            MaximizeBox = false;
+            StartPosition = FormStartPosition.CenterScreen;
+            ClientSize = new Size(500, 420);
+            Icon = MainForm.AppIcon();
+
+            status.SetBounds(16, 12, 468, 44);
+            status.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            status.Text = "Verbinde mit dem Handy ...";
+            Controls.Add(status);
+
+            AddRow("Kamera", cbCamera, 66);
+            AddRow("Auflösung", cbSize, 108);
+            AddRow("Kamera-Bildrate", cbFps, 150);
+            AddRow("Bildqualität", cbQuality, 192);
+            cbFps.Items.Add("Bis 60 FPS (fällt bei wenig Licht auf 30)");
+            cbFps.Items.Add("30 FPS (ruhig, auch bei wenig Licht)");
+
+            Label zl = new Label();
+            zl.Text = "Zoom";
+            zl.SetBounds(16, 238, 150, 24);
+            zl.TextAlign = ContentAlignment.MiddleLeft;
+            Controls.Add(zl);
+            zoom.Minimum = 0;
+            zoom.Maximum = 100;
+            zoom.TickStyle = TickStyle.None;
+            zoom.AutoSize = false;
+            zoom.SetBounds(166, 234, 258, 30);
+            Controls.Add(zoom);
+            inputs.Add(zoom);
+            zoomValue.SetBounds(430, 238, 62, 24);
+            zoomValue.TextAlign = ContentAlignment.MiddleLeft;
+            Controls.Add(zoomValue);
+
+            chkMute.Text = "Ton stumm schalten";
+            chkMute.AutoSize = true;
+            chkMute.Location = new Point(166, 280);
+            Controls.Add(chkMute);
+            inputs.Add(chkMute);
+            chkStream.Text = "Stream senden (aus = Bild pausiert)";
+            chkStream.AutoSize = true;
+            chkStream.Location = new Point(166, 312);
+            Controls.Add(chkStream);
+            inputs.Add(chkStream);
+
+            Label note = new Label();
+            note.ForeColor = Color.DimGray;
+            note.Font = new Font("Segoe UI", 9f);
+            note.Text = "Änderungen wirken sofort. Beim Wechsel von Kamera, Auflösung oder Bildrate steht das Bild kurz still. "
+                + "Das Handy muss dafür offen sein und \"Fernsteuerung vom PC erlauben\" eingeschaltet haben.";
+            note.SetBounds(16, 346, 468, 64);
+            Controls.Add(note);
+
+            cbCamera.SelectionChangeCommitted += delegate { if (cbCamera.SelectedIndex >= 0) Send("camera=" + cbCamera.SelectedIndex); };
+            cbSize.SelectionChangeCommitted += delegate { if (cbSize.SelectedIndex >= 0) Send("size=" + cbSize.SelectedIndex); };
+            cbFps.SelectionChangeCommitted += delegate { Send("camfps=" + (cbFps.SelectedIndex == 0 ? 60 : 30)); };
+            cbQuality.SelectionChangeCommitted += delegate { if (cbQuality.SelectedIndex >= 0) Send("quality=" + cbQuality.SelectedIndex); };
+            chkMute.Click += delegate { Send("mute=" + (chkMute.Checked ? 1 : 0)); };
+            chkStream.Click += delegate { Send("stream=" + (chkStream.Checked ? 1 : 0)); };
+            zoom.Scroll += delegate
+            {
+                ShowZoom();
+                zoomDebounce.Stop();
+                zoomDebounce.Start();
+            };
+            zoomDebounce.Interval = 250;
+            zoomDebounce.Tick += delegate
+            {
+                zoomDebounce.Stop();
+                Send("zoom=" + ZoomValue().ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+            };
+
+            SetInputs(false);
+            poll.Interval = 3000;
+            poll.Tick += delegate { Refresh_(); };
+            later.Interval = 1500;
+            later.Tick += delegate { later.Stop(); Refresh_(); };
+            poll.Start();
+            Refresh_();
+        }
+
+        void AddRow(string label, ComboBox box, int y)
+        {
+            Label l = new Label();
+            l.Text = label;
+            l.SetBounds(16, y + 2, 146, 26);
+            l.TextAlign = ContentAlignment.MiddleLeft;
+            Controls.Add(l);
+            box.DropDownStyle = ComboBoxStyle.DropDownList;
+            box.SetBounds(166, y, 318, 28);
+            Controls.Add(box);
+            inputs.Add(box);
+        }
+
+        double ZoomValue()
+        {
+            return zoomMin + (zoomMax - zoomMin) * zoom.Value / 100.0;
+        }
+
+        void ShowZoom()
+        {
+            zoomValue.Text = ZoomValue().ToString("0.0", System.Globalization.CultureInfo.CurrentCulture) + "x";
+        }
+
+        void SetInputs(bool on)
+        {
+            foreach (Control c in inputs) c.Enabled = on;
+        }
+
+        /// <summary>Sends a change to the phone in the background, shows the answer and asks again a moment later.</summary>
+        void Send(string query)
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string answer = PhoneControl.Request(cam, "POST", "/control/set?" + query);
+                try { BeginInvoke(new Action(delegate { Apply(answer); later.Stop(); later.Start(); })); } catch (Exception) { }
+            });
+        }
+
+        void Refresh_()
+        {
+            if (busy) return;
+            busy = true;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string answer = PhoneControl.Request(cam, "GET", "/control/state");
+                try { BeginInvoke(new Action(delegate { busy = false; Apply(answer); })); } catch (Exception) { busy = false; }
+            });
+        }
+
+        void Say(string text, Color color)
+        {
+            status.Text = text;
+            status.ForeColor = color;
+        }
+
+        static void Fill(ComboBox box, string list, int index)
+        {
+            if (box.DroppedDown) return;                 // the user is choosing right now
+            string[] items = list.Length == 0 ? new string[0] : list.Split('|');
+            bool same = box.Items.Count == items.Length;
+            for (int i = 0; same && i < items.Length; i++) if (!string.Equals((string)box.Items[i], items[i])) same = false;
+            if (!same)
+            {
+                box.Items.Clear();
+                box.Items.AddRange(items);
+            }
+            int idx = index >= 0 && index < box.Items.Count ? index : -1;
+            if (box.SelectedIndex != idx) box.SelectedIndex = idx;
+        }
+
+        static int IntOf(Dictionary<string, string> d, string key, int def)
+        {
+            string v;
+            int r;
+            return d.TryGetValue(key, out v) && int.TryParse(v, out r) ? r : def;
+        }
+
+        void Apply(string text)
+        {
+            if (IsDisposed) return;
+            if (text == null)
+            {
+                Say("Das Handy ist nicht erreichbar.", Color.DarkRed);
+                SetInputs(false);
+                return;
+            }
+            Dictionary<string, string> d = PhoneControl.Parse(text);
+            string v;
+            if (!d.TryGetValue("enabled", out v))
+            {
+                Say("Dieses Handy hat eine ältere Guckerl-Version ohne Fernsteuerung. Aktualisiere die App.", Color.DarkOrange);
+                SetInputs(false);
+                return;
+            }
+            if (v != "1")
+            {
+                Say("Die Fernsteuerung ist am Handy ausgeschaltet. Dort im Menü \"Fernsteuerung vom PC erlauben\" einschalten.", Color.DarkOrange);
+                SetInputs(false);
+                return;
+            }
+            string who = d.ContainsKey("name") ? d["name"] : cam.Name;
+            string ver = d.ContainsKey("version") ? d["version"] : "";
+            string err = d.ContainsKey("error") ? d["error"] : "";
+            if (err.Length > 0) Say("Handy meldet: " + err, Color.DarkOrange);
+            else Say("Verbunden mit " + who + " (App " + ver + ")", Color.DarkGreen);
+            SetInputs(true);
+            Fill(cbCamera, d.ContainsKey("cameras") ? d["cameras"] : "", IntOf(d, "camera", -1));
+            Fill(cbSize, d.ContainsKey("sizes") ? d["sizes"] : "", IntOf(d, "size", -1));
+            Fill(cbQuality, d.ContainsKey("qualities") ? d["qualities"] : "", IntOf(d, "quality", -1));
+            if (!cbFps.DroppedDown)
+            {
+                int fi = IntOf(d, "camfps", 60) >= 60 ? 0 : 1;
+                if (cbFps.SelectedIndex != fi) cbFps.SelectedIndex = fi;
+            }
+            chkMute.Checked = IntOf(d, "muted", 0) != 0;
+            chkStream.Checked = IntOf(d, "streaming", 1) != 0;
+            double zmin = 1, zmax = 1, zcur = 1;
+            double.TryParse(d.ContainsKey("minzoom") ? d["minzoom"] : "1", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out zmin);
+            double.TryParse(d.ContainsKey("maxzoom") ? d["maxzoom"] : "1", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out zmax);
+            double.TryParse(d.ContainsKey("zoom") ? d["zoom"] : "1", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out zcur);
+            zoomMin = zmin;
+            zoomMax = Math.Max(zmax, zmin);
+            zoom.Enabled = zoomMax > zoomMin;
+            if (!zoomDebounce.Enabled && zoom.Enabled && !zoom.Capture)
+            {
+                int pos = (int)Math.Round((zcur - zoomMin) / (zoomMax - zoomMin) * 100);
+                zoom.Value = Math.Max(0, Math.Min(100, pos));
+            }
+            ShowZoom();
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            poll.Stop();
+            later.Stop();
+            zoomDebounce.Stop();
+            base.OnFormClosed(e);
+        }
+    }
+
     /// <summary>Grid over a picture: thirds in both directions and a small cross in the middle, drawn in light with a
     /// dark shadow so that it can be seen on bright and dark pictures.</summary>
     static class GridPainter
@@ -1455,6 +1758,9 @@ namespace GuckerlHelper
         FormWindowState prevState;
         Rectangle prevBounds;
 
+        /// <summary>Set by the main window: opens the remote control window of this phone.</summary>
+        public Action OpenRemote;
+
         public ViewerForm(string name, string url)
         {
             camName = name;
@@ -1478,6 +1784,7 @@ namespace GuckerlHelper
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Raster ein/aus (G)", null, delegate { ToggleGrid(); });
             menu.Items.Add("Vollbild ein/aus (Doppelklick, F11)", null, delegate { ToggleFull(); });
+            menu.Items.Add("Handy fernsteuern (C)", null, delegate { if (OpenRemote != null) OpenRemote(); });
             pic.ContextMenuStrip = menu;
             Controls.Add(pic);
 
@@ -1495,6 +1802,7 @@ namespace GuckerlHelper
                 if (e.KeyCode == Keys.Escape && full) { ToggleFull(); e.Handled = true; }
                 else if (e.KeyCode == Keys.F11 || (e.KeyCode == Keys.Enter && e.Alt)) { ToggleFull(); e.Handled = true; }
                 else if (e.KeyCode == Keys.G) { ToggleGrid(); e.Handled = true; }
+                else if (e.KeyCode == Keys.C && OpenRemote != null) { OpenRemote(); e.Handled = true; }
             };
 
             pv.OnFrame = delegate
@@ -1925,6 +2233,8 @@ namespace GuckerlHelper
         Cam previewCam;
         CheckBox autoSwitch = new CheckBox();
         Button maxBtn = new Button();
+        Button remoteBtn = new Button();
+        readonly Dictionary<string, RemoteForm> remotes = new Dictionary<string, RemoteForm>();
         CheckBox gridCheck = new CheckBox();
         ToolTip tips = new ToolTip();
         readonly Dictionary<string, ViewerForm> viewers = new Dictionary<string, ViewerForm>();
@@ -2017,6 +2327,12 @@ namespace GuckerlHelper
             copy.SetBounds(14, 480, 190, 40);
             copy.Click += delegate { CopySelected(); };
             Controls.Add(copy);
+
+            remoteBtn.Text = "Handy fernsteuern …";
+            remoteBtn.SetBounds(305, 480, 190, 40);
+            remoteBtn.Click += delegate { OpenSelectedRemote(); };
+            Controls.Add(remoteBtn);
+            tips.SetToolTip(remoteBtn, "Kamera, Auflösung, Bildrate, Qualität, Zoom und Ton des gewählten Handys vom PC aus ändern");
 
             auto.Text = "Beim Windows-Start automatisch starten";
             auto.AutoSize = true;
@@ -2302,6 +2618,42 @@ namespace GuckerlHelper
             OpenViewer(cam);
         }
 
+        void OpenSelectedRemote()
+        {
+            Cam cam = SelectedCam();
+            if (cam == null)
+            {
+                lock (Hub.Cams)
+                {
+                    if (Hub.Cams.Count == 1)
+                        foreach (Cam c in Hub.Cams.Values) cam = c;
+                }
+            }
+            if (cam == null)
+            {
+                MessageBox.Show(this, "Wähle zuerst in der Liste ein Handy aus.", "Handy fernsteuern",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+            OpenRemote(cam);
+        }
+
+        void OpenRemote(Cam cam)
+        {
+            string key = cam.Slug;
+            RemoteForm r;
+            if (remotes.TryGetValue(key, out r) && !r.IsDisposed)
+            {
+                if (r.WindowState == FormWindowState.Minimized) r.WindowState = FormWindowState.Normal;
+                r.Activate();
+                return;
+            }
+            r = new RemoteForm(cam);
+            remotes[key] = r;
+            r.FormClosed += delegate { remotes.Remove(key); };
+            r.Show();
+        }
+
         void OpenViewer(Cam cam)
         {
             string key = cam.Slug;
@@ -2313,6 +2665,7 @@ namespace GuckerlHelper
                 return;
             }
             v = new ViewerForm(cam.Name, ViewerUrl(cam));
+            v.OpenRemote = delegate { OpenRemote(cam); };
             viewers[key] = v;
             viewerCams[key] = cam;
             v.FormClosed += delegate { viewers.Remove(key); viewerCams.Remove(key); };
@@ -2389,6 +2742,7 @@ namespace GuckerlHelper
                 {
                     copy.Top = list.Bottom + 12;
                     quit.Top = copy.Top;
+                    remoteBtn.Top = copy.Top;
                 }
                 if (notice.Visible && notice.Top != copy.Bottom + 10) notice.Top = copy.Bottom + 10;
                 else if (warn.Visible && warn.Top != copy.Bottom + 10) warn.Top = copy.Bottom + 10;
@@ -2406,6 +2760,10 @@ namespace GuckerlHelper
             foreach (ViewerForm v in new List<ViewerForm>(viewers.Values))
             {
                 try { v.Close(); } catch (Exception) { }
+            }
+            foreach (RemoteForm rf in new List<RemoteForm>(remotes.Values))
+            {
+                try { rf.Close(); } catch (Exception) { }
             }
             tray.Visible = false;
             Application.Exit();
@@ -2845,6 +3203,9 @@ namespace GuckerlHelper
                 if (!headless) MessageBox.Show("Guckerl Helper l\u00E4uft bereits (Symbol neben der Uhr).");
                 return;
             }
+            // by default .NET allows only two connections to the same phone at once; the stream, the sound and the
+            // remote control each need one
+            ServicePointManager.DefaultConnectionLimit = 64;
             Hub.DirectMode = Settings.DirectMode;
             Hub.SmoothMs = Settings.SmoothMs;
             Hub.SmoothAuto = Settings.SmoothAuto;

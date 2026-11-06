@@ -445,6 +445,16 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                     : "Ton unkomprimiert (768 kbit/s). Quelle in OBS neu laden", on ? 0xFF2E7D32 : 0xFF455A64);
         }), aacLp);
 
+        LinearLayout.LayoutParams remoteLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
+        remoteLp.topMargin = dp(8);
+        remoteAllowed = prefs.getBoolean("remote", true);
+        content.addView(switchItem("Fernsteuerung vom PC erlauben", remoteAllowed, on -> {
+            remoteAllowed = on;
+            prefs.edit().putBoolean("remote", on).apply();
+            flash(on ? "Der PC darf Kamera, Aufl\u00F6sung und mehr \u00E4ndern" : "Fernsteuerung aus", on ? 0xFF2E7D32 : 0xFF455A64);
+        }), remoteLp);
+
         LinearLayout helpRow = new LinearLayout(this);
         helpRow.setOrientation(LinearLayout.HORIZONTAL);
         helpRow.setBaselineAligned(false);
@@ -1228,6 +1238,142 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
+    // ---- remote control from the PC helper ----
+
+    private volatile boolean remoteAllowed = true;
+
+    private final MjpegServer.Control control = new MjpegServer.Control() {
+        @Override
+        public boolean enabled() {
+            return remoteAllowed;
+        }
+
+        @Override
+        public String state() {
+            return onUi(() -> controlState());
+        }
+
+        @Override
+        public String apply(java.util.Map<String, String> query) {
+            return onUi(() -> {
+                applyControl(query);
+                return controlState();
+            });
+        }
+    };
+
+    /** Runs on the UI thread (all the settings live there) and waits for the answer. */
+    private String onUi(java.util.concurrent.Callable<String> job) {
+        final java.util.concurrent.atomic.AtomicReference<String> result =
+                new java.util.concurrent.atomic.AtomicReference<>("enabled=1\nerror=busy\n");
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        runOnUiThread(() -> {
+            try {
+                result.set(job.call());
+            } catch (Exception e) {
+                result.set("enabled=1\nerror=" + clean(String.valueOf(e.getMessage())) + "\n");
+            }
+            done.countDown();
+        });
+        try {
+            done.await(3, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+        }
+        return result.get();
+    }
+
+    private static String clean(String s) {
+        return s.replace('|', '/').replace('\n', ' ').replace('\r', ' ');
+    }
+
+    private static String join(List<String> items) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append('|');
+            sb.append(clean(items.get(i)));
+        }
+        return sb.toString();
+    }
+
+    private String controlState() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("enabled=1\n");
+        sb.append("version=").append(versionName()).append('\n');
+        sb.append("name=").append(clean(camName)).append('\n');
+        List<String> camLabels = new ArrayList<>();
+        for (Cam c : cams) camLabels.add(c.label);
+        sb.append("camera=").append(camIndex).append('\n');
+        sb.append("cameras=").append(join(camLabels)).append('\n');
+        sb.append("size=").append(sizeIndex).append('\n');
+        sb.append("sizes=").append(join(sizeLabels)).append('\n');
+        sb.append("camfps=").append(camFpsCap >= 60 ? 60 : 30).append('\n');
+        sb.append("quality=").append(qualityIndex()).append('\n');
+        sb.append("qualities=Auto (empfohlen)|Hoch (90)|Mittel (75)|Niedrig (55)\n");
+        sb.append("muted=").append(muted ? 1 : 0).append('\n');
+        sb.append("streaming=").append(streaming ? 1 : 0).append('\n');
+        sb.append(String.format(java.util.Locale.US, "zoom=%.2f\nminzoom=%.2f\nmaxzoom=%.2f\n", zoom, minZoom, maxZoom));
+        return sb.toString();
+    }
+
+    private static int intOf(String v, int def) {
+        try {
+            return Integer.parseInt(v.trim());
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    private void applyControl(java.util.Map<String, String> q) {
+        String v;
+        boolean cameraChanged = false;
+        if ((v = q.get("camera")) != null) {
+            int i = intOf(v, -1);
+            if (i >= 0 && i < cams.size() && i != camIndex) {
+                switchCam(i);
+                cameraChanged = true;
+                flash("Kamera vom PC gewechselt", 0xFF455A64);
+            }
+        }
+        if (!cameraChanged && (v = q.get("size")) != null) {
+            int i = intOf(v, -1);
+            if (i >= 0 && i < sizes.size() && i != sizeIndex) {
+                sizeIndex = i;
+                restartCamera();
+            }
+        }
+        if ((v = q.get("camfps")) != null) {
+            int cap = intOf(v, 0) >= 60 ? 60 : 30;
+            if ((cap >= 60) != (camFpsCap >= 60)) setCamFps(cap);
+        }
+        if ((v = q.get("quality")) != null) {
+            int i = intOf(v, -1);
+            if (i >= 0 && i < QUALITY_MODES.length) setQualityMode(QUALITY_MODES[i]);
+        }
+        if ((v = q.get("zoom")) != null) {
+            try {
+                setZoom(Float.parseFloat(v.trim()));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if ((v = q.get("mute")) != null) {
+            boolean m = intOf(v, 0) != 0;
+            if (m != muted) {
+                muted = m;
+                micView.muted = muted;
+                micView.invalidate();
+                flash(muted ? "Mikrofon aus (vom PC)" : "Mikrofon an (vom PC)", muted ? 0xFFC62828 : 0xFF2E7D32);
+            }
+        }
+        if ((v = q.get("stream")) != null) {
+            boolean on = intOf(v, 1) != 0;
+            if (on != streaming) {
+                streaming = on;
+                applyStreamState();
+                updateInfo();
+            }
+        }
+    }
+
     // ---- audio ----
 
     private void startAudio() {
@@ -1310,6 +1456,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             server.setInfoName(camName);
             server.setVersion(versionName());
             server.setAudioCompressed(prefs.getBoolean("aac", false));
+            server.setControl(control);
             server.start();
         } catch (Exception e) {
             server = null;

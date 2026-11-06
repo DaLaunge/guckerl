@@ -4,6 +4,18 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.16.0] - 2026-11-06
+
+### Added
+- Remote control of the phone from the PC helper: the button "Handy fernsteuern ..." (in a preview window: key C or the
+  right mouse button) opens a window for the chosen phone to change the camera, resolution, camera frame rate, image
+  quality, zoom, sound (mute) and stream on/off. The window asks the phone every three seconds, so changes made at the
+  phone show up too.
+- Phone: new addresses `/control/state` (GET) and `/control/set` (POST), only answered when the request carries the
+  header `X-Guckerl-Control` (a web page in a browser cannot send it, so it cannot switch the camera behind the user's
+  back). New menu switch "Fernsteuerung vom PC erlauben" (on by default).
+- Helper: more than two connections to the same phone are allowed now (stream, sound and remote control).
+
 ## [1.14.1] - 2026-11-06
 
 ### Changed

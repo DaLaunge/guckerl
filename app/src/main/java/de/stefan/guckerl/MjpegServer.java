@@ -9,7 +9,9 @@ import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -41,6 +43,23 @@ public class MjpegServer {
 
     private final List<BlockingQueue<byte[]>> audioClients = new CopyOnWriteArrayList<>();
     private final List<BlockingQueue<byte[]>> aacClients = new CopyOnWriteArrayList<>();
+    /** What the PC helper may ask for and change on the phone (implemented by the activity). */
+    public interface Control {
+        boolean enabled();
+
+        /** Text lines "key=value" describing the current settings. */
+        String state();
+
+        /** Applies the given settings and returns the new state. */
+        String apply(Map<String, String> query);
+    }
+
+    private volatile Control control;
+
+    public void setControl(Control c) {
+        control = c;
+    }
+
     private volatile boolean audioCompressed;   // /audio delivers AAC instead of WAV (new connections)
     private volatile boolean aacFailed;         // the phone has no usable AAC encoder: stay with WAV
     private AacEncoder aacEncoder;              // only touched by the audio thread (publishAudio)
@@ -154,13 +173,25 @@ public class MjpegServer {
             }
             BufferedReader in = new BufferedReader(
                     new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            socket.setSoTimeout(5000);
             String line = in.readLine();
             if (line == null) return;
-            String path = line.split(" ").length > 1 ? line.split(" ")[1] : "/";
+            String[] parts = line.split(" ");
+            String method = parts.length > 0 ? parts[0] : "GET";
+            String path = parts.length > 1 ? parts[1] : "/";
+            // the header lines: only the one that proves the request comes from the helper matters
+            boolean controlHeader = false;
+            String header;
+            while ((header = in.readLine()) != null && !header.isEmpty()) {
+                if (header.regionMatches(true, 0, "X-Guckerl-Control:", 0, 18)) controlHeader = true;
+            }
+            socket.setSoTimeout(0);
             OutputStream out = socket.getOutputStream();
             if (path.startsWith("/info")) {
                 respond(out, "200 OK", "text/plain; charset=utf-8",
                         ("GUCKERL1|" + infoName + "|" + port + "|" + appVersion).getBytes(StandardCharsets.UTF_8));
+            } else if (path.startsWith("/control/")) {
+                handleControl(out, method, path, controlHeader);
             } else if (path.startsWith("/audio")) {
                 streamAudio(out);
             } else if (path.startsWith("/video")) {
@@ -256,6 +287,49 @@ public class MjpegServer {
         b[off + 1] = (byte) (v >> 8);
         b[off + 2] = (byte) (v >> 16);
         b[off + 3] = (byte) (v >> 24);
+    }
+
+    /**
+     * Remote control. A browser page on another site cannot send the custom header, so a web page cannot switch the
+     * camera behind the user's back; the PC helper sends it with every request.
+     */
+    private void handleControl(OutputStream out, String method, String path, boolean controlHeader) throws IOException {
+        if (!controlHeader) {
+            respond(out, "403 Forbidden", "text/plain", "header missing".getBytes(StandardCharsets.US_ASCII));
+            return;
+        }
+        Control c = control;
+        boolean enabled = c != null && c.enabled();
+        if (path.startsWith("/control/state")) {
+            String body = enabled ? c.state() : "enabled=0\n";
+            respond(out, "200 OK", "text/plain; charset=utf-8", body.getBytes(StandardCharsets.UTF_8));
+        } else if (path.startsWith("/control/set")) {
+            if (!"POST".equals(method)) {
+                respond(out, "405 Method Not Allowed", "text/plain", "POST needed".getBytes(StandardCharsets.US_ASCII));
+            } else if (!enabled) {
+                respond(out, "403 Forbidden", "text/plain", "remote control is off".getBytes(StandardCharsets.US_ASCII));
+            } else {
+                respond(out, "200 OK", "text/plain; charset=utf-8", c.apply(parseQuery(path)).getBytes(StandardCharsets.UTF_8));
+            }
+        } else {
+            respond(out, "404 Not Found", "text/plain", "unknown".getBytes(StandardCharsets.US_ASCII));
+        }
+    }
+
+    static Map<String, String> parseQuery(String path) {
+        Map<String, String> q = new HashMap<>();
+        int i = path.indexOf('?');
+        if (i < 0) return q;
+        for (String pair : path.substring(i + 1).split("&")) {
+            int e = pair.indexOf('=');
+            if (e <= 0) continue;
+            try {
+                q.put(java.net.URLDecoder.decode(pair.substring(0, e), "UTF-8"),
+                        java.net.URLDecoder.decode(pair.substring(e + 1), "UTF-8"));
+            } catch (java.io.UnsupportedEncodingException ignored) {
+            }
+        }
+        return q;
     }
 
     private void respond(OutputStream out, String status, String type, byte[] body) throws IOException {

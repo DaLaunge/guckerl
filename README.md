@@ -19,6 +19,8 @@ Guckerl macht aus einem Android-Handy eine kabellose WiFi-Webcam für OBS (Bild 
   The helper also shows a live preview of the camera, next to OBS, so you see at once that everything works.
   With USB tethering the helper switches automatically between USB and WLAN: it relays the stream to OBS over the best
   connection, OBS stays connected.
+  The helper can also change the phone's camera, resolution, frame rate, quality, zoom and sound remotely
+  (switch "Fernsteuerung vom PC erlauben" in the app menu, on by default).
   A slider and input field set the preview frame rate (0 to 60 fps or unlimited), and counters show the received and
   displayed frames per second, the data rate and the longest pause, to find out where a stutter comes from.
 - No ads, no trackers, no Google services, no third-party libraries

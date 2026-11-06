@@ -144,6 +144,23 @@ Mit der Vorschau kannst du prüfen, wie gut die Übertragung läuft:
    wenn du sie nicht brauchst. OBS ist davon nicht betroffen.
 
 
+HANDY VOM PC AUS FERNSTEUERN
+----------------------------
+Mit dem Knopf "Handy fernsteuern ..." (oder im Vorschaufenster mit der Taste C) öffnet sich ein
+Fenster für das gewählte Handy. Dort stellst du ein:
+
+   - Kamera (zum Beispiel Weitwinkel oder Frontkamera)
+   - Auflösung, Kamera-Bildrate und Bildqualität
+   - Zoom
+   - Ton stumm schalten und Stream senden oder pausieren
+
+Änderungen wirken sofort. Beim Wechsel von Kamera, Auflösung oder Bildrate steht das Bild kurz still.
+Die Anzeige fragt das Handy alle drei Sekunden ab, Änderungen am Handy erscheinen also auch hier.
+
+Am Handy lässt sich das im Menü mit "Fernsteuerung vom PC erlauben" ausschalten. Die Befehle gehen
+nur vom Hilfsprogramm aus, eine Webseite im Browser kann das Handy nicht umstellen. Das Handy muss dafür
+offen sein (die App läuft nicht im Hintergrund).
+
 PAUSEN IM BILD AUSGLEICHEN (GLÄTTUNG)
 -------------------------------------
 Wenn das Bild in OBS immer wieder kurz stehen bleibt (zum Beispiel über den Hotspot des
