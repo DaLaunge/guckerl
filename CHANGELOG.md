@@ -4,6 +4,20 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.19.0] - 2026-11-09
+
+### Added
+- Horizontal line (spirit level): a line that stays level whatever the phone does, with tilt ("Neigung", how far the
+  camera looks down) and rotation ("Verdrehung") as numbers. It turns green when the rotation is within 0.5 degrees.
+  Menu switch "Waagerechte Linie (Wasserwaage)" on the phone (off by default) and a check box "Waagerechte Linie über
+  der Vorschau" in the PC helper (key L in a preview window); both are independent. The phone's switch can also be
+  changed from the helper's remote control window.
+- The line is only drawn on the phone's screen and in the helper. The stream to OBS is not changed: the phone only
+  adds the two numbers as an invisible comment to every JPEG (`guckerl:r=...;p=...;`), 27 bytes per picture.
+- Uses the phone's gravity sensor (accelerometer as a fallback) and the camera's sensor orientation, so the line is
+  right whichever way the phone is turned. When the phone points almost straight up or down, the rotation is not shown.
+- Without tilt data (older app on the phone) the helper says so.
+
 ## [1.18.0] - 2026-11-06
 
 ### Changed

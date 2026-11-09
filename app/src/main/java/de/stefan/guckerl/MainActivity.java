@@ -97,6 +97,13 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private volatile String camName;
     private TextView fpsView;
     private CrosshairView crossView;
+    private LevelView levelView;
+    private volatile boolean levelOn;
+    // tilt from the gravity sensor: for the picture in the stream (sensor orientation) and for the phone's own screen
+    private volatile float tiltRoll = Float.NaN, tiltPitch = Float.NaN, screenRoll = Float.NaN;
+    private volatile int sensorOrientation = 90;
+    private android.hardware.SensorManager sensors;
+    private android.hardware.SensorEventListener tiltListener;
     private boolean showFps = true;
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
     private final java.util.concurrent.atomic.AtomicInteger camFrames = new java.util.concurrent.atomic.AtomicInteger();
@@ -311,6 +318,11 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         crossView.setVisibility(prefs.getBoolean("cross", true) ? View.VISIBLE : View.GONE);
         previewBox.addView(crossView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        levelOn = prefs.getBoolean("level", false);
+        levelView = new LevelView(this);
+        levelView.setVisibility(levelOn ? View.VISIBLE : View.GONE);
+        previewBox.addView(levelView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
         previewBox.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> fitPreview());
         previewBox.setBackgroundColor(0xFF000000);
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
@@ -433,6 +445,11 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             crossView.setVisibility(on ? View.VISIBLE : View.GONE);
         }), swLp2);
         content.addView(switchRow, spLp);
+
+        LinearLayout.LayoutParams levelLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
+        levelLp.topMargin = dp(8);
+        content.addView(switchItem("Waagerechte Linie (Wasserwaage)", levelOn, on -> setLevel(on)), levelLp);
 
         LinearLayout.LayoutParams aacLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
@@ -1103,6 +1120,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     @Override
     protected void onResume() {
         super.onResume();
+        startTilt();
         thread = new HandlerThread("camera");
         thread.start();
         handler = new Handler(thread.getLooper());
@@ -1169,6 +1187,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     @Override
     protected void onPause() {
         ui.removeCallbacks(fpsTick);
+        stopTilt();
         releaseWifiLock();
         unregisterNsd();
         stopAnnounce();
@@ -1235,6 +1254,141 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         try {
             if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
         } catch (Exception ignored) {
+        }
+    }
+
+    // ---- tilt: horizontal line ----
+
+    private void setLevel(boolean on) {
+        levelOn = on;
+        prefs.edit().putBoolean("level", on).apply();
+        if (levelView != null) levelView.setVisibility(on ? View.VISIBLE : View.GONE);
+    }
+
+    private void startTilt() {
+        if (tiltListener != null) return;
+        sensors = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);
+        if (sensors == null) return;
+        android.hardware.Sensor g = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY);
+        final boolean smooth = g == null;
+        if (g == null) g = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER);
+        if (g == null) return;
+        final float[] sm = new float[3];
+        tiltListener = new android.hardware.SensorEventListener() {
+            private boolean init;
+
+            @Override
+            public void onSensorChanged(android.hardware.SensorEvent e) {
+                float x = e.values[0], y = e.values[1], z = e.values[2];
+                if (smooth) {      // without a gravity sensor the accelerometer is smoothed
+                    if (!init) {
+                        sm[0] = x;
+                        sm[1] = y;
+                        sm[2] = z;
+                        init = true;
+                    } else {
+                        sm[0] += 0.15f * (x - sm[0]);
+                        sm[1] += 0.15f * (y - sm[1]);
+                        sm[2] += 0.15f * (z - sm[2]);
+                    }
+                    x = sm[0];
+                    y = sm[1];
+                    z = sm[2];
+                }
+                updateTilt(x, y, z);
+            }
+
+            @Override
+            public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) {
+            }
+        };
+        sensors.registerListener(tiltListener, g, android.hardware.SensorManager.SENSOR_DELAY_UI);
+    }
+
+    private void stopTilt() {
+        if (sensors != null && tiltListener != null) sensors.unregisterListener(tiltListener);
+        tiltListener = null;
+    }
+
+    /** x, y, z: the direction "up" in the phone's coordinates (about 9.8 along the axis that points up). */
+    private void updateTilt(float x, float y, float z) {
+        double n = Math.sqrt((double) x * x + (double) y * y + (double) z * z);
+        if (n < 1) return;
+        boolean front = !cams.isEmpty() && camIndex < cams.size() && cams.get(camIndex).front;
+        double sinP = Math.max(-1, Math.min(1, (front ? -z : z) / n));
+        tiltPitch = (float) Math.toDegrees(Math.asin(sinP));    // 0 = looks at the horizon, 90 = straight down
+        // roll of the picture in the stream: its axes sit in the phone as the sensor orientation says
+        tiltRoll = rollFor(x, y, n, sensorOrientation);
+        // roll on the phone's screen: the preview is turned upright for the display rotation
+        int rot = getWindowManager().getDefaultDisplay().getRotation();
+        int screenDeg = rot == Surface.ROTATION_90 ? 90 : (rot == Surface.ROTATION_180 ? 180 : (rot == Surface.ROTATION_270 ? 270 : 0));
+        screenRoll = rollFor(x, y, n, screenDeg);
+        LevelView lv = levelView;
+        if (lv != null && levelOn) lv.postInvalidateOnAnimation();
+    }
+
+    /** Angle of the horizon against the picture's horizontal, in degrees (NaN when the phone points almost straight up or down). */
+    private static float rollFor(float x, float y, double n, int orientation) {
+        float sx, sy;
+        switch (orientation) {
+            case 90:
+                sx = -y;
+                sy = x;
+                break;
+            case 180:
+                sx = -x;
+                sy = -y;
+                break;
+            case 270:
+                sx = y;
+                sy = -x;
+                break;
+            default:
+                sx = x;
+                sy = y;
+        }
+        if (Math.hypot(sx, sy) / n < 0.25) return Float.NaN;
+        return (float) Math.toDegrees(Math.atan2(sx, sy));
+    }
+
+    /** A line that stays level whatever the phone does, with the numbers (tilt and rotation) above it. */
+    private class LevelView extends View {
+        private final android.graphics.Paint outline = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint line = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint text = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final float d;
+
+        LevelView(Context c) {
+            super(c);
+            d = c.getResources().getDisplayMetrics().density;
+            outline.setColor(0x99000000);
+            outline.setStrokeWidth(4f * d);
+            outline.setStyle(android.graphics.Paint.Style.STROKE);
+            line.setStrokeWidth(2f * d);
+            line.setStyle(android.graphics.Paint.Style.STROKE);
+            text.setTextSize(15f * d);
+            text.setTextAlign(android.graphics.Paint.Align.CENTER);
+            text.setShadowLayer(3f * d, 0, 0, 0xFF000000);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            float roll = screenRoll;
+            float w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2;
+            boolean level = !Float.isNaN(roll) && Math.abs(roll) <= 0.5f;
+            int color = level ? 0xFF7CFC00 : 0xFFFFD54F;
+            line.setColor(color);
+            text.setColor(color);
+            if (!Float.isNaN(roll)) {
+                double r = Math.toRadians(roll);
+                float dx = (float) Math.cos(r) * (w + h), dy = (float) Math.sin(r) * (w + h);
+                for (android.graphics.Paint p : new android.graphics.Paint[]{outline, line}) {
+                    c.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, p);
+                }
+            }
+            String pitch = Float.isNaN(tiltPitch) ? "-" : String.format(java.util.Locale.US, "%.0f\u00B0", tiltPitch);
+            String rollText = Float.isNaN(roll) ? "-" : String.format(java.util.Locale.US, "%+.1f\u00B0", roll);
+            c.drawText("Neigung " + pitch + "   Verdrehung " + rollText, cx, h - 14 * d, text);
         }
     }
 
@@ -1311,6 +1465,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         sb.append("qualities=Auto (empfohlen)|Hoch (90)|Mittel (75)|Niedrig (55)\n");
         sb.append("muted=").append(muted ? 1 : 0).append('\n');
         sb.append("streaming=").append(streaming ? 1 : 0).append('\n');
+        sb.append("level=").append(levelOn ? 1 : 0).append('\n');
         sb.append(String.format(java.util.Locale.US, "zoom=%.2f\nminzoom=%.2f\nmaxzoom=%.2f\n", zoom, minZoom, maxZoom));
         return sb.toString();
     }
@@ -1363,6 +1518,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 micView.invalidate();
                 flash(muted ? "Mikrofon aus (vom PC)" : "Mikrofon an (vom PC)", muted ? 0xFFC62828 : 0xFF2E7D32);
             }
+        }
+        if ((v = q.get("level")) != null) {
+            boolean on = intOf(v, 0) != 0;
+            if (on != levelOn) setLevel(on);
         }
         if ((v = q.get("stream")) != null) {
             boolean on = intOf(v, 1) != 0;
@@ -1715,7 +1874,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream(w * h / 4);
             new android.graphics.YuvImage(nv21, ImageFormat.NV21, w, h, null)
                     .compressToJpeg(new Rect(0, 0, w, h), quality.quality(), bos);
-            byte[] jpg = bos.toByteArray();
+            byte[] jpg = TiltTag.embed(bos.toByteArray(), tiltRoll, tiltPitch);
             MjpegServer cur = server;
             if (cur == null) return;
             synchronized (publishLock) {
@@ -1789,6 +1948,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
     private void readZoomLimits(CameraCharacteristics chars, boolean physical) {
         fpsRange = null;
+        Integer so = chars.get(CameraCharacteristics.SENSOR_ORIENTATION);
+        if (so != null) sensorOrientation = so;
         sensorRect = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
         minZoom = 1f;
         maxZoom = 1f;
@@ -1858,6 +2019,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
         textureView.setLayoutParams(new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
         if (crossView != null) crossView.setLayoutParams(new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
+        if (levelView != null) levelView.setLayoutParams(new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
         // TextureView shows camera output upright for a portrait device; compensate in landscape.
         int rot = getWindowManager().getDefaultDisplay().getRotation();
         Matrix m = new Matrix();
@@ -1959,7 +2121,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + BSN + BSN + "Display: Sobald jemand zuschaut, wird der Bildschirm nach kurzer Zeit schwarz und so dunkel wie m\u00F6glich."
                         + " Antippen weckt ihn. Das spart Strom und Hitze; die App streamt weiter."
                         + " Der Button \"Bildschirm\" im Men\u00FC schaltet bei jedem Tippen weiter: an und abgedunkelt, dauerhaft hell,"
-                        + " oder der Bildschirm darf ausgehen (dann pausiert die Kamera).")
+                        + " oder der Bildschirm darf ausgehen (dann pausiert die Kamera)."
+                        + BSN + BSN + "Waagerechte Linie: Im Men\u00FC einschaltbar. Die Linie bleibt waagerecht, egal wie du das Handy neigst oder"
+                        + " drehst, mit Neigung und Verdrehung als Zahl. So richtest du die Kamera gerade aus. Sie erscheint nur hier und im"
+                        + " Hilfsprogramm, nicht im Strom f\u00FCr OBS.")
                 .setPositiveButton("OK", null)
                 .setNeutralButton("Feste IP-Adresse", (dlg, which) -> showFixedIpHelp())
                 .show();

@@ -134,6 +134,7 @@ namespace GuckerlHelper
         public static volatile int SmoothMs;        // smoothing buffer for OBS (0 = off)
         public static volatile bool SmoothAuto;     // true: the buffer follows the pauses seen lately
         public static volatile bool GridOn;         // grid over the preview pictures
+        public static volatile bool LevelOn;        // horizontal line over the preview pictures
 
         /// <summary>The buffer that "auto" currently uses (the largest of all phones), for the display.</summary>
         public static int CurrentAutoMs()
@@ -1548,6 +1549,7 @@ namespace GuckerlHelper
         readonly Label zoomValue = new Label();
         readonly CheckBox chkMute = new CheckBox();
         readonly CheckBox chkStream = new CheckBox();
+        readonly CheckBox chkLevel = new CheckBox();
         readonly Button ok = new Button();
         readonly Button cancel = new Button();
         readonly List<Control> inputs = new List<Control>();
@@ -1565,7 +1567,7 @@ namespace GuckerlHelper
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(500, 480);
+            ClientSize = new Size(500, 512);
             Icon = MainForm.AppIcon();
 
             status.SetBounds(16, 12, 468, 44);
@@ -1606,6 +1608,11 @@ namespace GuckerlHelper
             chkStream.Location = new Point(166, 312);
             Controls.Add(chkStream);
             inputs.Add(chkStream);
+            chkLevel.Text = "Waagerechte Linie auf dem Handy-Bildschirm";
+            chkLevel.AutoSize = true;
+            chkLevel.Location = new Point(166, 344);
+            Controls.Add(chkLevel);
+            inputs.Add(chkLevel);
 
             Label note = new Label();
             note.ForeColor = Color.DimGray;
@@ -1613,15 +1620,15 @@ namespace GuckerlHelper
             note.Text = "Die Änderungen gelten erst mit OK, Abbrechen verwirft sie. Beim Wechsel von Kamera, Auflösung oder "
                 + "Bildrate steht das Bild kurz still. Das Handy muss offen sein und \"Fernsteuerung vom PC erlauben\" "
                 + "eingeschaltet haben.";
-            note.SetBounds(16, 346, 468, 64);
+            note.SetBounds(16, 380, 468, 64);
             Controls.Add(note);
 
             ok.Text = "OK";
-            ok.SetBounds(270, 428, 100, 36);
+            ok.SetBounds(270, 460, 100, 36);
             ok.Click += delegate { Commit(); };
             Controls.Add(ok);
             cancel.Text = "Abbrechen";
-            cancel.SetBounds(384, 428, 100, 36);
+            cancel.SetBounds(384, 460, 100, 36);
             cancel.Click += delegate { Close(); };
             Controls.Add(cancel);
             AcceptButton = ok;
@@ -1634,6 +1641,7 @@ namespace GuckerlHelper
             cbQuality.SelectionChangeCommitted += delegate { dirty.Add("quality"); };
             chkMute.Click += delegate { dirty.Add("mute"); };
             chkStream.Click += delegate { dirty.Add("stream"); };
+            chkLevel.Click += delegate { dirty.Add("level"); };
             zoom.Scroll += delegate
             {
                 dirty.Add("zoom");
@@ -1689,6 +1697,7 @@ namespace GuckerlHelper
             if (dirty.Contains("quality") && cbQuality.SelectedIndex >= 0) parts.Add("quality=" + cbQuality.SelectedIndex);
             if (dirty.Contains("mute")) parts.Add("mute=" + (chkMute.Checked ? 1 : 0));
             if (dirty.Contains("stream")) parts.Add("stream=" + (chkStream.Checked ? 1 : 0));
+            if (dirty.Contains("level")) parts.Add("level=" + (chkLevel.Checked ? 1 : 0));
             string zoomQuery = dirty.Contains("zoom")
                 ? "zoom=" + ZoomValue().ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : null;
             string later = null;
@@ -1816,6 +1825,7 @@ namespace GuckerlHelper
             }
             if (!dirty.Contains("mute")) chkMute.Checked = IntOf(d, "muted", 0) != 0;
             if (!dirty.Contains("stream")) chkStream.Checked = IntOf(d, "streaming", 1) != 0;
+            if (!dirty.Contains("level")) chkLevel.Checked = IntOf(d, "level", 0) != 0;
             double zmin = 1, zmax = 1, zcur = 1;
             double.TryParse(d.ContainsKey("minzoom") ? d["minzoom"] : "1", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out zmin);
             double.TryParse(d.ContainsKey("maxzoom") ? d["maxzoom"] : "1", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out zmax);
@@ -1905,6 +1915,62 @@ namespace GuckerlHelper
         }
     }
 
+    /// <summary>Horizontal line that stays level whatever the phone does (the phone sends the tilt with every picture),
+    /// with the numbers below it. The line is drawn here only; the picture that goes to OBS is not changed.</summary>
+    static class LevelPainter
+    {
+        public static void Draw(Graphics g, Rectangle r, bool hasTilt, float roll, float pitch)
+        {
+            if (r.Width < 60 || r.Height < 60) return;
+            System.Drawing.Drawing2D.GraphicsState state = g.Save();
+            g.SetClip(r);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            float cx = r.Left + r.Width / 2f, cy = r.Top + r.Height / 2f;
+            string text;
+            Color color;
+            if (!hasTilt)
+            {
+                text = "Keine Neigungsdaten: Guckerl-App am Handy aktualisieren";
+                color = Color.FromArgb(255, 213, 79);
+            }
+            else
+            {
+                bool level = !float.IsNaN(roll) && Math.Abs(roll) <= 0.5f;
+                color = level ? Color.FromArgb(124, 252, 0) : Color.FromArgb(255, 213, 79);
+                if (!float.IsNaN(roll))
+                {
+                    double a = roll * Math.PI / 180.0;
+                    float len = r.Width + r.Height;
+                    float dx = (float)Math.Cos(a) * len, dy = (float)Math.Sin(a) * len;
+                    using (Pen dark = new Pen(Color.FromArgb(140, 0, 0, 0), 4f))
+                    using (Pen light = new Pen(color, 2f))
+                    {
+                        g.DrawLine(dark, cx - dx, cy - dy, cx + dx, cy + dy);
+                        g.DrawLine(light, cx - dx, cy - dy, cx + dx, cy + dy);
+                    }
+                }
+                string p = float.IsNaN(pitch) ? "-" : pitch.ToString("0", System.Globalization.CultureInfo.CurrentCulture) + "°";
+                string ro = float.IsNaN(roll) ? "-" : roll.ToString("+0.0;-0.0;0.0", System.Globalization.CultureInfo.CurrentCulture) + "°";
+                text = "Neigung " + p + "   Verdrehung " + ro;
+            }
+            float size = Math.Max(9f, Math.Min(15f, r.Width / 24f));
+            using (Font font = new Font("Segoe UI", size, FontStyle.Bold))
+            using (StringFormat sf = new StringFormat())
+            {
+                sf.Alignment = StringAlignment.Center;
+                sf.LineAlignment = StringAlignment.Far;
+                RectangleF box = new RectangleF(r.Left, r.Top, r.Width, r.Height - 4);
+                using (Brush shadow = new SolidBrush(Color.FromArgb(200, 0, 0, 0)))
+                {
+                    foreach (PointF o in new PointF[] { new PointF(-1, 0), new PointF(1, 0), new PointF(0, -1), new PointF(0, 1) })
+                        g.DrawString(text, font, shadow, new RectangleF(box.X + o.X, box.Y + o.Y, box.Width, box.Height), sf);
+                }
+                using (Brush b = new SolidBrush(color)) g.DrawString(text, font, b, box, sf);
+            }
+            g.Restore(state);
+        }
+    }
+
     /// <summary>Own window with the live picture of one phone: freely resizable, double click = borderless full screen.</summary>
     class ViewerForm : Form
     {
@@ -1942,9 +2008,11 @@ namespace GuckerlHelper
             pic.Paint += delegate(object sender, PaintEventArgs e)
             {
                 if (Hub.GridOn) GridPainter.Draw(e.Graphics, GridPainter.ImageRect(pic));
+                if (Hub.LevelOn) LevelPainter.Draw(e.Graphics, GridPainter.ImageRect(pic), pv.HasTilt, pv.Roll, pv.Pitch);
             };
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Raster ein/aus (G)", null, delegate { ToggleGrid(); });
+            menu.Items.Add("Waagerechte Linie ein/aus (L)", null, delegate { ToggleLevel(); });
             menu.Items.Add("Vollbild ein/aus (Doppelklick, F11)", null, delegate { ToggleFull(); });
             menu.Items.Add("Handy fernsteuern (C)", null, delegate { if (OpenRemote != null) OpenRemote(); });
             pic.ContextMenuStrip = menu;
@@ -1964,6 +2032,7 @@ namespace GuckerlHelper
                 if (e.KeyCode == Keys.Escape && full) { ToggleFull(); e.Handled = true; }
                 else if (e.KeyCode == Keys.F11 || (e.KeyCode == Keys.Enter && e.Alt)) { ToggleFull(); e.Handled = true; }
                 else if (e.KeyCode == Keys.G) { ToggleGrid(); e.Handled = true; }
+                else if (e.KeyCode == Keys.L) { ToggleLevel(); e.Handled = true; }
                 else if (e.KeyCode == Keys.C && OpenRemote != null) { OpenRemote(); e.Handled = true; }
             };
 
@@ -2002,6 +2071,13 @@ namespace GuckerlHelper
         {
             Hub.GridOn = !Hub.GridOn;
             Settings.GridOn = Hub.GridOn;
+            pic.Invalidate();
+        }
+
+        void ToggleLevel()
+        {
+            Hub.LevelOn = !Hub.LevelOn;
+            Settings.LevelOn = Hub.LevelOn;
             pic.Invalidate();
         }
 
@@ -2106,6 +2182,46 @@ namespace GuckerlHelper
         public volatile PreviewStats Stats = new PreviewStats();
         public volatile int LastFrameTick;
         public Action OnFrame;
+        public volatile float Roll = float.NaN;         // horizon against the picture's horizontal, degrees (NaN: unknown)
+        public volatile float Pitch = float.NaN;        // degrees the camera looks down
+        public volatile bool HasTilt;                   // the phone sends tilt data at all
+
+        /// <summary>Reads the comment "guckerl:r=-0.30;p=38.2;" that the phone puts into every picture.</summary>
+        void ReadTilt(byte[] jpg)
+        {
+            float roll = float.NaN, pitch = float.NaN;
+            bool has = false;
+            int i = 2;
+            while (i + 4 < jpg.Length && jpg[i] == 0xFF && i < 600)
+            {
+                int marker = jpg[i + 1];
+                if (marker == 0xDA) break;                          // picture data begins
+                int len = (jpg[i + 2] << 8) | jpg[i + 3];
+                if (marker == 0xFE && len > 10 && i + 2 + len <= jpg.Length)
+                {
+                    string t = Encoding.ASCII.GetString(jpg, i + 4, len - 2);
+                    if (t.StartsWith("guckerl:"))
+                    {
+                        has = true;
+                        foreach (string part in t.Substring(8).Split(';'))
+                        {
+                            int eq = part.IndexOf('=');
+                            if (eq < 1) continue;
+                            float v;
+                            if (!float.TryParse(part.Substring(eq + 1), System.Globalization.NumberStyles.Float,
+                                System.Globalization.CultureInfo.InvariantCulture, out v)) continue;
+                            if (part[0] == 'r') roll = v;
+                            else if (part[0] == 'p') pitch = v;
+                        }
+                    }
+                    break;
+                }
+                i += 2 + len;
+            }
+            Roll = roll;
+            Pitch = pitch;
+            HasTilt = has;
+        }
 
         public Bitmap TakeFrame()
         {
@@ -2235,6 +2351,7 @@ namespace GuckerlHelper
                 LastFrameTick = now;
                 bytes += len;
                 frames++;
+                ReadTilt(buf);
 
                 // decode only when the window has taken the previous picture: otherwise the PC is the bottleneck
                 bool decode;
@@ -2350,6 +2467,13 @@ namespace GuckerlHelper
             set { SetInt("SmoothAuto", value ? 1 : 0); }
         }
 
+        /// <summary>Horizontal line (spirit level) over the preview.</summary>
+        public static bool LevelOn
+        {
+            get { return GetInt("LevelOn", 0) != 0; }
+            set { SetInt("LevelOn", value ? 1 : 0); }
+        }
+
         /// <summary>Grid over the preview (to align the phone).</summary>
         public static bool GridOn
         {
@@ -2398,6 +2522,7 @@ namespace GuckerlHelper
         Button remoteBtn = new Button();
         readonly Dictionary<string, RemoteForm> remotes = new Dictionary<string, RemoteForm>();
         CheckBox gridCheck = new CheckBox();
+        CheckBox levelCheck = new CheckBox();
         ToolTip tips = new ToolTip();
         readonly Dictionary<string, ViewerForm> viewers = new Dictionary<string, ViewerForm>();
         readonly Dictionary<string, Cam> viewerCams = new Dictionary<string, Cam>();
@@ -2536,6 +2661,7 @@ namespace GuckerlHelper
             pic.Paint += delegate(object sender, PaintEventArgs e)
             {
                 if (Hub.GridOn) GridPainter.Draw(e.Graphics, GridPainter.ImageRect(pic));
+                if (Hub.LevelOn) LevelPainter.Draw(e.Graphics, GridPainter.ImageRect(pic), pv.HasTilt, pv.Roll, pv.Pitch);
             };
             Controls.Add(pic);
 
@@ -2624,6 +2750,18 @@ namespace GuckerlHelper
                 foreach (ViewerForm v in new List<ViewerForm>(viewers.Values)) v.RefreshGrid();
             };
             Controls.Add(gridCheck);
+            levelCheck.Text = "Waagerechte Linie über der Vorschau";
+            levelCheck.AutoSize = false;
+            levelCheck.Checked = Hub.LevelOn;
+            levelCheck.SetBounds(814, 480, 300, 24);
+            levelCheck.CheckedChanged += delegate
+            {
+                Hub.LevelOn = levelCheck.Checked;
+                Settings.LevelOn = Hub.LevelOn;
+                pic.Invalidate();
+            };
+            Controls.Add(levelCheck);
+            tips.SetToolTip(levelCheck, "Eine Linie, die immer waagerecht bleibt, wie die Wasserwaage im Handy sie sieht, dazu Neigung und Verdrehung als Zahl. Nur im Hilfsprogramm, nicht im Strom für OBS.");
             tips.SetToolTip(gridCheck, "Quadrate vom Mittelpunkt aus, gestrichelt. Acht Quadrate über die Bildbreite: ein Billardtisch (1:2) passt als 4 x 8 Quadrate hinein.");
 
             previewNote.ForeColor = Color.DimGray;
@@ -2880,6 +3018,7 @@ namespace GuckerlHelper
                 previewNote.Width = rw;
                 autoSwitch.Width = rw;
                 gridCheck.Width = rw;
+                levelCheck.Width = rw;
                 fpsSlider.Width = rw + 6;
                 smoothSlider.Width = rw + 6;
                 smoothNote.Width = rw;
@@ -3236,6 +3375,9 @@ namespace GuckerlHelper
             gridCheck.Top = cy2;
             gridCheck.Height = TextRenderer.MeasureText(gridCheck.Text, gridCheck.Font, boxRoom, wrapFlags).Height + 6;
             cy2 = gridCheck.Bottom + 6;
+            levelCheck.Top = cy2;
+            levelCheck.Height = TextRenderer.MeasureText(levelCheck.Text, levelCheck.Font, boxRoom, wrapFlags).Height + 6;
+            cy2 = levelCheck.Bottom + 6;
             autoSwitch.Top = cy2;
             autoSwitch.Height = TextRenderer.MeasureText(autoSwitch.Text, autoSwitch.Font, boxRoom, wrapFlags).Height + 6;
             cy2 = autoSwitch.Bottom + 6;
@@ -3324,6 +3466,7 @@ namespace GuckerlHelper
                 if (known == 0) CheckFirewall(true);
             }
             if (gridCheck.Checked != Hub.GridOn) gridCheck.Checked = Hub.GridOn;
+            if (levelCheck.Checked != Hub.LevelOn) levelCheck.Checked = Hub.LevelOn;
             ApplySmoothToControls();
             string sel = list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as string : null;
             // update the rows in place: clearing and refilling the list every second made it flicker
@@ -3492,6 +3635,7 @@ namespace GuckerlHelper
             Hub.SmoothMs = Settings.SmoothMs;
             Hub.SmoothAuto = Settings.SmoothAuto;
             Hub.GridOn = Settings.GridOn;
+            Hub.LevelOn = Settings.LevelOn;
             if (smoothArg != null)
             {
                 if (smoothArg == "auto") Hub.SmoothAuto = true;

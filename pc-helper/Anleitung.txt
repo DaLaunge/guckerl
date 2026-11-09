@@ -144,6 +144,20 @@ Mit der Vorschau kannst du prüfen, wie gut die Übertragung läuft:
    wenn du sie nicht brauchst. OBS ist davon nicht betroffen.
 
 
+WAAGERECHTE LINIE (WASSERWAAGE)
+-------------------------------
+Die Linie bleibt waagerecht, egal wie das Handy geneigt oder gedreht ist. Dazu stehen Neigung (wie
+weit die Kamera nach unten schaut) und Verdrehung (wie schief das Bild steht) als Zahl im Bild. Ist das
+Handy auf 0,5 Grad genau gerade, wird die Linie grün. Liegt die Linie parallel zur kurzen Bande des Tisches,
+steht die Kamera gerade und nicht verdreht zum Tisch. Der Tisch muss dafür nicht in der Mitte sein.
+
+Einschalten: im Hilfsprogramm mit dem Haken "Waagerechte Linie über der Vorschau" (im Vorschaufenster die
+Taste L), am Handy im Menü mit "Waagerechte Linie (Wasserwaage)". Beides ist unabhängig voneinander. Im
+Fernsteuerungsfenster kann die Linie am Handy vom PC aus geschaltet werden.
+
+Die Linie wird nur am Handy-Bildschirm und im Hilfsprogramm gezeichnet. Das Bild für OBS bleibt unverändert.
+Das Handy schickt nur die zwei Zahlen unsichtbar mit. Dafür braucht das Handy die Version 1.19 oder neuer.
+
 HANDY VOM PC AUS FERNSTEUERN
 ----------------------------
 Mit dem Knopf "Handy fernsteuern ..." (oder im Vorschaufenster mit der Taste C) öffnet sich ein
