@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.19.2] - 2026-11-11
+
+### Changed
+- The helper's exe now carries the version in its file properties (Explorer: right click, Properties, Details: file
+  version and product version), generated from the app's version like the APK's name. The compiled test copies are named
+  `GuckerlHelper-<version>.exe`.
+
 ## [1.19.1] - 2026-11-11
 
 ### Fixed

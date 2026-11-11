@@ -1,0 +1,1 @@
+The helper's exe now carries the version number in its file properties, matching the app.
