@@ -23,8 +23,10 @@ SCHRITT 1 – Programm einrichten
       Beim ersten Mal erstellt sich das Programm selbst. Das dauert einige
       Sekunden, dabei erscheint kurz ein schwarzes Fenster. Dafür wird der
       Compiler benutzt, der in Windows schon enthalten ist. Danach öffnet
-      sich das Programm "GuckerlHelper.exe". Ab dann kannst du auch diese
-      Datei direkt starten.
+      sich das Programm. Seine Datei heißt "GuckerlHelper-1.x.y.exe", die
+      Versionsnummer steht im Namen, damit du immer siehst, welche Version du
+      öffnest. Ab dann kannst du diese Datei auch direkt starten. Nach einem
+      Update wird sie neu erstellt, die alte Datei wird dabei gelöscht.
    c) Windows zeigt evtl. "Der Computer wurde durch Windows geschützt":
       Klicke auf "Weitere Informationen" und dann auf "Trotzdem ausführen".
       (Die Datei ist nicht digital signiert, sie ist aber harmlos. Den
@@ -253,9 +255,9 @@ WENN ETWAS NICHT KLAPPT
      Mal kann das einige Sekunden dauern. Passiert danach nichts, klicke
      noch einmal auf Start.bat.
    - "Das Erstellen ist fehlgeschlagen": Lösche im Ordner die Datei
-     GuckerlHelper.exe (falls vorhanden) und starte Start.bat erneut.
-   - Anderer Port: GuckerlHelper.exe --port 9100
-   - Autostart per Befehlszeile: GuckerlHelper.exe --autostart on  /  off
+     GuckerlHelper-....exe (falls vorhanden) und starte Start.bat erneut.
+   - Anderer Port: GuckerlHelper-1.x.y.exe --port 9100
+   - Autostart per Befehlszeile: GuckerlHelper-1.x.y.exe --autostart on  /  off
 
 Kameranamen werden in der Adresse kleingeschrieben, Umlaute umgeschrieben
 (Küche = kueche), Leerzeichen werden zu "-" ("Wohnzimmer 2" = wohnzimmer-2).

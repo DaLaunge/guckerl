@@ -4,6 +4,16 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.19.3] - 2026-11-11
+
+### Changed
+- Windows helper: the program file made by Start.bat carries the version in its name, `GuckerlHelper-<version>.exe`, so it
+  is always clear which version is open. Start.bat reads the version from `Quellcode\Version.cs`, closes every running
+  `GuckerlHelper*` program, rebuilds when the version changed and removes the older files of the folder.
+- The autostart entry follows the new file name when the old file is gone and the new one lies in the same folder.
+  (An entry that points into another folder is not changed; switch the autostart check box off and on there.)
+- The Anleitung names the new file name.
+
 ## [1.19.2] - 2026-11-11
 
 ### Changed

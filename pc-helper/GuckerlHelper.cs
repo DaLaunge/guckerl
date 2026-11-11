@@ -89,6 +89,35 @@ namespace GuckerlHelper
             catch (Exception) { return false; }
         }
 
+        /// <summary>The program file carries its version in the name ("GuckerlHelper-1.19.2.exe"), so an update makes a
+        /// new file. When the autostart entry points to a file of the same folder that no longer exists, it is changed to
+        /// this file.</summary>
+        public static void FollowRename()
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                {
+                    string v = k == null ? null : k.GetValue(Name) as string;
+                    if (string.IsNullOrEmpty(v)) return;
+                    string path;
+                    if (v.StartsWith("\""))
+                    {
+                        int end = v.IndexOf('"', 1);
+                        if (end < 2) return;
+                        path = v.Substring(1, end - 1);
+                    }
+                    else path = v.Split(' ')[0];
+                    string current = Application.ExecutablePath;
+                    if (string.Equals(path, current, StringComparison.OrdinalIgnoreCase) || File.Exists(path)) return;
+                    if (!Path.GetFileName(path).StartsWith("GuckerlHelper", StringComparison.OrdinalIgnoreCase)) return;
+                    if (!string.Equals(Path.GetDirectoryName(path), Path.GetDirectoryName(current), StringComparison.OrdinalIgnoreCase)) return;
+                    k.SetValue(Name, "\"" + current + "\" --minimized");
+                }
+            }
+            catch (Exception) { }
+        }
+
         public static void Set(bool on)
         {
             try
@@ -3730,6 +3759,7 @@ namespace GuckerlHelper
             // by default .NET allows only two connections to the same phone at once; the stream, the sound and the
             // remote control each need one
             ServicePointManager.DefaultConnectionLimit = 64;
+            if (!Settings.Volatile) Autostart.FollowRename();
             Hub.DirectMode = Settings.DirectMode;
             Hub.SmoothMs = Settings.SmoothMs;
             Hub.SmoothAuto = Settings.SmoothAuto;
