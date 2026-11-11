@@ -877,6 +877,7 @@ namespace GuckerlHelper
         {
             public long T;
             public byte[] F;
+            public double Dur;      // audio: how long the piece plays, in milliseconds
         }
 
         readonly object qLock = new object();
@@ -1263,18 +1264,75 @@ namespace GuckerlHelper
         readonly object audioQLock = new object();
         readonly Queue<Timed> audioQ = new Queue<Timed>();
         Thread audioPlayThread;
+        byte[] audioCarry = new byte[0];        // a half sample or a half AAC frame that waits for the next piece
 
-        /// <summary>Audio chunk from the phone: delayed by the same buffer as the picture, so both stay in sync.</summary>
+        static readonly int[] AdtsRates = { 96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000 };
+
+        /// <summary>Cuts what the phone sent into pieces that can be handled one by one and tells how long each plays:
+        /// whole samples for WAV (so nothing is ever cut in the middle of a sample), whole frames for AAC.</summary>
+        List<Timed> SplitAudio(byte[] chunk)
+        {
+            List<Timed> pieces = new List<Timed>();
+            byte[] data = new byte[audioCarry.Length + chunk.Length];
+            Buffer.BlockCopy(audioCarry, 0, data, 0, audioCarry.Length);
+            Buffer.BlockCopy(chunk, 0, data, audioCarry.Length, chunk.Length);
+            long now = NowMs();
+            if (audioType == "audio/aac")
+            {
+                int i = 0;
+                while (i + 7 <= data.Length)
+                {
+                    if (data[i] != 0xFF || (data[i + 1] & 0xF0) != 0xF0) { i++; continue; }     // not a frame start: look on
+                    int flen = ((data[i + 3] & 3) << 11) | (data[i + 4] << 3) | (data[i + 5] >> 5);
+                    if (flen < 7) { i++; continue; }
+                    if (i + flen > data.Length) break;                                         // the rest comes with the next piece
+                    int idx = (data[i + 2] >> 2) & 15;
+                    double rate = idx < AdtsRates.Length ? AdtsRates[idx] : 48000;
+                    byte[] frame = new byte[flen];
+                    Buffer.BlockCopy(data, i, frame, 0, flen);
+                    pieces.Add(new Timed { T = now, F = frame, Dur = 1024 * 1000.0 / rate });
+                    i += flen;
+                }
+                audioCarry = new byte[data.Length - i];
+                Buffer.BlockCopy(data, i, audioCarry, 0, audioCarry.Length);
+            }
+            else
+            {
+                int even = data.Length & ~1;
+                double bytesPerMs = 96;                                                         // 48 kHz, mono, 16 bit
+                byte[] h = wavHeader;
+                if (h != null && h.Length >= 36)
+                {
+                    int rate = h[24] | (h[25] << 8) | (h[26] << 16) | (h[27] << 24);
+                    int ch = h[22] | (h[23] << 8), bits = h[34] | (h[35] << 8);
+                    if (rate > 0 && ch > 0 && bits > 0) bytesPerMs = rate * ch * (bits / 8) / 1000.0;
+                }
+                if (even > 0)
+                {
+                    byte[] whole = new byte[even];
+                    Buffer.BlockCopy(data, 0, whole, 0, even);
+                    pieces.Add(new Timed { T = now, F = whole, Dur = even / bytesPerMs });
+                }
+                audioCarry = new byte[data.Length - even];
+                Buffer.BlockCopy(data, even, audioCarry, 0, audioCarry.Length);
+            }
+            return pieces;
+        }
+
+        /// <summary>Audio from the phone. With smoothing on it goes through a buffer like the picture does: held back by
+        /// the same time and then played out at the steady rhythm of the sound itself, so that a pause in the network
+        /// does not become a gap in the sound (and the sound does not fall behind the picture after it).</summary>
         void AudioIn(byte[] chunk)
         {
+            List<Timed> pieces = SplitAudio(chunk);
             lock (audioQLock)
             {
                 if (audioQ.Count == 0 && Smooth() <= 0)
                 {
-                    Broadcast(chunk);
+                    foreach (Timed p in pieces) Broadcast(p.F);      // smoothing is off: straight through as before
                     return;
                 }
-                audioQ.Enqueue(new Timed { T = NowMs(), F = chunk });
+                foreach (Timed p in pieces) audioQ.Enqueue(p);
                 Monitor.Pulse(audioQLock);
                 if (audioPlayThread == null)
                 {
@@ -1288,20 +1346,60 @@ namespace GuckerlHelper
         void AudioPlayLoop()
         {
             try { timeBeginPeriod(1); } catch (Exception) { }
+            bool started = false;
+            double playTime = 0;            // when the next piece is due
+            int lastD = 0;
+            bool trim = false;
             while (true)
             {
                 Timed head;
                 lock (audioQLock)
                 {
-                    if (audioQ.Count == 0) { Monitor.Wait(audioQLock, 200); continue; }
+                    if (audioQ.Count == 0)
+                    {
+                        started = false;
+                        Monitor.Wait(audioQLock, 200);
+                        continue;
+                    }
                     head = audioQ.Peek();
                 }
-                if (NowMs() - head.T >= Smooth())
+                long now = NowMs();
+                int d = Smooth();
+                if (d <= 0)
                 {
-                    lock (audioQLock) { if (audioQ.Count > 0) audioQ.Dequeue(); }
-                    Broadcast(head.F);
+                    // smoothing was switched off: everything that waits goes out at once, in order
+                    List<Timed> all = new List<Timed>();
+                    lock (audioQLock) { while (audioQ.Count > 0) all.Add(audioQ.Dequeue()); }
+                    foreach (Timed p in all) Broadcast(p.F);
+                    started = false;
+                    lastD = 0;
+                    continue;
                 }
-                else Thread.Sleep(1);
+                // the buffer was changed (auto mode): a bigger one is filled up first, a smaller one is reached by dropping
+                if (lastD > 0 && d > lastD + 100) started = false;
+                else if (lastD > 0 && d < lastD - 100) trim = true;
+                lastD = d;
+                if (!started)
+                {
+                    if (now - head.T < d) { Thread.Sleep(1); continue; }
+                    started = true;
+                    playTime = now;
+                }
+                if (trim)
+                {
+                    lock (audioQLock)
+                    {
+                        while (audioQ.Count > 1 && now - audioQ.Peek().T > d + 50) audioQ.Dequeue();
+                        head = audioQ.Peek();
+                    }
+                    playTime = now;
+                    trim = false;
+                }
+                if (now < playTime) { Thread.Sleep(1); continue; }
+                lock (audioQLock) { if (audioQ.Count > 0) audioQ.Dequeue(); }
+                Broadcast(head.F);
+                playTime += head.Dur;                           // the sound's own clock, not the network's
+                if (playTime < now - 40) playTime = now;        // we were late (for example after a stall): do not rush
             }
         }
 
@@ -1360,6 +1458,7 @@ namespace GuckerlHelper
                         if (wavHeader == null) wavHeader = h;
                     }
                     audioType = type;
+                    audioCarry = new byte[0];          // a new connection starts a new stream
                     byte[] buf = new byte[3840];
                     while (true)
                     {

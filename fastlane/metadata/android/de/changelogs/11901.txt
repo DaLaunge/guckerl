@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Die Glättung gilt jetzt auch für den Ton. Pausen im Netz werden im Ton nicht mehr zu Aussetzern, Bild und Ton bleiben zusammen.

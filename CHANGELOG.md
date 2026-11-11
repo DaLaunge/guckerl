@@ -4,6 +4,19 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.19.1] - 2026-11-11
+
+### Fixed
+- Windows helper, smoothing: the sound was only delayed, not smoothed. A pause in the network (for example 300 ms) still
+  became a gap in the sound, while the picture went on evenly, and the sound then lagged behind the picture. The sound
+  now goes through the same kind of buffer as the picture: it is held back by the same time and played out in the
+  steady rhythm of the sound itself, so a pause no longer makes a gap and picture and sound stay together.
+  Measured with a simulated phone that stalls for 250 ms every 3 seconds and a buffer of 400 ms: gaps in the sound
+  7 -> 0 (before: picture 0 gaps, sound 7 gaps); delay of picture and sound 407 ms and 420 ms.
+- The buffer works on whole samples (WAV) or whole frames (AAC), so nothing is cut in the middle when the buffer is
+  made smaller; when "auto" raises the buffer, the sound waits until it is filled, when it lowers it, the oldest
+  pieces are dropped.
+
 ## [1.19.0] - 2026-11-09
 
 ### Added
