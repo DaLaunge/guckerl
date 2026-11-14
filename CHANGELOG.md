@@ -4,6 +4,23 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.21.0] - 2026-11-14
+
+### Added
+- Self update for a kiosk phone (device owner only): at every start of the app and then once a day, the phone asks the
+  update service for `version.json`. When the `versionCode` is higher, it downloads the APK, checks the SHA-256 and
+  installs it through a PackageInstaller session without any prompt. After the update the app opens again.
+  When the service is not reachable the phone keeps working and tries again after 15 minutes.
+- The update address is set in the menu (shown in kiosk mode only) or handed over with
+  `adb shell am start -n de.stefan.guckerl/.MainActivity --es updateurl <PC>` (port 9001 is the default).
+- Windows helper: update service on port 9001 (option `--update-port`). It serves the newest `Guckerl-x.y.z.apk` of the
+  folder `Update` next to the program (option `--update-dir`); version code and hash are made from the file automatically.
+  Tray menu: "Update-Ordner für Handys öffnen". The firewall rule of the program file covers the new port.
+
+### Unchanged
+- A phone that is not device owner never contacts the update service; Guckerl stays a plain app there.
+- Every version must be signed with the same key (the debug key of the build PC) and raise the version code.
+
 ## [1.20.0] - 2026-11-14
 
 ### Added

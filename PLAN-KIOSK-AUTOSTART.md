@@ -200,3 +200,17 @@ Hier bitte laufend festhalten, was umgesetzt und an welchem Gerät getestet wurd
 - Build erfolgreich (`Guckerl-1.20.0.apk`). **Noch an keinem Gerät getestet.**
 - Test am Gerät: `adb install -r Guckerl-1.20.0.apk`, dann `adb shell dpm set-device-owner de.stefan.guckerl/.GuckerlAdmin`
   (Gerät ohne Konto, frisch zurückgesetzt).
+
+### 2026-11-14 – Arbeitspaket 2 und 3 umgesetzt (Version 1.21.0)
+
+- App: `Updater.java` (version.json holen, APK laden, SHA-256 prüfen, PackageInstaller-Session), `UpdateReceiver.java`
+  (`MY_PACKAGE_REPLACED` öffnet die App wieder). Prüfung bei jedem Start und danach täglich; bei Fehler nach 15 Minuten
+  neu. Läuft nur als Device Owner und nur mit gesetzter Adresse. Adresse: Menü (nur im Kiosk) oder
+  `adb shell am start -n de.stefan.guckerl/.MainActivity --es updateurl <PC-Adresse>`.
+- Helper: `UpdateServer` auf Port 9001 (eigener `TcpListener` auf allen Adressen, weil der Webserver auf 9000 nur
+  `localhost` bedient). Ordner `Update` neben dem Programm; die neueste `Guckerl-x.y.z.apk` wird ausgeliefert,
+  versionCode aus dem Dateinamen (statt die APK zu zerlegen), Hash automatisch. Tray-Menü „Update-Ordner für Handys öffnen“.
+- Build der APK erfolgreich, Helper kompiliert. **Weder am Handy noch mit laufendem Helper getestet** (neue exe nicht
+  gestartet, wegen Firewall-Abfrage).
+- Testen: neue APK (höhere Version, gleicher Schlüssel) in den Ordner `Update` legen, Helper starten, am Kiosk-Handy
+  Adresse setzen, App neu öffnen.

@@ -244,6 +244,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         // (older versions had a separate "dim" switch, which decides the start value)
         screenMode = prefs.getInt("screenmode", prefs.getBoolean("dim", true) ? 0 : 1);
         kiosk = Kiosk.isOwner(this);
+        // the setup program hands over the update address: adb shell am start -n de.stefan.guckerl/.MainActivity --es updateurl http://pc:9001
+        String giv = getIntent() != null ? getIntent().getStringExtra("updateurl") : null;
+        if (giv != null) prefs.edit().putString("updateurl", Updater.normalize(giv)).apply();
         if (kiosk && screenMode == 2) screenMode = 0;   // a kiosk phone never switches its screen off
         screenOn = screenMode != 2;
         dimEnabled = screenMode == 0;
@@ -415,6 +418,13 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         nameButton.setText("Name: " + camName + "  \u270E");
         nameButton.setOnClickListener(v -> askName());
         content.addView(nameButton, spLp);
+
+        if (kiosk) {
+            updateButton = dropButton();
+            updateButton.setOnClickListener(v -> askUpdateUrl());
+            updateButtonText();
+            content.addView(updateButton, spLp);
+        }
 
         keepButton = dropButton();
         keepButton.setOnClickListener(v -> {
@@ -1146,6 +1156,43 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
+    private android.widget.Button updateButton;
+    private static final long UPDATE_EVERY_MS = 24L * 60 * 60 * 1000;
+    private static final long UPDATE_RETRY_MS = 15L * 60 * 1000;
+
+    /** Checks the update service now and then once a day; when it is not reachable, again after 15 minutes. */
+    private final Runnable updateTick = new Runnable() {
+        @Override
+        public void run() {
+            Updater.check(MainActivity.this, prefs.getString("updateurl", ""),
+                    ok -> ui.postDelayed(updateTick, ok ? UPDATE_EVERY_MS : UPDATE_RETRY_MS));
+        }
+    };
+
+    private void updateButtonText() {
+        if (updateButton == null) return;
+        String u = prefs.getString("updateurl", "");
+        updateButton.setText(u.isEmpty() ? "Update-Adresse: nicht gesetzt  ✎" : "Update: " + u + "  ✎");
+    }
+
+    private void askUpdateUrl() {
+        final android.widget.EditText et = new android.widget.EditText(this);
+        et.setText(prefs.getString("updateurl", ""));
+        et.setHint("z. B. 192.168.1.20");
+        et.setSingleLine(true);
+        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Adresse des Update-Dienstes (PC mit Guckerl Helper)")
+                .setView(et)
+                .setPositiveButton("OK", (d, w) -> {
+                    prefs.edit().putString("updateurl", Updater.normalize(et.getText().toString())).apply();
+                    updateButtonText();
+                    ui.removeCallbacks(updateTick);
+                    ui.post(updateTick);
+                })
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
     private void showKioskExit() {
         new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
                 .setTitle("Kiosk")
@@ -1179,6 +1226,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         super.onResume();
         if (exitPending && exitLeft) exitPending = exitLeft = false;
         if (kiosk && !exitPending) Kiosk.apply(this);
+        if (kiosk) {
+            ui.removeCallbacks(updateTick);
+            ui.post(updateTick);   // at every start of the app, then once a day
+        }
         startTilt();
         thread = new HandlerThread("camera");
         thread.start();
@@ -1239,6 +1290,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        ui.removeCallbacks(updateTick);
         encoder.shutdownNow();
         if (quitting) android.os.Process.killProcess(android.os.Process.myPid());
     }

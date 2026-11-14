@@ -43,6 +43,13 @@
             </intent-filter>
         </activity-alias>
         <receiver
+            android:name=".UpdateReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver
             android:name=".GuckerlAdmin"
             android:exported="true"
             android:permission="android.permission.BIND_DEVICE_ADMIN">

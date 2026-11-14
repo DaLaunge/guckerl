@@ -1,0 +1,1 @@
+For kiosk phones (device owner): self update from the home network. The Windows helper serves new APKs from its Update folder, the phone installs them without a prompt.

@@ -1,0 +1,1 @@
+Für Kiosk-Handys (Device Owner): Selbst-Update aus dem Heimnetz. Der Windows-Helper stellt neue APKs aus dem Ordner Update bereit, das Handy installiert sie ohne Rückfrage.

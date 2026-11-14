@@ -1504,6 +1504,152 @@ namespace GuckerlHelper
         }
     }
 
+    /// <summary>
+    /// Update service for phones that run Guckerl as a kiosk: serves the newest "Guckerl-x.y.z.apk" of the folder "Update"
+    /// (next to the program) and a version.json made from it. The version code follows from the file name with the
+    /// app's scheme (MAJOR*10000 + MINOR*100 + PATCH). It listens on its own port on all addresses, because the web
+    /// server on port 9000 only answers on this PC; the existing firewall rule of the program file covers it.
+    /// </summary>
+    static class UpdateServer
+    {
+        public static int Port = 9001;
+        public static string Dir;
+        public static string Error;
+        static readonly System.Text.RegularExpressions.Regex NameRx =
+            new System.Text.RegularExpressions.Regex(@"^Guckerl-(\d+)\.(\d+)\.(\d+)\.apk$");
+        static string hashPath; static long hashLen; static DateTime hashTime; static string hashValue;
+
+        public static string DefaultDir()
+        {
+            return Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "Update");
+        }
+
+        public static void Start()
+        {
+            try
+            {
+                if (Dir == null) Dir = DefaultDir();
+                Directory.CreateDirectory(Dir);
+                TcpListener l = new TcpListener(IPAddress.Any, Port);
+                l.Start();
+                Thread t = new Thread(delegate()
+                {
+                    while (true)
+                    {
+                        TcpClient c;
+                        try { c = l.AcceptTcpClient(); }
+                        catch (Exception) { return; }
+                        Thread w = new Thread(delegate() { Serve(c); });
+                        w.IsBackground = true;
+                        w.Start();
+                    }
+                });
+                t.IsBackground = true;
+                t.Start();
+            }
+            catch (Exception e)
+            {
+                Error = e.Message;
+            }
+        }
+
+        /// <summary>The newest APK of the folder, or null. versionCode comes from the file name.</summary>
+        public static string Newest(out int versionCode)
+        {
+            versionCode = 0;
+            string best = null;
+            try
+            {
+                foreach (string f in Directory.GetFiles(Dir, "Guckerl-*.apk"))
+                {
+                    System.Text.RegularExpressions.Match m = NameRx.Match(Path.GetFileName(f));
+                    if (!m.Success) continue;
+                    int code = int.Parse(m.Groups[1].Value) * 10000 + int.Parse(m.Groups[2].Value) * 100 + int.Parse(m.Groups[3].Value);
+                    if (code > versionCode) { versionCode = code; best = f; }
+                }
+            }
+            catch (Exception) { }
+            return best;
+        }
+
+        static string Sha256(string path)
+        {
+            FileInfo fi = new FileInfo(path);
+            lock (typeof(UpdateServer))
+            {
+                if (hashPath == path && hashLen == fi.Length && hashTime == fi.LastWriteTimeUtc) return hashValue;
+                using (FileStream fs = File.OpenRead(path))
+                using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
+                {
+                    byte[] h = sha.ComputeHash(fs);
+                    StringBuilder sb = new StringBuilder();
+                    foreach (byte b in h) sb.Append(b.ToString("x2"));
+                    hashPath = path; hashLen = fi.Length; hashTime = fi.LastWriteTimeUtc; hashValue = sb.ToString();
+                    return hashValue;
+                }
+            }
+        }
+
+        public static string VersionJson()
+        {
+            int code;
+            string f = Newest(out code);
+            if (f == null) return null;
+            return "{\"versionCode\":" + code + ",\"file\":\"" + Path.GetFileName(f) + "\",\"sha256\":\"" + Sha256(f) + "\"}";
+        }
+
+        static void Reply(Stream s, int status, string type, byte[] body, long length)
+        {
+            string head = "HTTP/1.1 " + status + (status == 200 ? " OK" : " Not Found") + "\r\nContent-Type: " + type
+                + "\r\nContent-Length: " + length + "\r\nConnection: close\r\n\r\n";
+            byte[] hb = Encoding.ASCII.GetBytes(head);
+            s.Write(hb, 0, hb.Length);
+            if (body != null) s.Write(body, 0, body.Length);
+        }
+
+        static void Serve(TcpClient c)
+        {
+            try
+            {
+                c.ReceiveTimeout = 10000;
+                c.SendTimeout = 30000;
+                using (c)
+                using (NetworkStream s = c.GetStream())
+                {
+                    StreamReader r = new StreamReader(s, Encoding.ASCII);
+                    string line = r.ReadLine();
+                    string h;
+                    while ((h = r.ReadLine()) != null && h.Length > 0) { }
+                    string[] p = (line ?? "").Split(' ');
+                    if (p.Length < 2 || p[0] != "GET") { Reply(s, 404, "text/plain", new byte[0], 0); return; }
+                    string path = p[1];
+                    int q = path.IndexOf('?');
+                    if (q >= 0) path = path.Substring(0, q);
+                    if (path == "/version.json")
+                    {
+                        string j = VersionJson();
+                        if (j == null) { Reply(s, 404, "text/plain", new byte[0], 0); return; }
+                        byte[] b = Encoding.UTF8.GetBytes(j);
+                        Reply(s, 200, "application/json", b, b.Length);
+                        return;
+                    }
+                    string name = Uri.UnescapeDataString(path.TrimStart('/'));
+                    if (!NameRx.IsMatch(name)) { Reply(s, 404, "text/plain", new byte[0], 0); return; }
+                    string file = Path.Combine(Dir, name);
+                    if (!File.Exists(file)) { Reply(s, 404, "text/plain", new byte[0], 0); return; }
+                    using (FileStream fs = File.OpenRead(file))
+                    {
+                        Reply(s, 200, "application/vnd.android.package-archive", null, fs.Length);
+                        byte[] buf = new byte[65536];
+                        int n;
+                        while ((n = fs.Read(buf, 0, buf.Length)) > 0) s.Write(buf, 0, n);
+                    }
+                }
+            }
+            catch (Exception) { }
+        }
+    }
+
     /// <summary>Numbers measured on the received stream, refreshed once per second.</summary>
     /// <summary>
     /// Windows Firewall: checks whether it lets this program through and, with the user's consent and the administrator
@@ -2992,6 +3138,10 @@ namespace GuckerlHelper
             tray.Visible = true;
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Öffnen", null, delegate { ShowWindow(); });
+            menu.Items.Add("Update-Ordner für Handys öffnen", null, delegate
+            {
+                try { Process.Start("explorer.exe", "\"" + UpdateServer.Dir + "\""); } catch (Exception) { }
+            });
             menu.Items.Add("Firewall prüfen und freigeben …", null, delegate { ShowWindow(); CheckFirewall(false); });
             menu.Items.Add("Beenden", null, delegate { ExitApp(); });
             tray.ContextMenuStrip = menu;
@@ -3748,6 +3898,8 @@ namespace GuckerlHelper
                 else if (args[i] == "--smooth" && i + 1 < args.Length) smoothArg = args[i + 1];
                 else if (args[i] == "--port" && i + 1 < args.Length) int.TryParse(args[i + 1], out Hub.HttpPort);
                 else if (args[i] == "--udp-port" && i + 1 < args.Length) int.TryParse(args[i + 1], out Hub.UdpPort);
+                else if (args[i] == "--update-port" && i + 1 < args.Length) int.TryParse(args[i + 1], out UpdateServer.Port);
+                else if (args[i] == "--update-dir" && i + 1 < args.Length) UpdateServer.Dir = args[i + 1];
             }
             bool created;
             Mutex mutex = new Mutex(true, "GuckerlHelper_single_" + Hub.HttpPort, out created);
@@ -3772,6 +3924,7 @@ namespace GuckerlHelper
             }
             Hub.StartUdp();
             Hub.StartHttp();
+            UpdateServer.Start();
             Hub.StartProbe();
             if (headless)
             {

@@ -259,6 +259,13 @@ WENN ETWAS NICHT KLAPPT
    - Anderer Port: GuckerlHelper-1.x.y.exe --port 9100
    - Autostart per Befehlszeile: GuckerlHelper-1.x.y.exe --autostart on  /  off
 
+Update-Dienst für Kiosk-Handys (optional)
+  Der Helper liefert auf Port 9001 neue Guckerl-Versionen an Handys aus, die als Kiosk
+  (Device Owner) eingerichtet sind. Lege die Datei Guckerl-x.y.z.apk in den Ordner "Update"
+  neben dem Programm (Symbol neben der Uhr, Rechtsklick, "Update-Ordner für Handys öffnen").
+  Die neueste Version wird angeboten, Versionsnummer und Prüfsumme ergeben sich von selbst.
+  Handys ohne Kiosk-Einrichtung fragen nie nach Updates.
+
 Kameranamen werden in der Adresse kleingeschrieben, Umlaute umgeschrieben
 (Küche = kueche), Leerzeichen werden zu "-" ("Wohnzimmer 2" = wohnzimmer-2).
 
