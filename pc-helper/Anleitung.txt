@@ -262,12 +262,11 @@ WENN ETWAS NICHT KLAPPT
 Handy als Kiosk einrichten (optional)
   Für Handys, die nur als Webcam dienen: Symbol neben der Uhr, Rechtsklick, "Handy als Kiosk
   einrichten". Das Fenster erklärt die Vorbereitung am Handy und erledigt den Rest mit einem Klick.
-  Die APK kommt aus dem Ordner "Update". Falls adb fehlt, bietet das Fenster den Download an.
+  Die APK wird neben dem Programm oder im Ordner "Update" gesucht. Falls adb fehlt, bietet das Fenster den Download an.
 
 Update-Dienst für Kiosk-Handys (optional)
   Der Helper liefert auf Port 9001 neue Guckerl-Versionen an Handys aus, die als Kiosk
-  (Device Owner) eingerichtet sind. Lege die Datei Guckerl-x.y.z.apk in den Ordner "Update"
-  neben dem Programm (Symbol neben der Uhr, Rechtsklick, "Update-Ordner für Handys öffnen").
+  (Device Owner) eingerichtet sind. Lege die Datei Guckerl-x.y.z.apk neben das Programm oder in den Ordner "Update" (Symbol neben der Uhr, Rechtsklick, "Update-Ordner für Handys öffnen").
   Die neueste Version wird angeboten, Versionsnummer und Prüfsumme ergeben sich von selbst.
   Handys ohne Kiosk-Einrichtung fragen nie nach Updates.
 

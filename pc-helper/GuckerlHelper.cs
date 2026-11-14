@@ -1553,23 +1553,42 @@ namespace GuckerlHelper
             }
         }
 
-        /// <summary>The newest APK of the folder, or null. versionCode comes from the file name.</summary>
+        /// <summary>The folders searched for APKs: the folder "Update" and the folder of the program itself.</summary>
+        static string[] SearchDirs()
+        {
+            return new string[] { Dir, Path.GetDirectoryName(Application.ExecutablePath) };
+        }
+
+        /// <summary>The newest APK of the folders, or null. versionCode comes from the file name.</summary>
         public static string Newest(out int versionCode)
         {
             versionCode = 0;
             string best = null;
-            try
+            foreach (string dir in SearchDirs())
             {
-                foreach (string f in Directory.GetFiles(Dir, "Guckerl-*.apk"))
+                try
                 {
-                    System.Text.RegularExpressions.Match m = NameRx.Match(Path.GetFileName(f));
-                    if (!m.Success) continue;
-                    int code = int.Parse(m.Groups[1].Value) * 10000 + int.Parse(m.Groups[2].Value) * 100 + int.Parse(m.Groups[3].Value);
-                    if (code > versionCode) { versionCode = code; best = f; }
+                    foreach (string f in Directory.GetFiles(dir, "Guckerl-*.apk"))
+                    {
+                        System.Text.RegularExpressions.Match m = NameRx.Match(Path.GetFileName(f));
+                        if (!m.Success) continue;
+                        int code = int.Parse(m.Groups[1].Value) * 10000 + int.Parse(m.Groups[2].Value) * 100 + int.Parse(m.Groups[3].Value);
+                        if (code > versionCode) { versionCode = code; best = f; }
+                    }
                 }
+                catch (Exception) { }
             }
-            catch (Exception) { }
             return best;
+        }
+
+        static string FindApk(string name)
+        {
+            foreach (string dir in SearchDirs())
+            {
+                string f = Path.Combine(dir, name);
+                if (File.Exists(f)) return f;
+            }
+            return null;
         }
 
         static string Sha256(string path)
@@ -1635,8 +1654,8 @@ namespace GuckerlHelper
                     }
                     string name = Uri.UnescapeDataString(path.TrimStart('/'));
                     if (!NameRx.IsMatch(name)) { Reply(s, 404, "text/plain", new byte[0], 0); return; }
-                    string file = Path.Combine(Dir, name);
-                    if (!File.Exists(file)) { Reply(s, 404, "text/plain", new byte[0], 0); return; }
+                    string file = FindApk(name);
+                    if (file == null) { Reply(s, 404, "text/plain", new byte[0], 0); return; }
                     using (FileStream fs = File.OpenRead(file))
                     {
                         Reply(s, 200, "application/vnd.android.package-archive", null, fs.Length);
@@ -1977,7 +1996,7 @@ namespace GuckerlHelper
             int code;
             apk = UpdateServer.Dir != null ? UpdateServer.Newest(out code) : null;
             al.Text = apk != null ? "Wird installiert: " + Path.GetFileName(apk)
-                : "Keine Guckerl-APK im Update-Ordner. Lege Guckerl-x.y.z.apk dort hinein (Tray-Menü: Update-Ordner öffnen).";
+                : "Keine Guckerl-APK gefunden. Lege Guckerl-x.y.z.apk neben das Programm oder in den Update-Ordner (Tray-Menü).";
             if (apk == null) al.ForeColor = Color.Firebrick;
             Controls.Add(al);
 

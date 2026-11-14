@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.22.1] - 2026-11-14
+
+### Changed
+- Windows helper: the newest `Guckerl-x.y.z.apk` is looked for next to the program as well as in the folder `Update`.
+  Kiosk setup and the update service therefore work with just the APK and the exe in one folder; the `Update` folder
+  stays optional.
+
 ## [1.22.0] - 2026-11-14
 
 ### Added

@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Die APK neben dem Programm wird automatisch für Kiosk-Einrichtung und Updates genutzt, der Update-Ordner ist nicht mehr nötig.

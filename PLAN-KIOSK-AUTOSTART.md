@@ -227,3 +227,8 @@ Hier bitte laufend festhalten, was umgesetzt und an welchem Gerät getestet wurd
 - Kompiliert, APK gebaut. **Nicht ausgeführt und an keinem Handy getestet.** Offen bleibt vor allem, ob der Fastboot-Befehl
   beim Pixel 10 (gesperrter Bootloader) angenommen wird; die Ausgabe des Handys wird im Fenster angezeigt.
 - Noch offen aus dem Plan: Knox-Weg (Schritt 4) und `lpm`-Weg für das S10 (Schritt 5).
+
+### 2026-11-14 – Version 1.22.1
+
+- Helper sucht die neueste `Guckerl-x.y.z.apk` neben dem Programm und im Ordner `Update`; der Ordner `Update` ist
+  optional. Ein Versionsordner enthält genau zwei Dateien: APK und exe. Kompiliert, nicht gestartet.
