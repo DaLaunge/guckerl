@@ -1,0 +1,1 @@
+Optional for a dedicated webcam phone: Guckerl can act as device owner, kiosk and home app (starts by itself after power-on). Without that setup the app works as before.

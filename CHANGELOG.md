@@ -4,6 +4,21 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.20.0] - 2026-11-14
+
+### Added
+- Optional kiosk mode for a phone that serves only as a webcam. It switches on only when Guckerl is set as device owner
+  (`adb shell dpm set-device-owner de.stefan.guckerl/.GuckerlAdmin`): the app becomes the home app (so it starts by itself
+  after every boot), is pinned in lock task mode, the lock screen and status bar are off, the screen stays on while
+  charging, and camera and microphone are granted.
+- Emergency exit: tap five times in the top left corner. A dialog offers the system settings (the kiosk returns when you
+  switch back to Guckerl) or "Kiosk aufheben", which gives up the device owner role completely.
+- In kiosk mode the screen setting "may switch off" is skipped.
+
+### Unchanged
+- Without device owner nothing changes: Guckerl stays an ordinary app that you start by hand and check on the PC. The home
+  app entry is a disabled alias that is only switched on in kiosk mode.
+
 ## [1.19.3] - 2026-11-11
 
 ### Changed

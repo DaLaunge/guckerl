@@ -243,6 +243,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         // screen mode: 0 = stays on and is dimmed when somebody watches, 1 = stays on and bright, 2 = may switch off
         // (older versions had a separate "dim" switch, which decides the start value)
         screenMode = prefs.getInt("screenmode", prefs.getBoolean("dim", true) ? 0 : 1);
+        kiosk = Kiosk.isOwner(this);
+        if (kiosk && screenMode == 2) screenMode = 0;   // a kiosk phone never switches its screen off
         screenOn = screenMode != 2;
         dimEnabled = screenMode == 0;
         buildCamList();
@@ -308,6 +310,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                     }
                 });
         previewBox.setOnTouchListener((v, e) -> {
+            if (kiosk) cornerTaps(e);
             pinch.onTouchEvent(e);
             tap.onTouchEvent(e);
             return true;
@@ -416,6 +419,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         keepButton = dropButton();
         keepButton.setOnClickListener(v -> {
             screenMode = (screenMode + 1) % 3;
+            if (kiosk && screenMode == 2) screenMode = 0;
             screenOn = screenMode != 2;
             dimEnabled = screenMode == 0;
             prefs.edit().putInt("screenmode", screenMode).apply();
@@ -1117,9 +1121,64 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
     // ---- lifecycle ----
 
+    // ---- kiosk mode (only when Guckerl is device owner, see Kiosk) ----
+    private boolean kiosk;
+    private boolean exitPending;      // emergency exit taken: the settings are open, the kiosk returns afterwards
+    private boolean exitLeft;
+    private int cornerCount;
+    private long cornerFirst;
+
+    /** Emergency exit: five taps in the top left corner within four seconds. */
+    private void cornerTaps(android.view.MotionEvent e) {
+        if (e.getActionMasked() != android.view.MotionEvent.ACTION_DOWN) return;
+        if (e.getX() > dp(110) || e.getY() > dp(110)) {
+            cornerCount = 0;
+            return;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (cornerCount == 0 || now - cornerFirst > 4000) {
+            cornerCount = 0;
+            cornerFirst = now;
+        }
+        if (++cornerCount >= 5) {
+            cornerCount = 0;
+            showKioskExit();
+        }
+    }
+
+    private void showKioskExit() {
+        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Kiosk")
+                .setMessage("Einstellungen öffnen: Der Kiosk kommt zurück, sobald du wieder zu Guckerl wechselst."
+                        + "\n\nKiosk aufheben: Guckerl gibt die Geräteverwaltung ab, das Handy ist wieder ein normales Handy.")
+                .setPositiveButton("Einstellungen", (dlg, which) -> {
+                    exitPending = true;
+                    exitLeft = false;
+                    Kiosk.leave(this);
+                })
+                .setNeutralButton("Kiosk aufheben", (dlg, which) -> new android.app.AlertDialog.Builder(this,
+                        android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                        .setTitle("Kiosk wirklich aufheben?")
+                        .setMessage("Guckerl startet danach nicht mehr von selbst und aktualisiert sich nicht mehr automatisch.")
+                        .setPositiveButton("Aufheben", (d2, w2) -> {
+                            if (Kiosk.release(this)) {
+                                kiosk = false;
+                                flash("Kiosk aufgehoben", 0xFF2E7D32);
+                            } else {
+                                flash("Kiosk konnte nicht aufgehoben werden", 0xFFC62828);
+                            }
+                        })
+                        .setNegativeButton("Abbrechen", null)
+                        .show())
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        if (exitPending && exitLeft) exitPending = exitLeft = false;
+        if (kiosk && !exitPending) Kiosk.apply(this);
         startTilt();
         thread = new HandlerThread("camera");
         thread.start();
@@ -1186,6 +1245,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
     @Override
     protected void onPause() {
+        if (exitPending) exitLeft = true;
         ui.removeCallbacks(fpsTick);
         stopTilt();
         releaseWifiLock();
