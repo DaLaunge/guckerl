@@ -4,6 +4,21 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.22.0] - 2026-11-14
+
+### Added
+- Windows helper: setup window "Handy als Kiosk einrichten" (tray menu). One click on a phone that is connected by USB:
+  detects maker and model, checks that no account is on the phone, installs the newest APK of the Update folder, sets
+  Guckerl as device owner, hands over the address of the update service, and on non-Samsung phones tries to switch on
+  "power on when charging" with fastboot (`oem off-mode-charge 0`). A plain-language result lists what worked and what
+  is left to do by hand. Samsung phones get a hint instead (Knox or lpm way, not automated yet).
+- adb and fastboot are not shipped. The window looks for them (next to the program, in an Android SDK, on the PATH) and
+  otherwise offers to download Google's platform-tools after asking.
+- Start.bat links `System.IO.Compression.FileSystem.dll` (for unpacking the platform-tools).
+
+### Unchanged
+- The app itself did not change; the setup is optional and only for dedicated webcam phones.
+
 ## [1.21.0] - 2026-11-14
 
 ### Added

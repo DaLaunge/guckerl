@@ -214,3 +214,16 @@ Hier bitte laufend festhalten, was umgesetzt und an welchem Gerät getestet wurd
   gestartet, wegen Firewall-Abfrage).
 - Testen: neue APK (höhere Version, gleicher Schlüssel) in den Ordner `Update` legen, Helper starten, am Kiosk-Handy
   Adresse setzen, App neu öffnen.
+
+### 2026-11-14 – Arbeitspaket 4 umgesetzt (Version 1.22.0)
+
+- Helper: `KioskSetup` (adb/fastboot-Ablauf) und `KioskSetupForm` (Fenster) in `GuckerlHelper.cs`, Tray-Menü
+  „Handy als Kiosk einrichten …“. Ablauf: Gerät erkennen → Konten prüfen → APK aus dem Update-Ordner installieren →
+  Device Owner → Update-Adresse übergeben → Fastboot-Weg (`oem off-mode-charge 0`, danach `oem device-info` zur Anzeige)
+  → Ergebnis in Klartext. Samsung: nur Hinweis. Die Programmdatei bleibt eine Datei (Python/tkinter wurde nicht genommen).
+- adb/fastboot werden nicht mitgeliefert: Suche neben dem Programm, in `%LOCALAPPDATA%\GuckerlHelper`, im Android-SDK,
+  im PATH; sonst Angebot zum Download von dl.google.com nach Rückfrage.
+- Start.bat bindet zusätzlich `System.IO.Compression.FileSystem.dll` ein.
+- Kompiliert, APK gebaut. **Nicht ausgeführt und an keinem Handy getestet.** Offen bleibt vor allem, ob der Fastboot-Befehl
+  beim Pixel 10 (gesperrter Bootloader) angenommen wird; die Ausgabe des Handys wird im Fenster angezeigt.
+- Noch offen aus dem Plan: Knox-Weg (Schritt 4) und `lpm`-Weg für das S10 (Schritt 5).

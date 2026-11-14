@@ -1,0 +1,1 @@
+Windows helper: "Handy als Kiosk einrichten" installs Guckerl, makes it device owner and sets up the update service, with one click.

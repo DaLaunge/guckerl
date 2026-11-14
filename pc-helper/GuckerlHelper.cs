@@ -1650,6 +1650,394 @@ namespace GuckerlHelper
         }
     }
 
+    /// <summary>
+    /// Sets up one phone as a dedicated webcam kiosk over adb: installs the app, makes it device owner, hands over the
+    /// address of the update service and, where the phone allows it, switches on "power on when charging".
+    /// All adb/fastboot calls live here; the window (KioskSetupForm) only shows the log.
+    /// </summary>
+    static class KioskSetup
+    {
+        const string Package = "de.stefan.guckerl";
+        const string AdminComponent = "de.stefan.guckerl/.GuckerlAdmin";
+        const string PlatformToolsUrl = "https://dl.google.com/android/repository/platform-tools-latest-windows.zip";
+
+        static string LocalDir()
+        {
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GuckerlHelper");
+        }
+
+        /// <summary>Finds adb.exe or fastboot.exe: next to the program, in our own folder, in an Android SDK, on the PATH.</summary>
+        public static string FindTool(string exeName)
+        {
+            List<string> dirs = new List<string>();
+            dirs.Add(Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "platform-tools"));
+            dirs.Add(Path.Combine(LocalDir(), "platform-tools"));
+            dirs.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"Android\Sdk\platform-tools"));
+            foreach (string v in new string[] { "ANDROID_HOME", "ANDROID_SDK_ROOT" })
+            {
+                string e = Environment.GetEnvironmentVariable(v);
+                if (!string.IsNullOrEmpty(e)) dirs.Add(Path.Combine(e, "platform-tools"));
+            }
+            string path = Environment.GetEnvironmentVariable("PATH") ?? "";
+            foreach (string d in path.Split(';')) if (d.Trim().Length > 0) dirs.Add(d.Trim());
+            foreach (string d in dirs)
+            {
+                try
+                {
+                    string f = Path.Combine(d, exeName);
+                    if (File.Exists(f)) return f;
+                }
+                catch (Exception) { }
+            }
+            return null;
+        }
+
+        /// <summary>Downloads Google's platform-tools (adb, fastboot) into the program's own folder in %LOCALAPPDATA%.</summary>
+        public static string Download()
+        {
+            string zip = Path.Combine(Path.GetTempPath(), "guckerl-platform-tools.zip");
+            string dir = LocalDir();
+            Directory.CreateDirectory(dir);
+            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;   // TLS 1.2
+            using (WebClient wc = new WebClient()) wc.DownloadFile(PlatformToolsUrl, zip);
+            string target = Path.Combine(dir, "platform-tools");
+            if (Directory.Exists(target)) Directory.Delete(target, true);
+            System.IO.Compression.ZipFile.ExtractToDirectory(zip, dir);
+            File.Delete(zip);
+            return Path.Combine(target, "adb.exe");
+        }
+
+        public static int Run(string exe, string args, int timeoutMs, out string output)
+        {
+            ProcessStartInfo psi = new ProcessStartInfo(exe, args);
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            StringBuilder sb = new StringBuilder();
+            using (Process p = Process.Start(psi))
+            {
+                DataReceivedEventHandler h = delegate(object s, DataReceivedEventArgs e)
+                {
+                    if (e.Data != null) lock (sb) sb.AppendLine(e.Data);
+                };
+                p.OutputDataReceived += h;
+                p.ErrorDataReceived += h;
+                p.BeginOutputReadLine();
+                p.BeginErrorReadLine();
+                if (!p.WaitForExit(timeoutMs))
+                {
+                    try { p.Kill(); } catch (Exception) { }
+                    output = sb.ToString().Trim() + "\n(keine Antwort innerhalb der Zeit)";
+                    return -1;
+                }
+                p.WaitForExit();
+                output = sb.ToString().Trim();
+                return p.ExitCode;
+            }
+        }
+
+        /// <summary>The address of this PC in the home network (the adapter that has a gateway), or null.</summary>
+        public static string LanIp()
+        {
+            string fallback = null;
+            try
+            {
+                foreach (NetworkInterface ni in NetworkInterface.GetAllNetworkInterfaces())
+                {
+                    if (ni.OperationalStatus != OperationalStatus.Up) continue;
+                    if (ni.NetworkInterfaceType == NetworkInterfaceType.Loopback || ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel) continue;
+                    IPInterfaceProperties ip = ni.GetIPProperties();
+                    bool gateway = false;
+                    foreach (GatewayIPAddressInformation g in ip.GatewayAddresses)
+                        if (g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any)) gateway = true;
+                    foreach (UnicastIPAddressInformation u in ip.UnicastAddresses)
+                    {
+                        if (u.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                        string s = u.Address.ToString();
+                        if (s.StartsWith("169.254.")) continue;
+                        if (gateway) return s;
+                        if (fallback == null) fallback = s;
+                    }
+                }
+            }
+            catch (Exception) { }
+            return fallback;
+        }
+
+        /// <summary>Adds http:// and the default port 9001 to what was typed.</summary>
+        public static string NormalizeUrl(string s)
+        {
+            s = (s ?? "").Trim();
+            if (s.Length == 0) return "";
+            if (s.IndexOf("://") < 0) s = "http://" + s;
+            string rest = s.Substring(s.IndexOf("://") + 3);
+            if (rest.IndexOf(':') < 0 && rest.IndexOf('/') < 0) s += ":" + UpdateServer.Port;
+            return s.TrimEnd('/');
+        }
+
+        /// <summary>Serials of the phones that adb sees, with their state ("device", "unauthorized", "offline").</summary>
+        static List<string[]> Devices(string adb)
+        {
+            string o;
+            Run(adb, "devices", 20000, out o);
+            List<string[]> list = new List<string[]>();
+            foreach (string line in o.Split('\n'))
+            {
+                string[] p = line.Trim().Split(new char[] { '\t', ' ' }, StringSplitOptions.RemoveEmptyEntries);
+                if (p.Length == 2 && p[0] != "List" && !p[0].StartsWith("*")) list.Add(p);
+            }
+            return list;
+        }
+
+        static string Prop(string adb, string serial, string name)
+        {
+            string o;
+            Run(adb, "-s " + serial + " shell getprop " + name, 15000, out o);
+            return o.Trim();
+        }
+
+        public static void Execute(string adb, string fastboot, string apk, string updateUrl, bool powerOn, Action<string> log)
+        {
+            List<string> manual = new List<string>();
+            List<string[]> devs = Devices(adb);
+            if (devs.Count == 0)
+            {
+                log("Kein Handy gefunden. Ist es per USB angeschlossen und USB-Debugging eingeschaltet?");
+                return;
+            }
+            foreach (string[] d in devs)
+            {
+                if (d[1] == "unauthorized")
+                {
+                    log("Das Handy wartet auf deine Zustimmung: Auf dem Handy \"USB-Debugging zulassen\" bestätigen und noch einmal auf Einrichten klicken.");
+                    return;
+                }
+            }
+            if (devs.Count > 1)
+            {
+                log("Es sind " + devs.Count + " Handys angeschlossen. Bitte nur eines anschließen und noch einmal versuchen.");
+                return;
+            }
+            string serial = devs[0][0];
+            string s = "-s " + serial + " ";
+            string manufacturer = Prop(adb, serial, "ro.product.manufacturer");
+            string model = Prop(adb, serial, "ro.product.model");
+            log("Gefunden: " + manufacturer + " " + model + " (Android " + Prop(adb, serial, "ro.build.version.release") + ")");
+            bool samsung = manufacturer.ToLowerInvariant().IndexOf("samsung") >= 0;
+            if (samsung)
+                log("Knox-Zustand: " + (Prop(adb, serial, "ro.boot.warranty_bit") == "1" ? "ausgelöst (0x1)" : "unverändert (0x0 oder unbekannt)"));
+
+            string o;
+            // 1. no accounts: Android refuses to set a device owner otherwise
+            Run(adb, s + "shell dumpsys account", 20000, out o);
+            int accounts = 0;
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(o, @"Accounts:\s*(\d+)"))
+                accounts += int.Parse(m.Groups[1].Value);
+            if (accounts > 0)
+            {
+                log("✘ Auf dem Handy ist noch ein Konto angemeldet (" + accounts + "). Entferne es unter Einstellungen > Konten oder setze das Handy zurück und richte es ohne Konto ein. Dann noch einmal Einrichten.");
+                return;
+            }
+            log("✔ Keine Konten auf dem Handy.");
+
+            // 2. install
+            log("Installiere Guckerl ...");
+            Run(adb, s + "install -r \"" + apk + "\"", 180000, out o);
+            if (o.IndexOf("Success") < 0)
+            {
+                log("✘ Installieren fehlgeschlagen:\n" + o);
+                if (o.IndexOf("INSTALL_FAILED_UPDATE_INCOMPATIBLE") >= 0 || o.IndexOf("signatures do not match") >= 0)
+                    log("Auf dem Handy ist eine Guckerl-Version mit anderem Schlüssel (z. B. aus F-Droid). Deinstalliere sie dort und versuche es noch einmal.");
+                return;
+            }
+            log("✔ Guckerl installiert.");
+
+            // 3. device owner
+            Run(adb, s + "shell dpm set-device-owner " + AdminComponent, 30000, out o);
+            if (o.IndexOf("Success") >= 0) log("✔ Guckerl ist jetzt Geräteverwalter (Kiosk).");
+            else if (o.IndexOf("already") >= 0 && o.IndexOf("owner") >= 0 && o.IndexOf("accounts") < 0 && o.IndexOf("users") < 0)
+                log("• Guckerl war schon Geräteverwalter.");
+            else
+            {
+                log("✘ Geräteverwalter setzen fehlgeschlagen:\n" + o);
+                log("Meist liegt es an einem Konto oder zweiten Benutzer auf dem Handy. Zurücksetzen und ohne Konto einrichten hilft.");
+                return;
+            }
+
+            // 4. update address
+            if (updateUrl.Length > 0)
+            {
+                Run(adb, s + "shell am start -n " + Package + "/.MainActivity --es updateurl " + updateUrl, 30000, out o);
+                if (o.IndexOf("Error") < 0) log("✔ Adresse des Update-Dienstes an die App übergeben: " + updateUrl);
+                else log("✘ Update-Adresse konnte nicht übergeben werden:\n" + o + "\nDu kannst sie im Menü der App eintragen.");
+            }
+            else manual.Add("Update-Adresse im Menü der App eintragen (oder hier ausfüllen und noch einmal einrichten).");
+
+            // 5. power on when charging
+            if (!powerOn) manual.Add("Einschalten bei Strom wurde nicht eingerichtet (Haken war aus).");
+            else if (samsung)
+            {
+                log("• Samsung: Das Einschalten bei Strom lässt sich hier nicht automatisch einrichten.");
+                manual.Add("Einschalten bei Strom (Samsung): Knox-Weg oder lpm-Weg, siehe PLAN-KIOSK-AUTOSTART.md.");
+            }
+            else if (fastboot == null)
+            {
+                log("✘ fastboot nicht gefunden, Einschalten bei Strom nicht eingerichtet.");
+                manual.Add("Einschalten bei Strom: fastboot fehlt.");
+            }
+            else PowerOnFastboot(adb, fastboot, serial, log, manual);
+
+            log("");
+            log("=== Fertig ===");
+            log("Kiosk und Selbst-Update sind eingerichtet. Guckerl startet jetzt von selbst als Startprogramm.");
+            log("Notausgang am Handy: fünfmal in die obere linke Ecke tippen.");
+            foreach (string m in manual) log("Noch von Hand: " + m);
+            log("Prüfen: Handy herunterfahren, Strom trennen, wieder anstecken. Es soll hochfahren und Guckerl zeigen.");
+        }
+
+        static void PowerOnFastboot(string adb, string fastboot, string serial, Action<string> log, List<string> manual)
+        {
+            string o;
+            log("Aktiviere Einschalten bei Strom (das Handy startet dabei kurz in den Bootloader neu) ...");
+            Run(adb, "-s " + serial + " reboot bootloader", 30000, out o);
+            bool found = false;
+            for (int i = 0; i < 20 && !found; i++)
+            {
+                Thread.Sleep(2000);
+                Run(fastboot, "devices", 10000, out o);
+                found = o.IndexOf(serial) >= 0 || o.IndexOf("fastboot") >= 0;
+            }
+            if (!found)
+            {
+                log("✘ Das Handy hat sich nicht im Bootloader gemeldet (fastboot-Treiber?). Es startet vermutlich von selbst wieder.");
+                manual.Add("Einschalten bei Strom: Bootloader nicht erreichbar.");
+                return;
+            }
+            Run(fastboot, "oem off-mode-charge 0", 30000, out o);
+            bool good = o.IndexOf("OKAY") >= 0 && o.IndexOf("FAILED") < 0;
+            string info;
+            Run(fastboot, "oem device-info", 30000, out info);
+            if (good) log("✔ Befehl vom Handy angenommen. (Ob es wirkt, zeigt der Test mit dem Strom.)");
+            else
+            {
+                log("✘ Das Handy hat den Befehl nicht angenommen:\n" + o);
+                manual.Add("Einschalten bei Strom: Befehl abgelehnt (evtl. gesperrter Bootloader oder anderer Befehl nötig).");
+            }
+            if (info.Length > 0) log("Bootloader-Auskunft:\n" + info);
+            Run(fastboot, "reboot", 30000, out o);
+            log("Handy startet neu ...");
+        }
+    }
+
+    /// <summary>Window for KioskSetup: short instructions, a few options, one button, and the log.</summary>
+    class KioskSetupForm : Form
+    {
+        readonly CheckBox power = new CheckBox();
+        readonly TextBox url = new TextBox();
+        readonly Button run = new Button();
+        readonly TextBox log = new TextBox();
+        string apk;
+
+        public KioskSetupForm()
+        {
+            Text = "Handy als Kiosk einrichten";
+            ClientSize = new Size(680, 640);
+            MinimumSize = new Size(560, 480);
+            StartPosition = FormStartPosition.CenterParent;
+            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+
+            Label info = new Label();
+            info.Left = 12; info.Top = 12; info.Width = 650; info.Height = 135;
+            info.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            info.Text = "Vorbereitung am Handy (einmalig, das geht nicht automatisch):\r\n"
+                + "1.  Handy zurücksetzen und bei der Einrichtung KEIN Konto anlegen (kein Google-Konto, keine SIM nötig).\r\n"
+                + "2.  Einstellungen > Über das Telefon > Build-Nummer siebenmal antippen, dann in den Entwickleroptionen\r\n"
+                + "     USB-Debugging einschalten.\r\n"
+                + "3.  Handy per USB anschließen und \"USB-Debugging zulassen\" bestätigen.\r\n"
+                + "4.  Hier auf \"Einrichten\" klicken. Es darf nur ein Handy angeschlossen sein.";
+            Controls.Add(info);
+
+            power.Left = 12; power.Top = 152; power.Width = 650;
+            power.Text = "Einschalten bei Strom aktivieren (das Handy startet dabei kurz neu; nicht bei Samsung)";
+            power.Checked = true;
+            Controls.Add(power);
+
+            Label ul = new Label();
+            ul.Left = 12; ul.Top = 184; ul.Width = 200; ul.Text = "Adresse des Update-Dienstes:";
+            Controls.Add(ul);
+            url.Left = 214; url.Top = 180; url.Width = 300;
+            string ip = KioskSetup.LanIp();
+            url.Text = ip != null ? "http://" + ip + ":" + UpdateServer.Port : "";
+            Controls.Add(url);
+
+            Label al = new Label();
+            al.Left = 12; al.Top = 214; al.Width = 650;
+            al.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+            int code;
+            apk = UpdateServer.Dir != null ? UpdateServer.Newest(out code) : null;
+            al.Text = apk != null ? "Wird installiert: " + Path.GetFileName(apk)
+                : "Keine Guckerl-APK im Update-Ordner. Lege Guckerl-x.y.z.apk dort hinein (Tray-Menü: Update-Ordner öffnen).";
+            if (apk == null) al.ForeColor = Color.Firebrick;
+            Controls.Add(al);
+
+            run.Left = 12; run.Top = 242; run.Width = 160; run.Height = 34;
+            run.Text = "Einrichten";
+            run.Click += delegate { Go(); };
+            Controls.Add(run);
+
+            log.Left = 12; log.Top = 288; log.Width = 656; log.Height = 340;
+            log.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical;
+            Controls.Add(log);
+        }
+
+        void Say(string text)
+        {
+            if (InvokeRequired) { try { BeginInvoke(new Action<string>(Say), text); } catch (Exception) { } return; }
+            log.AppendText(text.Replace("\r\n", "\n").Replace("\n", "\r\n") + "\r\n");
+        }
+
+        void Go()
+        {
+            if (apk == null) { Say("Es fehlt die APK im Update-Ordner."); return; }
+            string adb = KioskSetup.FindTool("adb.exe");
+            if (adb == null)
+            {
+                if (MessageBox.Show(this, "Zum Einrichten wird adb gebraucht (Android platform-tools, ca. 12 MB). Von Google herunterladen?\n\n"
+                    + "Quelle: dl.google.com. Die Dateien landen in deinem Benutzerordner (AppData\\Local\\GuckerlHelper).",
+                    "adb herunterladen", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                try
+                {
+                    Say("Lade platform-tools herunter ...");
+                    Cursor = Cursors.WaitCursor;
+                    adb = KioskSetup.Download();
+                }
+                catch (Exception e) { Say("✘ Herunterladen fehlgeschlagen: " + e.Message); return; }
+                finally { Cursor = Cursors.Default; }
+            }
+            if (MessageBox.Show(this, "Das angeschlossene Handy wird zum reinen Webcam-Gerät: Guckerl wird Startprogramm und bleibt "
+                + "im Vordergrund, Sperrbildschirm und Statusleiste werden abgeschaltet. Zurück geht es über den Notausgang "
+                + "(fünfmal oben links tippen) oder durch Zurücksetzen.\n\nJetzt einrichten?",
+                "Einrichten", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+
+            string fastboot = KioskSetup.FindTool("fastboot.exe");
+            string theApk = apk;
+            string theUrl = KioskSetup.NormalizeUrl(url.Text);
+            bool thePower = power.Checked;
+            run.Enabled = false;
+            log.Clear();
+            Thread t = new Thread(delegate()
+            {
+                try { KioskSetup.Execute(adb, fastboot, theApk, theUrl, thePower, Say); }
+                catch (Exception e) { Say("✘ Unerwarteter Fehler: " + e.Message); }
+                try { BeginInvoke(new Action(delegate { run.Enabled = true; })); } catch (Exception) { }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+    }
+
     /// <summary>Numbers measured on the received stream, refreshed once per second.</summary>
     /// <summary>
     /// Windows Firewall: checks whether it lets this program through and, with the user's consent and the administrator
@@ -3138,6 +3526,7 @@ namespace GuckerlHelper
             tray.Visible = true;
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Öffnen", null, delegate { ShowWindow(); });
+            menu.Items.Add("Handy als Kiosk einrichten …", null, delegate { new KioskSetupForm().ShowDialog(); });
             menu.Items.Add("Update-Ordner für Handys öffnen", null, delegate
             {
                 try { Process.Start("explorer.exe", "\"" + UpdateServer.Dir + "\""); } catch (Exception) { }

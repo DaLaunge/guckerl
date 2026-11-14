@@ -15,7 +15,7 @@ echo Guckerl Helper %GH_VER% wird erstellt (beim ersten Start und nach einem Upd
 set "CSC=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if not exist "%CSC%" set "CSC=%WINDIR%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
 if not exist "%CSC%" goto nocsc
-"%CSC%" /nologo /target:winexe /win32icon:Quellcode\guckerl.ico /nowarn:649 /out:"%GH_EXE%" /r:System.Windows.Forms.dll /r:System.Drawing.dll Quellcode\GuckerlHelper.cs Quellcode\Version.cs
+"%CSC%" /nologo /target:winexe /win32icon:Quellcode\guckerl.ico /nowarn:649 /out:"%GH_EXE%" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.IO.Compression.FileSystem.dll Quellcode\GuckerlHelper.cs Quellcode\Version.cs
 if errorlevel 1 goto failed
 copy /y "Quellcode\Version.cs" "GuckerlHelper.built.cs" >nul
 rem older versions of the program in this folder are removed, only the current one stays
