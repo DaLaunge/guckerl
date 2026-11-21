@@ -2226,6 +2226,7 @@ namespace GuckerlHelper
         readonly ComboBox cbSize = new ComboBox();
         readonly ComboBox cbFps = new ComboBox();
         readonly ComboBox cbQuality = new ComboBox();
+        readonly ComboBox cbScreen = new ComboBox();
         readonly TrackBar zoom = new TrackBar();
         readonly Label zoomValue = new Label();
         readonly CheckBox chkMute = new CheckBox();
@@ -2248,7 +2249,7 @@ namespace GuckerlHelper
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(500, 512);
+            ClientSize = new Size(500, 554);
             Icon = MainForm.AppIcon();
 
             status.SetBounds(16, 12, 468, 44);
@@ -2260,38 +2261,39 @@ namespace GuckerlHelper
             AddRow("Auflösung", cbSize, 108);
             AddRow("Kamera-Bildrate", cbFps, 150);
             AddRow("Bildqualität", cbQuality, 192);
+            AddRow("Handy-Bildschirm", cbScreen, 234);
             cbFps.Items.Add("Bis 60 FPS (fällt bei wenig Licht auf 30)");
             cbFps.Items.Add("30 FPS (ruhig, auch bei wenig Licht)");
 
             Label zl = new Label();
             zl.Text = "Zoom";
-            zl.SetBounds(16, 238, 150, 24);
+            zl.SetBounds(16, 280, 150, 24);
             zl.TextAlign = ContentAlignment.MiddleLeft;
             Controls.Add(zl);
             zoom.Minimum = 0;
             zoom.Maximum = 100;
             zoom.TickStyle = TickStyle.None;
             zoom.AutoSize = false;
-            zoom.SetBounds(166, 234, 258, 30);
+            zoom.SetBounds(166, 276, 258, 30);
             Controls.Add(zoom);
             inputs.Add(zoom);
-            zoomValue.SetBounds(430, 238, 62, 24);
+            zoomValue.SetBounds(430, 280, 62, 24);
             zoomValue.TextAlign = ContentAlignment.MiddleLeft;
             Controls.Add(zoomValue);
 
             chkMute.Text = "Ton stumm schalten";
             chkMute.AutoSize = true;
-            chkMute.Location = new Point(166, 280);
+            chkMute.Location = new Point(166, 322);
             Controls.Add(chkMute);
             inputs.Add(chkMute);
             chkStream.Text = "Stream senden (aus = Bild pausiert)";
             chkStream.AutoSize = true;
-            chkStream.Location = new Point(166, 312);
+            chkStream.Location = new Point(166, 354);
             Controls.Add(chkStream);
             inputs.Add(chkStream);
             chkLevel.Text = "Waagerechte Linie auf dem Handy-Bildschirm";
             chkLevel.AutoSize = true;
-            chkLevel.Location = new Point(166, 344);
+            chkLevel.Location = new Point(166, 386);
             Controls.Add(chkLevel);
             inputs.Add(chkLevel);
 
@@ -2301,15 +2303,15 @@ namespace GuckerlHelper
             note.Text = "Die Änderungen gelten erst mit OK, Abbrechen verwirft sie. Beim Wechsel von Kamera, Auflösung oder "
                 + "Bildrate steht das Bild kurz still. Das Handy muss offen sein und \"Fernsteuerung vom PC erlauben\" "
                 + "eingeschaltet haben.";
-            note.SetBounds(16, 380, 468, 64);
+            note.SetBounds(16, 422, 468, 64);
             Controls.Add(note);
 
             ok.Text = "OK";
-            ok.SetBounds(270, 460, 100, 36);
+            ok.SetBounds(270, 502, 100, 36);
             ok.Click += delegate { Commit(); };
             Controls.Add(ok);
             cancel.Text = "Abbrechen";
-            cancel.SetBounds(384, 460, 100, 36);
+            cancel.SetBounds(384, 502, 100, 36);
             cancel.Click += delegate { Close(); };
             Controls.Add(cancel);
             AcceptButton = ok;
@@ -2320,6 +2322,7 @@ namespace GuckerlHelper
             cbSize.SelectionChangeCommitted += delegate { dirty.Add("size"); };
             cbFps.SelectionChangeCommitted += delegate { dirty.Add("camfps"); };
             cbQuality.SelectionChangeCommitted += delegate { dirty.Add("quality"); };
+            cbScreen.SelectionChangeCommitted += delegate { dirty.Add("screen"); };
             chkMute.Click += delegate { dirty.Add("mute"); };
             chkStream.Click += delegate { dirty.Add("stream"); };
             chkLevel.Click += delegate { dirty.Add("level"); };
@@ -2376,6 +2379,7 @@ namespace GuckerlHelper
             if (!cameraChanged && dirty.Contains("size") && cbSize.SelectedIndex >= 0) parts.Add("size=" + cbSize.SelectedIndex);
             if (dirty.Contains("camfps")) parts.Add("camfps=" + (cbFps.SelectedIndex == 0 ? 60 : 30));
             if (dirty.Contains("quality") && cbQuality.SelectedIndex >= 0) parts.Add("quality=" + cbQuality.SelectedIndex);
+            if (dirty.Contains("screen") && cbScreen.SelectedIndex >= 0) parts.Add("screen=" + cbScreen.SelectedIndex);
             if (dirty.Contains("mute")) parts.Add("mute=" + (chkMute.Checked ? 1 : 0));
             if (dirty.Contains("stream")) parts.Add("stream=" + (chkStream.Checked ? 1 : 0));
             if (dirty.Contains("level")) parts.Add("level=" + (chkLevel.Checked ? 1 : 0));
@@ -2499,6 +2503,7 @@ namespace GuckerlHelper
             if (!dirty.Contains("camera")) Fill(cbCamera, d.ContainsKey("cameras") ? d["cameras"] : "", IntOf(d, "camera", -1));
             if (!dirty.Contains("size") && !dirty.Contains("camera")) Fill(cbSize, d.ContainsKey("sizes") ? d["sizes"] : "", IntOf(d, "size", -1));
             if (!dirty.Contains("quality")) Fill(cbQuality, d.ContainsKey("qualities") ? d["qualities"] : "", IntOf(d, "quality", -1));
+            if (!dirty.Contains("screen")) Fill(cbScreen, d.ContainsKey("screens") ? d["screens"] : "", IntOf(d, "screen", -1));
             if (!dirty.Contains("camfps") && !cbFps.DroppedDown)
             {
                 int fi = IntOf(d, "camfps", 60) >= 60 ? 0 : 1;

@@ -4,6 +4,17 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.23.0] - 2026-11-21
+
+### Added
+- Windows helper: the window "Handy fernsteuern" has a new row "Handy-Bildschirm" (on and dimmed, on and bright, may
+  switch off). The app reports and accepts it through the existing remote control (`screen`, `screens`).
+
+### Changed
+- The standard of the screen setting is fixed to "on, dimmed when somebody watches" (before, an old stored value of a
+  very early version could decide). A phone keeps the value it has saved; change it in the menu or from the helper.
+- On a kiosk phone (device owner) the option "may switch off" is not offered.
+
 ## [1.22.3] - 2026-11-21
 
 ### Changed

@@ -241,8 +241,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         quality.setMode(prefs.getInt("quality", 0));
         camFpsCap = prefs.getInt("camfps", 60);
         // screen mode: 0 = stays on and is dimmed when somebody watches, 1 = stays on and bright, 2 = may switch off
-        // (older versions had a separate "dim" switch, which decides the start value)
-        screenMode = prefs.getInt("screenmode", prefs.getBoolean("dim", true) ? 0 : 1);
+        // standard: on and dimmed
+        screenMode = prefs.getInt("screenmode", 0);
         kiosk = Kiosk.isOwner(this);
         // the setup program hands over the update address: adb shell am start -n de.stefan.guckerl/.MainActivity --es updateurl http://pc:9001
         String giv = getIntent() != null ? getIntent().getStringExtra("updateurl") : null;
@@ -430,19 +430,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
 
         keepButton = dropButton();
-        keepButton.setOnClickListener(v -> {
-            screenMode = (screenMode + 1) % 3;
-            if (kiosk && screenMode == 2) screenMode = 0;
-            screenOn = screenMode != 2;
-            dimEnabled = screenMode == 0;
-            prefs.edit().putInt("screenmode", screenMode).apply();
-            setDimmed(false);
-            lastTouch = android.os.SystemClock.elapsedRealtime();
-            applyScreenOn();
-            flash(screenMode == 0 ? "Bildschirm bleibt an und wird abgedunkelt"
-                    : (screenMode == 1 ? "Bildschirm bleibt hell an" : "Bildschirm darf ausgehen"),
-                    screenMode == 2 ? 0xFFC62828 : 0xFF2E7D32);
-        });
+        keepButton.setOnClickListener(v -> setScreenMode((screenMode + 1) % 3, null));
         content.addView(keepButton, spLp);
 
         LinearLayout switchRow = new LinearLayout(this);
@@ -757,6 +745,21 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         } catch (Exception e) {
             flash("Senden nicht m\u00F6glich", 0xFFC62828);
         }
+    }
+
+    /** Screen setting: 0 on + dimmed (standard), 1 on + bright, 2 may switch off (not on a kiosk phone). */
+    private void setScreenMode(int mode, String origin) {
+        screenMode = mode;
+        if (kiosk && screenMode == 2) screenMode = 0;
+        screenOn = screenMode != 2;
+        dimEnabled = screenMode == 0;
+        prefs.edit().putInt("screenmode", screenMode).apply();
+        setDimmed(false);
+        lastTouch = android.os.SystemClock.elapsedRealtime();
+        applyScreenOn();
+        String text = screenMode == 0 ? "Bildschirm bleibt an und wird abgedunkelt"
+                : (screenMode == 1 ? "Bildschirm bleibt hell an" : "Bildschirm darf ausgehen");
+        flash(origin != null ? text + " (" + origin + ")" : text, screenMode == 2 ? 0xFFC62828 : 0xFF2E7D32);
     }
 
     private void applyScreenOn() {
@@ -1578,6 +1581,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         sb.append("camfps=").append(camFpsCap >= 60 ? 60 : 30).append('\n');
         sb.append("quality=").append(qualityIndex()).append('\n');
         sb.append("qualities=Auto (empfohlen)|Hoch (90)|Mittel (75)|Niedrig (55)\n");
+        sb.append("screen=").append(screenMode).append('\n');
+        sb.append("screens=Bildschirm an, wird abgedunkelt (Standard)|Bildschirm an, bleibt hell")
+                .append(kiosk ? "" : "|Bildschirm darf ausgehen").append('\n');
         sb.append("muted=").append(muted ? 1 : 0).append('\n');
         sb.append("streaming=").append(streaming ? 1 : 0).append('\n');
         sb.append("level=").append(levelOn ? 1 : 0).append('\n');
@@ -1618,6 +1624,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         if ((v = q.get("quality")) != null) {
             int i = intOf(v, -1);
             if (i >= 0 && i < QUALITY_MODES.length) setQualityMode(QUALITY_MODES[i]);
+        }
+        if ((v = q.get("screen")) != null) {
+            int i = intOf(v, -1);
+            if (i >= 0 && i <= (kiosk ? 1 : 2) && i != screenMode) setScreenMode(i, "vom PC");
         }
         if ((v = q.get("zoom")) != null) {
             try {
