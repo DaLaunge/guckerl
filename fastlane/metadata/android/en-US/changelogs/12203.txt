@@ -1,0 +1,1 @@
+The app starts with the menu closed, only the picture is shown. The button with the three bars opens the menu.

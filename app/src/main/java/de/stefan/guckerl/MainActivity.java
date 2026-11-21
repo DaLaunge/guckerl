@@ -252,11 +252,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         dimEnabled = screenMode == 0;
         buildCamList();
         buildUi();
-        if (kiosk) {
-            // unattended phone after power-on: start with the menu closed (the button with the three bars opens it)
-            menuOpen = false;
-            menuPanel.setVisibility(View.GONE);
-        }
+        // start with the menu closed, so that only the picture is shown (the button with the three bars opens it)
+        menuOpen = false;
+        menuPanel.setVisibility(View.GONE);
         hideSystemBars();
     }
 

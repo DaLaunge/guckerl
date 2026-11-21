@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.22.3] - 2026-11-21
+
+### Changed
+- The app now starts with the menu closed on every phone (before: only in kiosk mode, and open on a normal start).
+  The button with the three bars opens the menu.
+
 ## [1.22.2] - 2026-11-21
 
 ### Changed
