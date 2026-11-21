@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.22.2] - 2026-11-21
+
+### Changed
+- Kiosk mode (device owner): the app starts with the menu closed, so an unattended phone shows only the picture after
+  power-on. The button with the three bars opens the menu. Without device owner the menu is open at start as before.
+
 ## [1.22.1] - 2026-11-14
 
 ### Changed

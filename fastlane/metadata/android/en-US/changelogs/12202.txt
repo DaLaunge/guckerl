@@ -1,0 +1,1 @@
+Kiosk phone: after power-on Guckerl starts with the menu closed (the button with the three bars opens it).
