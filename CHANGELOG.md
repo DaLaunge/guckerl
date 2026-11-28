@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.23.1] - 2026-11-28
+
+### Changed
+- Kiosk mode: lock task mode is switched off and the status bar is no longer disabled (temporary). On a Galaxy S21 5G
+  the buttons did not react in kiosk mode and the kiosk could not be left; the cause is not found yet. Guckerl stays the
+  home app, so it still starts after power-on.
+
 ## [1.23.0] - 2026-11-21
 
 ### Added

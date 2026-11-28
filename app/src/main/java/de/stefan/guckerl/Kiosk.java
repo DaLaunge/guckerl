@@ -62,7 +62,7 @@ final class Kiosk {
         }
         try {
             d.setKeyguardDisabled(admin, true);
-            d.setStatusBarDisabled(admin, true);
+            d.setStatusBarDisabled(admin, PIN);
         } catch (RuntimeException ignored) {
         }
         try {
@@ -82,10 +82,18 @@ final class Kiosk {
         lock(a);
     }
 
+    /**
+     * Pinning is switched off for now (1.23.1): on a Galaxy S21 5G the buttons did not react in lock task mode, so the
+     * kiosk could not be left. While this is false the app only is the home app; system windows can appear.
+     */
+    private static final boolean PIN = false;
+
     static void lock(Activity a) {
         try {
             ActivityManager am = (ActivityManager) a.getSystemService(Context.ACTIVITY_SERVICE);
-            if (am.getLockTaskModeState() == ActivityManager.LOCK_TASK_MODE_NONE) a.startLockTask();
+            boolean locked = am.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE;
+            if (PIN && !locked) a.startLockTask();
+            else if (!PIN && locked) a.stopLockTask();
         } catch (RuntimeException ignored) {
         }
     }
