@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.23.5] - 2026-11-28
+
+### Fixed
+- Kiosk mode: the app is pinned (lock task mode) only 4 seconds after it came to the front. Pinning while Android was
+  still turning the screen (start after an update or after the setup) left the screen in portrait, with only a square of
+  1080 x 1080 pixels reacting to touch (Galaxy S21 5G, Android 15).
+
 ## [1.23.4] - 2026-11-28
 
 ### Changed

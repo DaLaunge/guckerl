@@ -39,7 +39,10 @@ final class Kiosk {
         }
     }
 
-    /** Sets up the policies (idempotent, cheap) and pins the activity. Every step may fail on its own. */
+    /**
+     * Sets up the policies (idempotent, cheap). Every step may fail on its own. Pinning is separate, see lock(): it must
+     * not happen while the screen is still turning.
+     */
     static void apply(Activity a) {
         if (!isOwner(a)) return;
         DevicePolicyManager d = dpm(a);
@@ -79,9 +82,14 @@ final class Kiosk {
             }
         } catch (RuntimeException ignored) {
         }
-        lock(a);
     }
 
+    /**
+     * Pins the activity (lock task mode). Called a few seconds after the app came to the front: when it is started from
+     * a portrait screen (after an update, after the setup), Android turns the screen only when the start animation is
+     * over, and pinning during that time left the screen in portrait with only a square of it reacting to touch
+     * (seen on a Galaxy S21 5G).
+     */
     static void lock(Activity a) {
         try {
             ActivityManager am = (ActivityManager) a.getSystemService(Context.ACTIVITY_SERVICE);

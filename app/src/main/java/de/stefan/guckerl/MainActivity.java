@@ -1162,6 +1162,13 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
+    /** Time the screen gets to finish turning before the app is pinned, see Kiosk.lock(). */
+    private static final long PIN_DELAY_MS = 4000;
+
+    private final Runnable lockTick = () -> {
+        if (kiosk && !exitPending) Kiosk.lock(MainActivity.this);
+    };
+
     private android.widget.Button updateButton;
     private static final long UPDATE_EVERY_MS = 24L * 60 * 60 * 1000;
     private static final long UPDATE_RETRY_MS = 15L * 60 * 1000;
@@ -1231,7 +1238,11 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     protected void onResume() {
         super.onResume();
         if (exitPending && exitLeft) exitPending = exitLeft = false;
-        if (kiosk && !exitPending) Kiosk.apply(this);
+        if (kiosk && !exitPending) {
+            Kiosk.apply(this);
+            ui.removeCallbacks(lockTick);
+            ui.postDelayed(lockTick, PIN_DELAY_MS);
+        }
         if (kiosk) {
             ui.removeCallbacks(updateTick);
             ui.post(updateTick);   // at every start of the app, then once a day
@@ -1304,6 +1315,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     @Override
     protected void onPause() {
         if (exitPending) exitLeft = true;
+        ui.removeCallbacks(lockTick);
         ui.removeCallbacks(fpsTick);
         stopTilt();
         releaseWifiLock();

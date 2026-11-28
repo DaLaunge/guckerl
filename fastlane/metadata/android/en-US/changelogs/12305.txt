@@ -1,0 +1,1 @@
+Kiosk phone: pinning starts only after the screen has turned. Fixes that only a part of the screen reacted after an update.

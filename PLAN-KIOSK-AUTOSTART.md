@@ -251,3 +251,12 @@ Hier bitte laufend festhalten, was umgesetzt und an welchem Gerät getestet wurd
   das Einrichten ab); Knopf 'Kiosk einrichten' im Hauptfenster. Pruefung mit Beispielzeilen und am S21 ohne Kiosk
   getestet; die Heilung an einem echten Fehlerfall noch nicht.
 - Kiosk aufheben vom PC am S21 mehrfach erfolgreich.
+
+### 2026-11-28 - Selbst-Update am S21 getestet, Drehfehler behoben (1.23.4 / 1.23.5)
+
+- Selbst-Update 1.23.3 -> 1.23.4 -> 1.23.5 ueber WLAN am Galaxy S21 5G (Knox 0x0): installiert ohne Rueckfrage, App startet selbst, Kiosk bleibt.
+  Hinweis: Nur im Kiosk (Device Owner). 'Kiosk aufheben' beendet auch das Selbst-Update.
+- Ursache der toten Knoepfe: startLockTask, waehrend Android den Bildschirm noch drehte (Fixed-Rotation). Im Fehlerfall
+  hatte die Selbstheilung (Bildschirm aus/an) beim ersten Versuch geholfen. 1.23.5 sperrt erst 4 s nach dem Vordergrund.
+- Mit 1.23.5: nach dem Selbst-Update und nach drei Neustarts per adb Bildschirm gedreht, voll beruehrbar, Kiosk gesperrt.
+- Offen: Test Pixel (ohne Knox) inkl. Fastboot 'Einschalten bei Strom'; Samsung 'Einschalten bei Strom' (Knox-Weg); S10 (lpm).
