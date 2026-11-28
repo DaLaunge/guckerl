@@ -260,3 +260,7 @@ Hier bitte laufend festhalten, was umgesetzt und an welchem Gerät getestet wurd
   hatte die Selbstheilung (Bildschirm aus/an) beim ersten Versuch geholfen. 1.23.5 sperrt erst 4 s nach dem Vordergrund.
 - Mit 1.23.5: nach dem Selbst-Update und nach drei Neustarts per adb Bildschirm gedreht, voll beruehrbar, Kiosk gesperrt.
 - Offen: Test Pixel (ohne Knox) inkl. Fastboot 'Einschalten bei Strom'; Samsung 'Einschalten bei Strom' (Knox-Weg); S10 (lpm).
+
+### 2026-11-28 - Version 1.24.0: Neustart vom PC
+
+- Fenster 'Handy fernsteuern': Knopf 'Handy neu starten' (nur Kiosk-Handys, dpm.reboot). Gebaut, am Handy noch nicht getestet.

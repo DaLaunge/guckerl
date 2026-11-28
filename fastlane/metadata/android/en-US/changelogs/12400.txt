@@ -1,0 +1,1 @@
+Kiosk phones can be restarted from the PC (remote control window).

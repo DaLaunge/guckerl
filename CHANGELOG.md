@@ -4,6 +4,15 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.24.0] - 2026-11-28
+
+### Added
+- Remote restart: the window "Handy fernsteuern" of the Windows helper has the button "Handy neu starten" (asks first,
+  works over WLAN or USB tethering like the other remote control functions). It is active only for kiosk phones, because
+  Android lets only a device owner restart the phone. The app offers it as `canreboot` and accepts `reboot=1`.
+  As with the whole remote control there is no password: anyone in the same network can send it while remote control is
+  allowed on the phone.
+
 ## [1.23.5] - 2026-11-28
 
 ### Fixed

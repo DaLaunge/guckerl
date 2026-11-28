@@ -2342,6 +2342,7 @@ namespace GuckerlHelper
         readonly CheckBox chkLevel = new CheckBox();
         readonly Button ok = new Button();
         readonly Button cancel = new Button();
+        readonly Button reboot = new Button();
         readonly List<Control> inputs = new List<Control>();
         readonly HashSet<string> dirty = new HashSet<string>();     // settings the user has changed in this window
         readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer();
@@ -2410,7 +2411,7 @@ namespace GuckerlHelper
             note.Font = new Font("Segoe UI", 9f);
             note.Text = "Die Änderungen gelten erst mit OK, Abbrechen verwirft sie. Beim Wechsel von Kamera, Auflösung oder "
                 + "Bildrate steht das Bild kurz still. Das Handy muss offen sein und \"Fernsteuerung vom PC erlauben\" "
-                + "eingeschaltet haben.";
+                + "eingeschaltet haben. \"Handy neu starten\" geht nur bei Kiosk-Handys.";
             note.SetBounds(16, 422, 468, 64);
             Controls.Add(note);
 
@@ -2424,6 +2425,13 @@ namespace GuckerlHelper
             Controls.Add(cancel);
             AcceptButton = ok;
             CancelButton = cancel;
+
+            // acts at once (after a question), not with OK; only kiosk phones allow it
+            reboot.Text = "Handy neu starten …";
+            reboot.SetBounds(16, 502, 190, 36);
+            reboot.Enabled = false;
+            reboot.Click += delegate { Reboot(); };
+            Controls.Add(reboot);
 
             // a change only marks the setting; nothing is sent before OK
             cbCamera.SelectionChangeCommitted += delegate { dirty.Add("camera"); };
@@ -2473,6 +2481,42 @@ namespace GuckerlHelper
         void SetInputs(bool on)
         {
             foreach (Control c in inputs) c.Enabled = on;
+            if (!on) reboot.Enabled = false;
+        }
+
+        void Reboot()
+        {
+            if (sending) return;
+            if (MessageBox.Show(this, "Das Handy \"" + cam.Name + "\" jetzt neu starten?\nDas Bild fällt für etwa ein bis zwei Minuten aus. "
+                + "Noch nicht mit OK gesendete Änderungen gehen verloren.", "Handy neu starten", MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question) != DialogResult.Yes) return;
+            sending = true;
+            SetInputs(false);
+            ok.Enabled = false;
+            cancel.Enabled = false;
+            Say("Sende den Neustart an das Handy ...", Color.DimGray);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string answer = PhoneControl.Request(cam, "POST", "/control/set?reboot=1");
+                try { BeginInvoke(new Action(delegate { RebootSent(answer); })); } catch (Exception) { }
+            });
+        }
+
+        void RebootSent(string answer)
+        {
+            if (IsDisposed) return;
+            sending = false;
+            ok.Enabled = true;
+            cancel.Enabled = true;
+            if (answer != null && answer.StartsWith("enabled=1"))
+            {
+                poll.Stop();
+                MessageBox.Show(this, "Das Handy startet neu. Es erscheint nach etwa ein bis zwei Minuten wieder in der Liste.",
+                    "Handy neu starten", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Close();
+                return;
+            }
+            Say("Der Neustart konnte nicht gesendet werden.", Color.DarkRed);
         }
 
         /// <summary>OK: sends everything that was changed in one go, then closes the window.</summary>
@@ -2607,6 +2651,7 @@ namespace GuckerlHelper
             if (err.Length > 0) Say("Handy meldet: " + err, Color.DarkOrange);
             else Say("Verbunden mit " + who + " (App " + ver + ")", Color.DarkGreen);
             SetInputs(true);
+            reboot.Enabled = IntOf(d, "canreboot", 0) == 1;
             // only what the user has not touched is taken over from the phone
             if (!dirty.Contains("camera")) Fill(cbCamera, d.ContainsKey("cameras") ? d["cameras"] : "", IntOf(d, "camera", -1));
             if (!dirty.Contains("size") && !dirty.Contains("camera")) Fill(cbSize, d.ContainsKey("sizes") ? d["sizes"] : "", IntOf(d, "size", -1));

@@ -98,6 +98,17 @@ final class Kiosk {
         }
     }
 
+    /** Restarts the phone. Android allows this to a device owner only. */
+    static boolean reboot(Context c) {
+        if (!isOwner(c)) return false;
+        try {
+            dpm(c).reboot(admin(c));
+            return true;
+        } catch (RuntimeException e) {   // for example during a phone call
+            return false;
+        }
+    }
+
     /** Emergency exit: leaves the pinned mode and opens the system settings. */
     static void leave(Activity a) {
         try {

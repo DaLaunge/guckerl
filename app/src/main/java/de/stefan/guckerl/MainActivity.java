@@ -1596,6 +1596,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         sb.append("screen=").append(screenMode).append('\n');
         sb.append("screens=Bildschirm an, wird abgedunkelt (Standard)|Bildschirm an, bleibt hell")
                 .append(kiosk ? "" : "|Bildschirm darf ausgehen").append('\n');
+        sb.append("canreboot=").append(Kiosk.isOwner(this) ? 1 : 0).append('\n');
         sb.append("muted=").append(muted ? 1 : 0).append('\n');
         sb.append("streaming=").append(streaming ? 1 : 0).append('\n');
         sb.append("level=").append(levelOn ? 1 : 0).append('\n');
@@ -1613,6 +1614,14 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
     private void applyControl(java.util.Map<String, String> q) {
         String v;
+        if ("1".equals(q.get("reboot")) && Kiosk.isOwner(this)) {
+            flash("Neustart vom PC", 0xFF455A64);
+            // a moment later, so that the answer still reaches the PC
+            ui.postDelayed(() -> {
+                if (!Kiosk.reboot(MainActivity.this)) flash("Neustart nicht möglich", 0xFFC62828);
+            }, 2000);
+            return;
+        }
         boolean cameraChanged = false;
         if ((v = q.get("camera")) != null) {
             int i = intOf(v, -1);
