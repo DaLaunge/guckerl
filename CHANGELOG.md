@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.23.4] - 2026-11-28
+
+### Changed
+- No functional changes. A version with a higher version code to test the self update of kiosk phones.
+
 ## [1.23.3] - 2026-11-28
 
 ### Added
