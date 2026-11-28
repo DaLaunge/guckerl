@@ -260,8 +260,8 @@ WENN ETWAS NICHT KLAPPT
    - Autostart per Befehlszeile: GuckerlHelper-1.x.y.exe --autostart on  /  off
 
 Handy als Kiosk einrichten (optional)
-  Für Handys, die nur als Webcam dienen: Symbol neben der Uhr, Rechtsklick, "Handy als Kiosk
-  einrichten". Das Fenster erklärt die Vorbereitung am Handy und erledigt den Rest mit einem Klick.
+  Für Handys, die nur als Webcam dienen: Knopf "Kiosk einrichten" im Fenster (oder Symbol neben
+  der Uhr, Rechtsklick). Das Fenster erklärt die Vorbereitung am Handy und erledigt den Rest mit einem Klick.
   Die APK wird neben dem Programm oder im Ordner "Update" gesucht. Falls adb fehlt, bietet das Fenster den Download an.
 
 Kiosk vom PC aufheben (Notausgang)

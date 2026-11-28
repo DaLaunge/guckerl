@@ -1907,12 +1907,76 @@ namespace GuckerlHelper
             }
             else PowerOnFastboot(adb, fastboot, serial, log, manual);
 
+            // 6. on some starts of the kiosk the screen does not turn, and only a part of it reacts to touch
+            bool touchOk = CheckAndHealTouch(adb, serial, powerOn && !samsung && fastboot != null, log);
+            if (!touchOk) manual.Add("Bedienung am Handy prüfen: Reagieren die Knöpfe rechts nicht, einmal die Seitentaste drücken (aus) und wieder einschalten.");
+
             log("");
             log("=== Fertig ===");
             log("Kiosk und Selbst-Update sind eingerichtet. Guckerl startet jetzt von selbst als Startprogramm.");
             log("Notausgang am Handy: fünfmal in die obere linke Ecke tippen.");
             foreach (string m in manual) log("Noch von Hand: " + m);
             log("Prüfen: Handy herunterfahren, Strom trennen, wieder anstecken. Es soll hochfahren und Guckerl zeigen.");
+        }
+
+        /// <summary>
+        /// Reads from "adb shell dumpsys input" whether the whole app window takes touches. Returns 1 when it does, 0
+        /// when only a part of it does (the screen did not turn with the app), -1 when it cannot be told. Of the app's
+        /// windows (dialogs have the same name) the largest one counts.
+        /// </summary>
+        public static int TouchState(string dumpsysInput)
+        {
+            System.Text.RegularExpressions.Regex rx = new System.Text.RegularExpressions.Regex(
+                @"name=[0-9a-f]+ de\.stefan\.guckerl/de\.stefan\.guckerl\.(?:MainActivity|KioskHome), id=.*?"
+                + @" frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\].*?"
+                + @" touchableRegion=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]");
+            long best = 0;
+            int state = -1;
+            foreach (System.Text.RegularExpressions.Match m in rx.Matches(dumpsysInput ?? ""))
+            {
+                int[] v = new int[8];
+                for (int i = 0; i < 8; i++) v[i] = int.Parse(m.Groups[i + 1].Value);
+                long frame = (long)(v[2] - v[0]) * (v[3] - v[1]);
+                if (frame <= best) continue;
+                best = frame;
+                long touch = (long)Math.Max(0, Math.Min(v[2], v[6]) - Math.Max(v[0], v[4]))
+                    * Math.Max(0, Math.Min(v[3], v[7]) - Math.Max(v[1], v[5]));
+                state = touch * 10 >= frame * 9 ? 1 : 0;
+            }
+            return state;
+        }
+
+        static int ReadTouchState(string adb, string serial)
+        {
+            string o;
+            Run(adb, "-s " + serial + " shell dumpsys input", 30000, out o);
+            return TouchState(o);
+        }
+
+        /// <summary>Checks the touch area and, when only a part of the screen reacts, switches the screen off and on
+        /// again (which has cured it), at most twice. Returns true when the whole screen is known to react.</summary>
+        public static bool CheckAndHealTouch(string adb, string serial, bool justRebooted, Action<string> log)
+        {
+            string o;
+            log("Prüfe, ob der ganze Bildschirm auf Berührungen reagiert ...");
+            if (justRebooted)
+                Run(adb, "-s " + serial + " wait-for-device shell \"while [ -z $(getprop sys.boot_completed) ]; do sleep 2; done; sleep 20\"", 150000, out o);
+            Run(adb, "-s " + serial + " shell input keyevent 224", 15000, out o);      // screen on
+            Thread.Sleep(8000);
+            int state = ReadTouchState(adb, serial);
+            for (int attempt = 1; state == 0 && attempt <= 2; attempt++)
+            {
+                log("• Nur ein Teil des Bildschirms reagiert. Schalte den Bildschirm kurz aus und wieder an (Versuch " + attempt + ") ...");
+                Run(adb, "-s " + serial + " shell input keyevent 223", 15000, out o);  // screen off
+                Thread.Sleep(6000);
+                Run(adb, "-s " + serial + " shell input keyevent 224", 15000, out o);
+                Thread.Sleep(7000);
+                state = ReadTouchState(adb, serial);
+            }
+            if (state == 1) { log("✔ Der ganze Bildschirm reagiert auf Berührungen."); return true; }
+            if (state == 0) log("✘ Es reagiert weiterhin nur ein Teil des Bildschirms. Bei Bedarf \"Kiosk aufheben (USB)\" verwenden.");
+            else log("• Die Bedienung ließ sich nicht prüfen (Guckerl nicht im Vordergrund oder unbekannte Android-Ausgabe).");
+            return false;
         }
 
         /// <summary>Emergency exit over USB: gives up the kiosk without touching the phone's screen.</summary>
@@ -3250,6 +3314,7 @@ namespace GuckerlHelper
         CheckBox autoSwitch = new CheckBox();
         Button maxBtn = new Button();
         Button remoteBtn = new Button();
+        readonly Button kioskBtn = new Button();
         readonly Dictionary<string, RemoteForm> remotes = new Dictionary<string, RemoteForm>();
         CheckBox gridCheck = new CheckBox();
         CheckBox levelCheck = new CheckBox();
@@ -3346,12 +3411,17 @@ namespace GuckerlHelper
             Controls.Add(list);
 
             copy.Text = "Adresse kopieren";
-            copy.SetBounds(14, 480, 190, 40);
+            copy.SetBounds(14, 480, 184, 40);
             copy.Click += delegate { CopySelected(); };
             Controls.Add(copy);
 
             remoteBtn.Text = "Handy fernsteuern …";
-            remoteBtn.SetBounds(305, 480, 190, 40);
+            remoteBtn.SetBounds(210, 480, 184, 40);
+            kioskBtn.Text = "Kiosk einrichten …";
+            kioskBtn.SetBounds(406, 480, 184, 40);
+            kioskBtn.Click += delegate { OpenKioskSetup(); };
+            Controls.Add(kioskBtn);
+            tips.SetToolTip(kioskBtn, "Ein Handy, das nur als Webcam dient, als Kiosk einrichten oder den Kiosk wieder aufheben");
             remoteBtn.Click += delegate { OpenSelectedRemote(); };
             Controls.Add(remoteBtn);
             tips.SetToolTip(remoteBtn, "Kamera, Auflösung, Bildrate, Qualität, Zoom und Ton des gewählten Handys vom PC aus ändern");
@@ -3364,7 +3434,7 @@ namespace GuckerlHelper
             Controls.Add(auto);
 
             quit.Text = "Programm beenden";
-            quit.SetBounds(596, 480, 190, 40);
+            quit.SetBounds(602, 480, 184, 40);
             quit.Click += delegate { ExitApp(); };
             Controls.Add(quit);
 
@@ -3594,7 +3664,7 @@ namespace GuckerlHelper
             tray.Visible = true;
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Öffnen", null, delegate { ShowWindow(); });
-            menu.Items.Add("Handy als Kiosk einrichten …", null, delegate { new KioskSetupForm().ShowDialog(); });
+            menu.Items.Add("Handy als Kiosk einrichten …", null, delegate { OpenKioskSetup(); });
             menu.Items.Add("Update-Ordner für Handys öffnen", null, delegate
             {
                 try { Process.Start("explorer.exe", "\"" + UpdateServer.Dir + "\""); } catch (Exception) { }
@@ -3785,6 +3855,7 @@ namespace GuckerlHelper
                     copy.Top = list.Bottom + 12;
                     quit.Top = copy.Top;
                     remoteBtn.Top = copy.Top;
+                    kioskBtn.Top = copy.Top;
                 }
                 if (notice.Visible && notice.Top != copy.Bottom + 10) notice.Top = copy.Bottom + 10;
                 else if (warn.Visible && warn.Top != copy.Bottom + 10) warn.Top = copy.Bottom + 10;
@@ -3793,6 +3864,19 @@ namespace GuckerlHelper
             {
                 inLayout = false;
             }
+        }
+
+        bool kioskOpen;
+
+        void OpenKioskSetup()
+        {
+            if (kioskOpen) return;
+            kioskOpen = true;
+            try
+            {
+                using (KioskSetupForm f = new KioskSetupForm()) f.ShowDialog();
+            }
+            finally { kioskOpen = false; }
         }
 
         void ExitApp()

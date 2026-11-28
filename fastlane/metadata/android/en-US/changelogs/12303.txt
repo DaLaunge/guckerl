@@ -1,0 +1,1 @@
+Windows helper: after the kiosk setup it checks that the whole phone screen reacts to touch and cures it if not. New button "Kiosk einrichten".

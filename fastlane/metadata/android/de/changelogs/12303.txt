@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: prüft nach dem Kiosk-Einrichten, ob der ganze Handy-Bildschirm reagiert, und behebt es sonst selbst. Neuer Knopf "Kiosk einrichten".

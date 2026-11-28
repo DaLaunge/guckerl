@@ -241,3 +241,13 @@ Hier bitte laufend festhalten, was umgesetzt und an welchem Gerät getestet wurd
 - 1.23.2: Layout-Endlosschleife in fitPreview behoben, Notausgang vom PC (KioskReleaseReceiver, Knopf im Helper),
   Sperrmodus wieder an. Ohne Kiosk auf dem S21 geprueft: Schleife weg, Receiver antwortet KIOSK_NOT_ACTIVE.
   Aufheben bei aktivem Kiosk noch nicht getestet. USB-Debugging vor dem Einrichten mit 'Immer zulassen' freigeben.
+
+### 2026-11-28 - Diagnose der toten Knoepfe und Version 1.23.3
+
+- Befund am S21: Im Fehlerfall dreht sich der Bildschirm nicht mit (Anzeige hochkant, App quer); beruehrbar sind nur
+  1080x1080 Pixel. Einmal direkt nach dem Einschalten des Kiosks nachgestellt, Bildschirm aus/an hat es behoben.
+  Weitere Laeufe (je eine Einstellung aus, Helper-Ablauf, bei Sperrbildschirm) zeigten den Fehler nicht. Ausloeser offen.
+- 1.23.3: Helper prueft nach dem Einrichten die Beruehrflaeche und schaltet bei Bedarf den Bildschirm aus/an (deckt nur
+  das Einrichten ab); Knopf 'Kiosk einrichten' im Hauptfenster. Pruefung mit Beispielzeilen und am S21 ohne Kiosk
+  getestet; die Heilung an einem echten Fehlerfall noch nicht.
+- Kiosk aufheben vom PC am S21 mehrfach erfolgreich.

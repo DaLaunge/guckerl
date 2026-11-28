@@ -4,6 +4,15 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.23.3] - 2026-11-28
+
+### Added
+- Windows helper: at the end of the kiosk setup it reads over USB whether the whole app window takes touches. Seen on a
+  Galaxy S21 5G: sometimes the screen does not turn with the kiosk and only a square of 1080 x 1080 pixels reacts.
+  In that case the helper switches the phone's screen off and on again (at most twice) and checks again.
+  This covers the setup only; the trigger of the fault is not known yet and the app itself is unchanged.
+- Windows helper: button "Kiosk einrichten" in the main window (before: only in the menu of the tray icon).
+
 ## [1.23.2] - 2026-11-28
 
 ### Fixed
