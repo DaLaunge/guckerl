@@ -264,6 +264,11 @@ Handy als Kiosk einrichten (optional)
   einrichten". Das Fenster erklärt die Vorbereitung am Handy und erledigt den Rest mit einem Klick.
   Die APK wird neben dem Programm oder im Ordner "Update" gesucht. Falls adb fehlt, bietet das Fenster den Download an.
 
+Kiosk vom PC aufheben (Notausgang)
+  Reagiert das Handy nicht, schließe es per USB an und klicke im Fenster "Handy als Kiosk
+  einrichten" auf "Kiosk aufheben (USB)". Voraussetzung: Beim Einrichten wurde am Handy
+  "USB-Debugging immer zulassen" angehakt.
+
 Update-Dienst für Kiosk-Handys (optional)
   Der Helper liefert auf Port 9001 neue Guckerl-Versionen an Handys aus, die als Kiosk
   (Device Owner) eingerichtet sind. Lege die Datei Guckerl-x.y.z.apk neben das Programm oder in den Ordner "Update" (Symbol neben der Uhr, Rechtsklick, "Update-Ordner für Handys öffnen").

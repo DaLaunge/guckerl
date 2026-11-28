@@ -2133,6 +2133,17 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
     // ---- UI helpers ----
 
+    /**
+     * Sets the size only when it differs. fitPreview() runs after every layout pass; setting the layout parameters each
+     * time would ask for the next pass and keep the screen laying itself out without end.
+     */
+    private static void sizeCentered(View v, int w, int h) {
+        android.view.ViewGroup.LayoutParams p = v.getLayoutParams();
+        if (p instanceof FrameLayout.LayoutParams && p.width == w && p.height == h
+                && ((FrameLayout.LayoutParams) p).gravity == Gravity.CENTER) return;
+        v.setLayoutParams(new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
+    }
+
     private void fitPreview() {
         if (current == null || previewBox.getWidth() == 0) return;
         float ar = (float) current.getWidth() / current.getHeight();
@@ -2142,9 +2153,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             th = h;
             tw = Math.round(h * ar);
         }
-        textureView.setLayoutParams(new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
-        if (crossView != null) crossView.setLayoutParams(new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
-        if (levelView != null) levelView.setLayoutParams(new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
+        sizeCentered(textureView, tw, th);
+        if (crossView != null) sizeCentered(crossView, tw, th);
+        if (levelView != null) sizeCentered(levelView, tw, th);
         // TextureView shows camera output upright for a portrait device; compensate in landscape.
         int rot = getWindowManager().getDefaultDisplay().getRotation();
         Matrix m = new Matrix();

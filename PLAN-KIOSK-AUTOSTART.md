@@ -232,3 +232,12 @@ Hier bitte laufend festhalten, was umgesetzt und an welchem Gerät getestet wurd
 
 - Helper sucht die neueste `Guckerl-x.y.z.apk` neben dem Programm und im Ordner `Update`; der Ordner `Update` ist
   optional. Ein Versionsordner enthält genau zwei Dateien: APK und exe. Kompiliert, nicht gestartet.
+
+### 2026-11-28 - Erster Geraetetest (Galaxy S21 5G, SM-G991B, Android 15, Knox 0x0) und Version 1.23.2
+
+- Einrichtung ueber den Helper hat funktioniert, Kiosk war aktiv. Knoepfe reagierten dann nicht; ein Versuch kurz nach einem
+  Neustart gelang (Kiosk aufgehoben). Ursache nicht bestaetigt.
+- 1.23.1: Zwischenstand ohne Sperrmodus (nicht auf dem Geraet).
+- 1.23.2: Layout-Endlosschleife in fitPreview behoben, Notausgang vom PC (KioskReleaseReceiver, Knopf im Helper),
+  Sperrmodus wieder an. Ohne Kiosk auf dem S21 geprueft: Schleife weg, Receiver antwortet KIOSK_NOT_ACTIVE.
+  Aufheben bei aktivem Kiosk noch nicht getestet. USB-Debugging vor dem Einrichten mit 'Immer zulassen' freigeben.

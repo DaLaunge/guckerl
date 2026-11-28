@@ -1915,6 +1915,24 @@ namespace GuckerlHelper
             log("Prüfen: Handy herunterfahren, Strom trennen, wieder anstecken. Es soll hochfahren und Guckerl zeigen.");
         }
 
+        /// <summary>Emergency exit over USB: gives up the kiosk without touching the phone's screen.</summary>
+        public static void Release(string adb, Action<string> log)
+        {
+            List<string[]> devs = Devices(adb);
+            if (devs.Count == 0) { log("Kein Handy gefunden. Ist es per USB angeschlossen und USB-Debugging eingeschaltet?"); return; }
+            if (devs.Count > 1) { log("Es sind " + devs.Count + " Handys angeschlossen. Bitte nur eines anschließen."); return; }
+            if (devs[0][1] != "device")
+            {
+                log("Dieser PC ist am Handy nicht für USB-Debugging freigegeben (" + devs[0][1] + ").");
+                return;
+            }
+            string o;
+            Run(adb, "-s " + devs[0][0] + " shell am broadcast -n " + Package + "/.KioskReleaseReceiver", 30000, out o);
+            if (o.IndexOf("KIOSK_RELEASED") >= 0) log("✔ Kiosk aufgehoben. Das Handy ist wieder ein normales Handy (Guckerl bleibt installiert).");
+            else if (o.IndexOf("KIOSK_NOT_ACTIVE") >= 0) log("• Auf diesem Handy ist kein Kiosk aktiv.");
+            else log("✘ Aufheben fehlgeschlagen (braucht Guckerl 1.23.2 oder neuer auf dem Handy):\n" + o);
+        }
+
         static void PowerOnFastboot(string adb, string fastboot, string serial, Action<string> log, List<string> manual)
         {
             string o;
@@ -1955,6 +1973,7 @@ namespace GuckerlHelper
         readonly CheckBox power = new CheckBox();
         readonly TextBox url = new TextBox();
         readonly Button run = new Button();
+        readonly Button release = new Button();
         readonly TextBox log = new TextBox();
         string apk;
 
@@ -2005,6 +2024,11 @@ namespace GuckerlHelper
             run.Click += delegate { Go(); };
             Controls.Add(run);
 
+            release.Left = 188; release.Top = 242; release.Width = 220; release.Height = 34;
+            release.Text = "Kiosk aufheben (USB)";
+            release.Click += delegate { ReleaseKiosk(); };
+            Controls.Add(release);
+
             log.Left = 12; log.Top = 288; log.Width = 656; log.Height = 340;
             log.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
             log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical;
@@ -2015,6 +2039,26 @@ namespace GuckerlHelper
         {
             if (InvokeRequired) { try { BeginInvoke(new Action<string>(Say), text); } catch (Exception) { } return; }
             log.AppendText(text.Replace("\r\n", "\n").Replace("\n", "\r\n") + "\r\n");
+        }
+
+        void ReleaseKiosk()
+        {
+            string adb = KioskSetup.FindTool("adb.exe");
+            if (adb == null) { Say("adb wurde nicht gefunden. Klicke einmal auf \"Einrichten\", dann wird der Download angeboten."); return; }
+            if (MessageBox.Show(this, "Den Kiosk auf dem angeschlossenen Handy aufheben? Guckerl startet dann nicht mehr von selbst "
+                + "und aktualisiert sich nicht mehr automatisch.", "Kiosk aufheben", MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question) != DialogResult.Yes) return;
+            run.Enabled = false;
+            release.Enabled = false;
+            log.Clear();
+            Thread t = new Thread(delegate()
+            {
+                try { KioskSetup.Release(adb, Say); }
+                catch (Exception e) { Say("✘ Unerwarteter Fehler: " + e.Message); }
+                try { BeginInvoke(new Action(delegate { run.Enabled = true; release.Enabled = true; })); } catch (Exception) { }
+            });
+            t.IsBackground = true;
+            t.Start();
         }
 
         void Go()

@@ -4,6 +4,21 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.23.2] - 2026-11-28
+
+### Fixed
+- The camera preview laid itself out without end (about 30 times per second): each layout pass set the layout parameters
+  again and so asked for the next pass. They are now set only when the size changes.
+
+### Added
+- Emergency exit from the PC: the button "Kiosk aufheben (USB)" in the helper's kiosk window gives up the kiosk without
+  any touch on the phone (receiver `KioskReleaseReceiver`, only callable by adb and the system). The PC has to be allowed
+  for USB debugging with "always allow" before the kiosk is set up.
+
+### Changed
+- Lock task mode and the disabled status bar are on again (off in 1.23.1). The cause of the dead buttons seen on a Galaxy
+  S21 5G is not confirmed.
+
 ## [1.23.1] - 2026-11-28
 
 ### Changed

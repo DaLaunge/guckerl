@@ -62,7 +62,7 @@ final class Kiosk {
         }
         try {
             d.setKeyguardDisabled(admin, true);
-            d.setStatusBarDisabled(admin, PIN);
+            d.setStatusBarDisabled(admin, true);
         } catch (RuntimeException ignored) {
         }
         try {
@@ -82,18 +82,10 @@ final class Kiosk {
         lock(a);
     }
 
-    /**
-     * Pinning is switched off for now (1.23.1): on a Galaxy S21 5G the buttons did not react in lock task mode, so the
-     * kiosk could not be left. While this is false the app only is the home app; system windows can appear.
-     */
-    private static final boolean PIN = false;
-
     static void lock(Activity a) {
         try {
             ActivityManager am = (ActivityManager) a.getSystemService(Context.ACTIVITY_SERVICE);
-            boolean locked = am.getLockTaskModeState() != ActivityManager.LOCK_TASK_MODE_NONE;
-            if (PIN && !locked) a.startLockTask();
-            else if (!PIN && locked) a.stopLockTask();
+            if (am.getLockTaskModeState() == ActivityManager.LOCK_TASK_MODE_NONE) a.startLockTask();
         } catch (RuntimeException ignored) {
         }
     }
@@ -111,27 +103,35 @@ final class Kiosk {
         a.startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
-    /** Removes device owner status and all policies that were set; the phone is an ordinary phone again. */
-    static boolean release(Activity a) {
-        if (!isOwner(a)) return false;
-        DevicePolicyManager d = dpm(a);
-        ComponentName admin = admin(a);
+    /**
+     * Removes device owner status and all policies that were set; the phone is an ordinary phone again. Called from the
+     * dialog on the phone (with the activity) and from KioskReleaseReceiver, the emergency exit from the PC.
+     */
+    static boolean release(Context c) {
+        if (!isOwner(c)) return false;
+        DevicePolicyManager d = dpm(c);
+        ComponentName admin = admin(c);
+        if (c instanceof Activity) {
+            try {
+                ((Activity) c).stopLockTask();
+            } catch (RuntimeException ignored) {
+            }
+        }
         try {
-            a.stopLockTask();
+            d.setLockTaskPackages(admin, new String[0]);   // also ends a running lock task mode
         } catch (RuntimeException ignored) {
         }
         try {
-            d.clearPackagePersistentPreferredActivities(admin, a.getPackageName());
-            a.getPackageManager().setComponentEnabledSetting(new ComponentName(a, "de.stefan.guckerl.KioskHome"),
+            d.clearPackagePersistentPreferredActivities(admin, c.getPackageName());
+            c.getPackageManager().setComponentEnabledSetting(new ComponentName(c, "de.stefan.guckerl.KioskHome"),
                     PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
             d.setKeyguardDisabled(admin, false);
             d.setStatusBarDisabled(admin, false);
-            d.setLockTaskPackages(admin, new String[0]);
             d.setPermissionPolicy(admin, DevicePolicyManager.PERMISSION_POLICY_PROMPT);
         } catch (RuntimeException ignored) {
         }
         try {
-            d.clearDeviceOwnerApp(a.getPackageName());
+            d.clearDeviceOwnerApp(c.getPackageName());
             return true;
         } catch (RuntimeException e) {
             return false;
