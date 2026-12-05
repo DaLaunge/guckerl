@@ -4,6 +4,14 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.27.2] - 2026-12-05
+
+### Changed
+- Windows helper: the orientation switch is always visible under the preview ("Ausrichtung": Auto, Quer sperren, Hochkant
+  sperren) instead of a drop-down in the tab "Bild". The locks ignore the phone's sensors completely (for the top view,
+  where the sensors do not clearly say upright or landscape). A second click on the portrait lock turns the picture the
+  other way round.
+
 ## [1.27.1] - 2026-12-05
 
 ### Fixed
