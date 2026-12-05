@@ -2493,6 +2493,18 @@ namespace GuckerlHelper
         }
     }
 
+    static class Ui
+    {
+        /// <summary>A check box whose text wraps inside the given width (an automatic size would cut the text off).</summary>
+        public static void FitCheck(CheckBox c, int width)
+        {
+            c.AutoSize = false;
+            int textH = TextRenderer.MeasureText(c.Text, c.Font, new Size(width - 24, 0),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height;
+            c.Size = new Size(width, Math.Max(c.Font.Height, textH) + 8);
+        }
+    }
+
     /// <summary>A panel that draws without flicker and fully again when its size changes.</summary>
     class BufferedPanel : Panel
     {
@@ -2559,13 +2571,15 @@ namespace GuckerlHelper
         }
     }
 
-    /// <summary>Window to change the settings of one phone from the PC: camera, resolution, frame rate, quality,
-    /// zoom, sound and stream on/off. The changes are collected and sent with OK; Abbrechen throws them away.
-    /// The window asks the phone every few seconds, so settings changed at the phone show up too (but never overwrite
-    /// what the user has just changed here).</summary>
-    class RemoteForm : Form
+    /// <summary>The settings of the selected phone (camera, resolution, frame rate, quality, screen, zoom, sound, stream)
+    /// as a tab of the main window. Every change goes to the phone at once, there is no OK. The panel asks the phone every
+    /// few seconds, so what is changed at the phone shows up here too (but never overwrites what the user has just
+    /// changed here: a control that was touched in the last seconds keeps its value).</summary>
+    class PhonePanel : TableLayoutPanel
     {
-        readonly Cam cam;
+        Cam cam;
+        public Action<Action> Post;             // runs something on the thread of the window
+        public bool Active;                     // the tab is shown: only then the phone is asked
         readonly Label status = new Label();
         readonly ComboBox cbCamera = new ComboBox();
         readonly ComboBox cbSize = new ComboBox();
@@ -2574,176 +2588,192 @@ namespace GuckerlHelper
         readonly ComboBox cbScreen = new ComboBox();
         readonly TrackBar zoom = new TrackBar();
         readonly Label zoomValue = new Label();
-        readonly TrackBar lens = new TrackBar();
-        readonly Label lensValue = new Label();
-        readonly ToolTip tips = new ToolTip();
         readonly CheckBox chkMute = new CheckBox();
         readonly CheckBox chkStream = new CheckBox();
         readonly CheckBox chkLevel = new CheckBox();
-        readonly Button ok = new Button();
-        readonly Button cancel = new Button();
         readonly Button reboot = new Button();
         readonly List<Control> inputs = new List<Control>();
-        readonly HashSet<string> dirty = new HashSet<string>();     // settings the user has changed in this window
-        readonly System.Windows.Forms.Timer poll = new System.Windows.Forms.Timer();
-        bool busy, sending;
+        readonly Dictionary<string, DateTime> touched = new Dictionary<string, DateTime>();
+        readonly System.Windows.Forms.Timer zoomTimer = new System.Windows.Forms.Timer();
+        readonly object sendLock = new object();
+        readonly Dictionary<string, string> pending = new Dictionary<string, string>();
+        bool sendRunning, busy, zoomDirty;
+        DateTime lastPoll = DateTime.MinValue, settleUntil = DateTime.MinValue;
         double zoomMin = 1, zoomMax = 1;
+        int generation;                         // grows with every change of the phone: late answers of the old one are ignored
+        int row;
 
-        public RemoteForm(Cam cam)
+        public PhonePanel()
         {
-            this.cam = cam;
-            Text = "Handy fernsteuern – " + cam.Name;
-            Font = new Font("Segoe UI", 10f);
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
-            MinimizeBox = false;
-            StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(500, 596);
-            Icon = MainForm.AppIcon();
+            ColumnCount = 2;
+            ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            Dock = DockStyle.Top;
+            AutoSize = true;
+            AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
-            status.SetBounds(16, 12, 468, 44);
+            status.AutoSize = true;
+            status.MaximumSize = new Size(370, 0);
             status.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
-            status.Text = "Verbinde mit dem Handy ...";
-            Controls.Add(status);
+            status.Text = "Wähle links in der Liste eine Kamera aus.";
+            status.ForeColor = Color.Gray;
+            AddWide(status, false);
 
-            AddRow("Kamera", cbCamera, 66);
-            AddRow("Auflösung", cbSize, 108);
-            AddRow("Kamera-Bildrate", cbFps, 150);
-            AddRow("Bildqualität", cbQuality, 192);
-            AddRow("Handy-Bildschirm", cbScreen, 234);
+            AddRow("Kamera", cbCamera);
+            AddRow("Auflösung", cbSize);
+            AddRow("Kamera-Bildrate", cbFps);
+            AddRow("Bildqualität", cbQuality);
+            AddRow("Handy-Bildschirm", cbScreen);
             cbFps.Items.Add("Bis 60 FPS (fällt bei wenig Licht auf 30)");
             cbFps.Items.Add("30 FPS (ruhig, auch bei wenig Licht)");
 
-            Label zl = new Label();
-            zl.Text = "Zoom";
-            zl.SetBounds(16, 280, 150, 24);
-            zl.TextAlign = ContentAlignment.MiddleLeft;
-            Controls.Add(zl);
             zoom.Minimum = 0;
             zoom.Maximum = 100;
             zoom.TickStyle = TickStyle.None;
             zoom.AutoSize = false;
-            zoom.SetBounds(166, 276, 258, 30);
-            Controls.Add(zoom);
+            zoom.Height = 30;
+            zoom.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            zoomValue.AutoSize = true;
+            zoomValue.Anchor = AnchorStyles.Left;
+            zoomValue.MinimumSize = new Size(52, 0);
+            TableLayoutPanel zp = new TableLayoutPanel();
+            zp.ColumnCount = 2;
+            zp.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            zp.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            zp.RowCount = 1;
+            zp.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            zp.AutoSize = true;
+            zp.Margin = new Padding(0);
+            zp.Controls.Add(zoom, 0, 0);
+            zp.Controls.Add(zoomValue, 1, 0);
             inputs.Add(zoom);
-            zoomValue.SetBounds(430, 280, 62, 24);
-            zoomValue.TextAlign = ContentAlignment.MiddleLeft;
-            Controls.Add(zoomValue);
-
-            // fisheye correction: done here in the PC program, so it works with every phone; not part of "OK", it acts at once
-            Label ll = new Label();
-            ll.Text = "Fischauge ausgleichen";
-            ll.SetBounds(16, 322, 150, 24);
-            ll.TextAlign = ContentAlignment.MiddleLeft;
-            Controls.Add(ll);
-            lens.Minimum = 0;
-            lens.Maximum = 100;
-            lens.TickStyle = TickStyle.None;
-            lens.AutoSize = false;
-            lens.SmallChange = 1;
-            lens.LargeChange = 10;
-            lens.SetBounds(166, 318, 258, 30);
-            lens.Value = cam.Lens;
-            lens.Scroll += delegate
-            {
-                cam.Lens = lens.Value;
-                Settings.SetLens(cam.Slug, lens.Value);
-                ShowLens();
-            };
-            Controls.Add(lens);
-            lensValue.SetBounds(430, 322, 62, 24);
-            lensValue.TextAlign = ContentAlignment.MiddleLeft;
-            Controls.Add(lensValue);
-            ShowLens();
-            tips.SetToolTip(lens, "Biegt die tonnenförmige Verzerrung einer Weitwinkelkamera gerade, im Bild für OBS und in der Vorschau. "
-                + "0 = aus. Wirkt sofort und gilt für diese Kamera. Nur mit \"Automatisch zwischen USB und WLAN umschalten\" im Hauptfenster.");
+            AddRow("Zoom", zp);
 
             chkMute.Text = "Ton stumm schalten";
-            chkMute.AutoSize = true;
-            chkMute.Location = new Point(166, 364);
-            Controls.Add(chkMute);
-            inputs.Add(chkMute);
             chkStream.Text = "Stream senden (aus = Bild pausiert)";
-            chkStream.AutoSize = true;
-            chkStream.Location = new Point(166, 396);
-            Controls.Add(chkStream);
-            inputs.Add(chkStream);
             chkLevel.Text = "Waagerechte Linie auf dem Handy-Bildschirm";
-            chkLevel.AutoSize = true;
-            chkLevel.Location = new Point(166, 428);
-            Controls.Add(chkLevel);
-            inputs.Add(chkLevel);
+            foreach (CheckBox c in new CheckBox[] { chkMute, chkStream, chkLevel })
+            {
+                c.Font = new Font("Segoe UI", 10f);
+                Ui.FitCheck(c, 360);
+                inputs.Add(c);
+                AddWide(c, false);
+            }
 
-            Label note = new Label();
-            note.ForeColor = Color.DimGray;
-            note.Font = new Font("Segoe UI", 9f);
-            note.Text = "Die Änderungen gelten erst mit OK, Abbrechen verwirft sie. Beim Wechsel von Kamera, Auflösung oder "
-                + "Bildrate steht das Bild kurz still. Das Handy muss offen sein und \"Fernsteuerung vom PC erlauben\" "
-                + "eingeschaltet haben. \"Handy neu starten\" geht nur bei Kiosk-Handys.";
-            note.SetBounds(16, 464, 468, 64);
-            Controls.Add(note);
-
-            ok.Text = "OK";
-            ok.SetBounds(270, 544, 100, 36);
-            ok.Click += delegate { Commit(); };
-            Controls.Add(ok);
-            cancel.Text = "Abbrechen";
-            cancel.SetBounds(384, 544, 100, 36);
-            cancel.Click += delegate { Close(); };
-            Controls.Add(cancel);
-            AcceptButton = ok;
-            CancelButton = cancel;
-
-            // acts at once (after a question), not with OK; only kiosk phones allow it
             reboot.Text = "Handy neu starten …";
-            reboot.SetBounds(16, 544, 190, 36);
+            reboot.AutoSize = true;
+            reboot.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            reboot.Padding = new Padding(8, 2, 8, 2);
             reboot.Enabled = false;
             reboot.Click += delegate { Reboot(); };
-            Controls.Add(reboot);
+            AddWide(reboot, false);
+            RowCount = row;
 
-            // a change only marks the setting; nothing is sent before OK
-            cbCamera.SelectionChangeCommitted += delegate { dirty.Add("camera"); };
-            cbSize.SelectionChangeCommitted += delegate { dirty.Add("size"); };
-            cbFps.SelectionChangeCommitted += delegate { dirty.Add("camfps"); };
-            cbQuality.SelectionChangeCommitted += delegate { dirty.Add("quality"); };
-            cbScreen.SelectionChangeCommitted += delegate { dirty.Add("screen"); };
-            chkMute.Click += delegate { dirty.Add("mute"); };
-            chkStream.Click += delegate { dirty.Add("stream"); };
-            chkLevel.Click += delegate { dirty.Add("level"); };
+            cbCamera.SelectionChangeCommitted += delegate
+            {
+                if (cbCamera.SelectedIndex < 0) return;
+                Touch("camera");
+                touched.Remove("size");
+                touched.Remove("zoom");
+                settleUntil = DateTime.Now.AddSeconds(3);
+                cbSize.Enabled = false;
+                zoom.Enabled = false;
+                Say("Kamera wird gewechselt …", Color.DimGray);
+                Queue("camera", cbCamera.SelectedIndex.ToString());
+            };
+            cbSize.SelectionChangeCommitted += delegate
+            {
+                if (cbSize.SelectedIndex < 0) return;
+                Touch("size");
+                Queue("size", cbSize.SelectedIndex.ToString());
+            };
+            cbFps.SelectionChangeCommitted += delegate
+            {
+                Touch("camfps");
+                Queue("camfps", cbFps.SelectedIndex == 0 ? "60" : "30");
+            };
+            cbQuality.SelectionChangeCommitted += delegate
+            {
+                if (cbQuality.SelectedIndex < 0) return;
+                Touch("quality");
+                Queue("quality", cbQuality.SelectedIndex.ToString());
+            };
+            cbScreen.SelectionChangeCommitted += delegate
+            {
+                if (cbScreen.SelectedIndex < 0) return;
+                Touch("screen");
+                Queue("screen", cbScreen.SelectedIndex.ToString());
+            };
+            chkMute.Click += delegate { Touch("mute"); Queue("mute", chkMute.Checked ? "1" : "0"); };
+            chkStream.Click += delegate { Touch("stream"); Queue("stream", chkStream.Checked ? "1" : "0"); };
+            chkLevel.Click += delegate { Touch("level"); Queue("level", chkLevel.Checked ? "1" : "0"); };
+
+            // the zoom is sent while the slider is dragged, but at most about seven times a second
+            zoomTimer.Interval = 150;
+            zoomTimer.Tick += delegate
+            {
+                if (zoomDirty)
+                {
+                    zoomDirty = false;
+                    Queue("zoom", ZoomValue().ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+                }
+                else zoomTimer.Stop();
+            };
             zoom.Scroll += delegate
             {
-                dirty.Add("zoom");
+                Touch("zoom");
                 ShowZoom();
+                zoomDirty = true;
+                if (!zoomTimer.Enabled) zoomTimer.Start();
             };
 
             SetInputs(false);
-            poll.Interval = 3000;
-            poll.Tick += delegate { Refresh_(); };
-            poll.Start();
-            Refresh_();
+            ShowZoom();
         }
 
-        void AddRow(string label, ComboBox box, int y)
+        void AddRow(string label, Control c)
         {
             Label l = new Label();
             l.Text = label;
-            l.SetBounds(16, y + 2, 146, 26);
-            l.TextAlign = ContentAlignment.MiddleLeft;
-            Controls.Add(l);
-            box.DropDownStyle = ComboBoxStyle.DropDownList;
-            box.SetBounds(166, y, 318, 28);
-            Controls.Add(box);
-            inputs.Add(box);
+            l.AutoSize = true;
+            l.Anchor = AnchorStyles.Left;
+            l.Margin = new Padding(3, 4, 10, 4);
+            Controls.Add(l, 0, row);
+            ComboBox box = c as ComboBox;
+            if (box != null)
+            {
+                box.DropDownStyle = ComboBoxStyle.DropDownList;
+                box.DropDownWidth = 380;
+                inputs.Add(box);
+            }
+            c.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            c.Margin = new Padding(3, 2, 3, 2);
+            Controls.Add(c, 1, row);
+            RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            row++;
+        }
+
+        void AddWide(Control c, bool stretch)
+        {
+            c.Anchor = stretch ? AnchorStyles.Left | AnchorStyles.Right : AnchorStyles.Left;
+            c.Margin = new Padding(3, 2, 3, 2);
+            Controls.Add(c, 0, row);
+            SetColumnSpan(c, 2);
+            RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            row++;
+        }
+
+        void Touch(string key) { touched[key] = DateTime.Now; }
+
+        bool Fresh(string key)
+        {
+            DateTime t;
+            return touched.TryGetValue(key, out t) && (DateTime.Now - t).TotalSeconds < 4;
         }
 
         double ZoomValue()
         {
             return zoomMin + (zoomMax - zoomMin) * zoom.Value / 100.0;
-        }
-
-        void ShowLens()
-        {
-            lensValue.Text = lens.Value == 0 ? "aus" : lens.Value + " %";
         }
 
         void ShowZoom()
@@ -2757,120 +2787,138 @@ namespace GuckerlHelper
             if (!on) reboot.Enabled = false;
         }
 
-        void Reboot()
-        {
-            if (sending) return;
-            if (MessageBox.Show(this, "Das Handy \"" + cam.Name + "\" jetzt neu starten?\nDas Bild fällt für etwa ein bis zwei Minuten aus. "
-                + "Noch nicht mit OK gesendete Änderungen gehen verloren.", "Handy neu starten", MessageBoxButtons.YesNo,
-                MessageBoxIcon.Question) != DialogResult.Yes) return;
-            sending = true;
-            SetInputs(false);
-            ok.Enabled = false;
-            cancel.Enabled = false;
-            Say("Sende den Neustart an das Handy ...", Color.DimGray);
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string answer = PhoneControl.Request(cam, "POST", "/control/set?reboot=1");
-                try { BeginInvoke(new Action(delegate { RebootSent(answer); })); } catch (Exception) { }
-            });
-        }
-
-        void RebootSent(string answer)
-        {
-            if (IsDisposed) return;
-            sending = false;
-            ok.Enabled = true;
-            cancel.Enabled = true;
-            if (answer != null && answer.StartsWith("enabled=1"))
-            {
-                poll.Stop();
-                MessageBox.Show(this, "Das Handy startet neu. Es erscheint nach etwa ein bis zwei Minuten wieder in der Liste.",
-                    "Handy neu starten", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                Close();
-                return;
-            }
-            Say("Der Neustart konnte nicht gesendet werden.", Color.DarkRed);
-        }
-
-        /// <summary>OK: sends everything that was changed in one go, then closes the window.</summary>
-        void Commit()
-        {
-            if (sending) return;
-            if (dirty.Count == 0) { Close(); return; }
-            bool cameraChanged = dirty.Contains("camera") && cbCamera.SelectedIndex >= 0;
-            List<string> parts = new List<string>();
-            if (cameraChanged) parts.Add("camera=" + cbCamera.SelectedIndex);
-            // the list of resolutions belongs to the old camera: after a camera change the phone chooses by itself
-            if (!cameraChanged && dirty.Contains("size") && cbSize.SelectedIndex >= 0) parts.Add("size=" + cbSize.SelectedIndex);
-            if (dirty.Contains("camfps")) parts.Add("camfps=" + (cbFps.SelectedIndex == 0 ? 60 : 30));
-            if (dirty.Contains("quality") && cbQuality.SelectedIndex >= 0) parts.Add("quality=" + cbQuality.SelectedIndex);
-            if (dirty.Contains("screen") && cbScreen.SelectedIndex >= 0) parts.Add("screen=" + cbScreen.SelectedIndex);
-            if (dirty.Contains("mute")) parts.Add("mute=" + (chkMute.Checked ? 1 : 0));
-            if (dirty.Contains("stream")) parts.Add("stream=" + (chkStream.Checked ? 1 : 0));
-            if (dirty.Contains("level")) parts.Add("level=" + (chkLevel.Checked ? 1 : 0));
-            string zoomQuery = dirty.Contains("zoom")
-                ? "zoom=" + ZoomValue().ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : null;
-            string later = null;
-            if (zoomQuery != null)
-            {
-                if (cameraChanged) later = zoomQuery;       // the zoom range belongs to the new camera: after it has started
-                else parts.Add(zoomQuery);
-            }
-            string query = string.Join("&", parts.ToArray());
-
-            sending = true;
-            SetInputs(false);
-            ok.Enabled = false;
-            cancel.Enabled = false;
-            status.ForeColor = Color.DimGray;
-            status.Text = "Sende an das Handy ...";
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string answer = query.Length > 0 ? PhoneControl.Request(cam, "POST", "/control/set?" + query) : "enabled=1\n";
-                if (answer != null && answer.StartsWith("enabled=1") && later != null)
-                {
-                    Thread.Sleep(1800);
-                    PhoneControl.Request(cam, "POST", "/control/set?" + later);
-                }
-                try { BeginInvoke(new Action(delegate { Done(answer); })); } catch (Exception) { }
-            });
-        }
-
-        void Done(string answer)
-        {
-            if (IsDisposed) return;
-            sending = false;
-            ok.Enabled = true;
-            cancel.Enabled = true;
-            if (answer == null || !answer.StartsWith("enabled=1"))
-            {
-                // keep the window open with the changes, so nothing is lost
-                SetInputs(true);
-                string reason = answer == null ? "Das Handy ist nicht erreichbar."
-                    : "Die Fernsteuerung ist am Handy ausgeschaltet.";
-                Say(reason + " Die Änderungen wurden nicht gesendet.", Color.DarkRed);
-                MessageBox.Show(this, reason + "\nDie Änderungen wurden nicht gesendet.", "Handy fernsteuern",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-            Close();
-        }
-
-        void Refresh_()
-        {
-            if (busy || sending) return;
-            busy = true;
-            ThreadPool.QueueUserWorkItem(delegate
-            {
-                string answer = PhoneControl.Request(cam, "GET", "/control/state");
-                try { BeginInvoke(new Action(delegate { busy = false; Apply(answer); })); } catch (Exception) { busy = false; }
-            });
-        }
-
         void Say(string text, Color color)
         {
             status.Text = text;
             status.ForeColor = color;
+        }
+
+        /// <summary>The phone that is shown here (null = none selected).</summary>
+        public void SetCam(Cam c)
+        {
+            if (c == cam) return;
+            cam = c;
+            generation++;
+            touched.Clear();
+            lock (sendLock) { pending.Clear(); }
+            zoomDirty = false;
+            zoomTimer.Stop();
+            lastPoll = DateTime.MinValue;
+            settleUntil = DateTime.MinValue;
+            foreach (ComboBox b in new ComboBox[] { cbCamera, cbSize, cbQuality, cbScreen }) { b.Items.Clear(); b.SelectedIndex = -1; }
+            cbFps.SelectedIndex = -1;
+            SetInputs(false);
+            if (c == null) Say("Wähle links in der Liste eine Kamera aus.", Color.Gray);
+            else Say("Verbinde mit dem Handy ...", Color.DimGray);
+        }
+
+        /// <summary>Called once a second by the window: asks the phone every three seconds while the tab is shown.</summary>
+        public void Tick()
+        {
+            if (cam == null || !Active || busy || sendRunning) return;
+            if ((DateTime.Now - lastPoll).TotalSeconds < 3) return;
+            Poll();
+        }
+
+        void Poll()
+        {
+            busy = true;
+            lastPoll = DateTime.Now;
+            int gen = generation;
+            Cam c = cam;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string answer = PhoneControl.Request(c, "GET", "/control/state");
+                Post(delegate
+                {
+                    busy = false;
+                    if (gen == generation) Apply(answer);
+                });
+            });
+        }
+
+        /// <summary>A change is sent at once; changes that come in while a request is on its way are sent together afterwards
+        /// (the last value of each setting wins).</summary>
+        void Queue(string key, string value)
+        {
+            if (cam == null) return;
+            lock (sendLock)
+            {
+                pending[key] = value;
+                if (sendRunning) return;
+                sendRunning = true;
+            }
+            int gen = generation;
+            ThreadPool.QueueUserWorkItem(delegate { SendLoop(gen); });
+        }
+
+        void SendLoop(int gen)
+        {
+            while (true)
+            {
+                string query;
+                Cam c = cam;
+                lock (sendLock)
+                {
+                    if (pending.Count == 0 || c == null) { pending.Clear(); sendRunning = false; return; }
+                    List<string> parts = new List<string>();
+                    foreach (KeyValuePair<string, string> kv in pending) parts.Add(kv.Key + "=" + kv.Value);
+                    pending.Clear();
+                    query = string.Join("&", parts.ToArray());
+                }
+                string answer = PhoneControl.Request(c, "POST", "/control/set?" + query);
+                int g = gen;
+                Post(delegate { SendDone(g, answer, query); });
+            }
+        }
+
+        void SendDone(int gen, string answer, string query)
+        {
+            if (IsDisposed || gen != generation) return;
+            if (answer == null)
+            {
+                Say("Das Handy ist nicht erreichbar. Die Änderung wurde nicht gesendet.", Color.DarkRed);
+                return;
+            }
+            if (!answer.StartsWith("enabled=1"))
+            {
+                Say("Die Fernsteuerung ist am Handy ausgeschaltet.", Color.DarkOrange);
+                return;
+            }
+            Say("Gesendet.", Color.DarkGreen);
+            // look at what the phone really did: soon, after a camera change only when it has restarted
+            lastPoll = query.Contains("camera=") ? DateTime.Now : DateTime.Now.AddSeconds(-2);
+        }
+
+        void Reboot()
+        {
+            if (cam == null) return;
+            Form owner = FindForm();
+            if (MessageBox.Show(owner, "Das Handy \"" + cam.Name + "\" jetzt neu starten?\nDas Bild fällt für etwa ein bis zwei Minuten aus.",
+                "Handy neu starten", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            Say("Sende den Neustart an das Handy ...", Color.DimGray);
+            SetInputs(false);
+            Cam c = cam;
+            int gen = generation;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string answer = PhoneControl.Request(c, "POST", "/control/set?reboot=1");
+                Post(delegate
+                {
+                    if (IsDisposed || gen != generation) return;
+                    if (answer != null && answer.StartsWith("enabled=1"))
+                    {
+                        settleUntil = DateTime.Now.AddSeconds(120);
+                        lastPoll = DateTime.Now.AddSeconds(117);
+                        Say("Das Handy startet neu. Es erscheint nach ein bis zwei Minuten wieder.", Color.DarkGreen);
+                    }
+                    else
+                    {
+                        Say("Der Neustart konnte nicht gesendet werden.", Color.DarkRed);
+                        lastPoll = DateTime.MinValue;
+                    }
+                });
+            });
         }
 
         static void Fill(ComboBox box, string list, int index)
@@ -2897,7 +2945,8 @@ namespace GuckerlHelper
 
         void Apply(string text)
         {
-            if (IsDisposed || sending) return;
+            if (IsDisposed || sendRunning) return;
+            if (DateTime.Now < settleUntil) return;         // the phone is restarting its camera
             if (text == null)
             {
                 Say("Das Handy ist nicht erreichbar.", Color.DarkRed);
@@ -2925,24 +2974,26 @@ namespace GuckerlHelper
             else Say("Verbunden mit " + who + " (App " + ver + ")", Color.DarkGreen);
             SetInputs(true);
             reboot.Enabled = IntOf(d, "canreboot", 0) == 1;
-            // only what the user has not touched is taken over from the phone
-            if (!dirty.Contains("camera")) Fill(cbCamera, d.ContainsKey("cameras") ? d["cameras"] : "", IntOf(d, "camera", -1));
-            if (!dirty.Contains("size") && !dirty.Contains("camera")) Fill(cbSize, d.ContainsKey("sizes") ? d["sizes"] : "", IntOf(d, "size", -1));
-            if (!dirty.Contains("quality")) Fill(cbQuality, d.ContainsKey("qualities") ? d["qualities"] : "", IntOf(d, "quality", -1));
-            if (!dirty.Contains("screen")) Fill(cbScreen, d.ContainsKey("screens") ? d["screens"] : "", IntOf(d, "screen", -1));
-            if (!dirty.Contains("camfps") && !cbFps.DroppedDown)
+            // only what the user has not touched just now is taken over from the phone
+            if (!Fresh("camera")) Fill(cbCamera, d.ContainsKey("cameras") ? d["cameras"] : "", IntOf(d, "camera", -1));
+            if (!Fresh("size") && !Fresh("camera")) Fill(cbSize, d.ContainsKey("sizes") ? d["sizes"] : "", IntOf(d, "size", -1));
+            if (!Fresh("quality")) Fill(cbQuality, d.ContainsKey("qualities") ? d["qualities"] : "", IntOf(d, "quality", -1));
+            if (!Fresh("screen")) Fill(cbScreen, d.ContainsKey("screens") ? d["screens"] : "", IntOf(d, "screen", -1));
+            if (!Fresh("camfps") && !cbFps.DroppedDown)
             {
                 int fi = IntOf(d, "camfps", 60) >= 60 ? 0 : 1;
                 if (cbFps.SelectedIndex != fi) cbFps.SelectedIndex = fi;
             }
-            if (!dirty.Contains("mute")) chkMute.Checked = IntOf(d, "muted", 0) != 0;
-            if (!dirty.Contains("stream")) chkStream.Checked = IntOf(d, "streaming", 1) != 0;
-            if (!dirty.Contains("level")) chkLevel.Checked = IntOf(d, "level", 0) != 0;
+            if (!Fresh("mute")) chkMute.Checked = IntOf(d, "muted", 0) != 0;
+            if (!Fresh("stream")) chkStream.Checked = IntOf(d, "streaming", 1) != 0;
+            if (!Fresh("level")) chkLevel.Checked = IntOf(d, "level", 0) != 0;
             double zmin = 1, zmax = 1, zcur = 1;
-            double.TryParse(d.ContainsKey("minzoom") ? d["minzoom"] : "1", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out zmin);
-            double.TryParse(d.ContainsKey("maxzoom") ? d["maxzoom"] : "1", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out zmax);
-            double.TryParse(d.ContainsKey("zoom") ? d["zoom"] : "1", System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out zcur);
-            if (!dirty.Contains("zoom"))
+            System.Globalization.NumberStyles f = System.Globalization.NumberStyles.Float;
+            System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
+            double.TryParse(d.ContainsKey("minzoom") ? d["minzoom"] : "1", f, inv, out zmin);
+            double.TryParse(d.ContainsKey("maxzoom") ? d["maxzoom"] : "1", f, inv, out zmax);
+            double.TryParse(d.ContainsKey("zoom") ? d["zoom"] : "1", f, inv, out zcur);
+            if (!Fresh("zoom"))
             {
                 zoomMin = zmin;
                 zoomMax = Math.Max(zmax, zmin);
@@ -2954,12 +3005,6 @@ namespace GuckerlHelper
                 }
                 ShowZoom();
             }
-        }
-
-        protected override void OnFormClosed(FormClosedEventArgs e)
-        {
-            poll.Stop();
-            base.OnFormClosed(e);
         }
     }
 
@@ -3642,9 +3687,16 @@ namespace GuckerlHelper
         Cam previewCam;
         CheckBox autoSwitch = new CheckBox();
         Button maxBtn = new Button();
-        Button remoteBtn = new Button();
+        TabControl tabs = new TabControl();
+        PhonePanel phone = new PhonePanel();
+        TabPage pageHandy, pageImage, pageView, pageObs, pageProg;
+        TrackBar lensSlider = new TrackBar();
+        Label lensValue = new Label();
+        Button firewallBtn = new Button();
+        Button updateBtn = new Button();
+        Cam lensCam;
+        const int TabsH = 430;
         readonly Button kioskBtn = new Button();
-        readonly Dictionary<string, RemoteForm> remotes = new Dictionary<string, RemoteForm>();
         CheckBox gridCheck = new CheckBox();
         CheckBox levelCheck = new CheckBox();
         ToolTip tips = new ToolTip();
@@ -3653,7 +3705,7 @@ namespace GuckerlHelper
         int baseClientW = -1;
         int lastAutoH = -1;
         bool inLayout;
-        const int PicMinH = 169;
+        const int PicMinH = 130;
         const int ListMinH = 140;
         bool versionMismatch;
         string mismatchNames = "";
@@ -3688,7 +3740,7 @@ namespace GuckerlHelper
         {
             this.startHidden = startHidden;
             Text = "Guckerl Helper " + (Hub.VersionFits("0.0") == 0 ? "(Entwicklung)" : Hub.HelperVersion);
-            ClientSize = new Size(1130, 540);
+            ClientSize = new Size(1230, 760);
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = true;
             DoubleBuffered = true;
@@ -3744,16 +3796,9 @@ namespace GuckerlHelper
             copy.Click += delegate { CopySelected(); };
             Controls.Add(copy);
 
-            remoteBtn.Text = "Handy fernsteuern …";
-            remoteBtn.SetBounds(210, 480, 184, 40);
             kioskBtn.Text = "Kiosk einrichten …";
-            kioskBtn.SetBounds(406, 480, 184, 40);
             kioskBtn.Click += delegate { OpenKioskSetup(); };
-            Controls.Add(kioskBtn);
             tips.SetToolTip(kioskBtn, "Ein Handy, das nur als Webcam dient, als Kiosk einrichten oder den Kiosk wieder aufheben");
-            remoteBtn.Click += delegate { OpenSelectedRemote(); };
-            Controls.Add(remoteBtn);
-            tips.SetToolTip(remoteBtn, "Kamera, Auflösung, Bildrate, Qualität, Zoom und Ton des gewählten Handys vom PC aus ändern");
 
             auto.Text = "Beim Windows-Start automatisch starten";
             auto.AutoSize = true;
@@ -3987,6 +4032,8 @@ namespace GuckerlHelper
             notice.Visible = false;
             Controls.Add(notice);
 
+            BuildTabs();
+
             tray.Icon = AppIcon();
             this.Icon = tray.Icon;
             tray.Text = "Guckerl Helper";
@@ -4021,6 +4068,240 @@ namespace GuckerlHelper
             }
             catch (Exception) { }
             return SystemIcons.Application;
+        }
+
+        // ---------- the tabs on the right: Handy, Bild, OBS, Programm ----------
+
+        static TabPage NewPage(string title)
+        {
+            TabPage p = new TabPage(title);
+            p.UseVisualStyleBackColor = true;
+            p.AutoScroll = true;
+            p.Padding = new Padding(8);
+            return p;
+        }
+
+        static TableLayoutPanel Column()
+        {
+            TableLayoutPanel t = new TableLayoutPanel();
+            t.ColumnCount = 1;
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            t.Dock = DockStyle.Top;
+            t.AutoSize = true;
+            t.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            return t;
+        }
+
+        static void AddTo(TableLayoutPanel t, Control c, bool stretch)
+        {
+            c.Anchor = stretch ? AnchorStyles.Left | AnchorStyles.Right : AnchorStyles.Left;
+            if (c.Margin == new Padding(3)) c.Margin = new Padding(3, 4, 3, 4);
+            t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            t.RowCount = t.RowStyles.Count;
+            t.Controls.Add(c, 0, t.RowStyles.Count - 1);
+        }
+
+        static Label Head(string text, bool first)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
+            l.Margin = new Padding(3, first ? 2 : 14, 3, 4);
+            return l;
+        }
+
+        static Label Note(string text)
+        {
+            Label l = new Label();
+            l.Text = text;
+            l.AutoSize = true;
+            l.MaximumSize = new Size(370, 0);
+            l.ForeColor = Color.DimGray;
+            l.Font = new Font("Segoe UI", 9f);
+            return l;
+        }
+
+        /// <summary>A slider that takes the width and a value next to it.</summary>
+        static Control Pair(Control fill, Control right)
+        {
+            TableLayoutPanel t = new TableLayoutPanel();
+            t.ColumnCount = 2;
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            t.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            t.RowCount = 1;
+            t.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            t.AutoSize = true;
+            t.Margin = new Padding(0);
+            fill.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            right.Anchor = AnchorStyles.Left;
+            t.Controls.Add(fill, 0, 0);
+            t.Controls.Add(right, 1, 0);
+            return t;
+        }
+
+        static FlowLayoutPanel Inline(params Control[] cs)
+        {
+            FlowLayoutPanel f = new FlowLayoutPanel();
+            f.AutoSize = true;
+            f.WrapContents = false;
+            f.FlowDirection = FlowDirection.LeftToRight;
+            f.Margin = new Padding(0);
+            f.Controls.AddRange(cs);
+            return f;
+        }
+
+        static void StyleButton(Button b)
+        {
+            b.AutoSize = true;
+            b.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            b.Padding = new Padding(10, 3, 10, 3);
+        }
+
+        static void Wrap(Control c)
+        {
+            c.AutoSize = true;
+            c.MaximumSize = new Size(370, 0);
+        }
+
+        void BuildTabs()
+        {
+            tabs.Font = new Font("Segoe UI", 10f);
+            tabs.SetBounds(814, 300, 400, TabsH);
+            pageHandy = NewPage("Handy");
+            pageImage = NewPage("Bild");
+            pageView = NewPage("Vorschau");
+            pageObs = NewPage("OBS");
+            pageProg = NewPage("Programm");
+            tabs.TabPages.AddRange(new TabPage[] { pageHandy, pageImage, pageView, pageObs, pageProg });
+            Controls.Add(tabs);
+
+            // Handy: all settings of the phone, sent at once
+            phone.Post = delegate(Action a) { try { BeginInvoke(a); } catch (Exception) { } };
+            pageHandy.Controls.Add(phone);
+
+            // Bild: what is done to the picture on the PC
+            TableLayoutPanel b = Column();
+            pageImage.Controls.Add(b);
+            AddTo(b, Head("Bild für OBS", true), false);
+            Label lt = new Label();
+            lt.Text = "Fischauge ausgleichen (gewählte Kamera):";
+            Wrap(lt);
+            AddTo(b, lt, false);
+            lensSlider.Minimum = 0;
+            lensSlider.Maximum = 100;
+            lensSlider.TickStyle = TickStyle.None;
+            lensSlider.AutoSize = false;
+            lensSlider.Height = 30;
+            lensSlider.SmallChange = 1;
+            lensSlider.LargeChange = 10;
+            lensSlider.Enabled = false;
+            lensSlider.Scroll += delegate
+            {
+                Cam c = SelectedCam();
+                if (c == null) return;
+                c.Lens = lensSlider.Value;
+                Settings.SetLens(c.Slug, c.Lens);
+                ShowLens();
+            };
+            lensValue.AutoSize = true;
+            lensValue.MinimumSize = new Size(52, 0);
+            ShowLens();
+            AddTo(b, Pair(lensSlider, lensValue), true);
+            AddTo(b, Note("Biegt die tonnenförmige Verzerrung einer Weitwinkelkamera gerade, im Bild für OBS und in der Vorschau. "
+                + "0 = aus. Wirkt sofort und nur mit der automatischen USB/WLAN-Umschaltung (Reiter OBS)."), false);
+            tips.SetToolTip(lensSlider, "Bei leichter Verzerrung meist 20 bis 40 %. Die Ecken werden dabei ein wenig abgeschnitten.");
+
+            AddTo(b, Head("Hilfslinien in der Vorschau", false), false);
+            Ui.FitCheck(gridCheck, 360);
+            AddTo(b, gridCheck, false);
+            Ui.FitCheck(levelCheck, 360);
+            AddTo(b, levelCheck, false);
+            AddTo(b, Note("Nur im Hilfsprogramm, nicht im Bild für OBS."), false);
+
+            // Vorschau: the picture in this window
+            TableLayoutPanel v = Column();
+            pageView.Controls.Add(v);
+            AddTo(v, Head("Vorschau in diesem Fenster", true), false);
+            Ui.FitCheck(previewCheck, 360);
+            AddTo(v, previewCheck, false);
+            fpsLabel.AutoSize = true;
+            fpsLabel.Margin = new Padding(0, 6, 0, 0);
+            fpsUnit.AutoSize = true;
+            fpsUnit.Margin = new Padding(0, 6, 0, 0);
+            fpsBox.Margin = new Padding(3, 2, 3, 2);
+            AddTo(v, Inline(fpsLabel, fpsBox, fpsUnit), false);
+            AddTo(v, fpsSlider, true);
+            previewNote.SetBounds(0, 0, 100, 20);
+            previewNote.Margin = new Padding(3);
+            previewNote.Font = new Font("Segoe UI", 9f);
+            Wrap(previewNote);
+            AddTo(v, previewNote, false);
+
+            // OBS: how the picture and the sound get to OBS
+            TableLayoutPanel o = Column();
+            pageObs.Controls.Add(o);
+            AddTo(o, Head("Pausen im Bild ausgleichen", true), false);
+            smoothLabel.AutoSize = true;
+            smoothLabel.Margin = new Padding(0, 6, 0, 0);
+            smoothUnit.AutoSize = true;
+            smoothUnit.Margin = new Padding(0, 6, 0, 0);
+            smoothBox.Margin = new Padding(3, 2, 3, 2);
+            AddTo(o, Inline(smoothLabel, smoothBox, smoothUnit), false);
+            AddTo(o, smoothSlider, true);
+            smoothNote.Margin = new Padding(3);
+            Wrap(smoothNote);
+            AddTo(o, smoothNote, false);
+            AddTo(o, Head("Verbindung", false), false);
+            Ui.FitCheck(autoSwitch, 360);
+            AddTo(o, autoSwitch, false);
+            AddTo(o, Note("Mit der Umschaltung bekommt OBS Bild und Ton über dieses Programm. Nur dann wirken Glättung, "
+                + "Fischauge-Ausgleich und der kurze Ton-Puffer."), false);
+
+            // Programm: the program itself
+            TableLayoutPanel p = Column();
+            pageProg.Controls.Add(p);
+            AddTo(p, Head("Guckerl Helper " + Hub.HelperVersion, true), false);
+            Ui.FitCheck(auto, 360);
+            AddTo(p, auto, false);
+            StyleButton(kioskBtn);
+            AddTo(p, kioskBtn, false);
+            firewallBtn.Text = "Firewall prüfen und freigeben …";
+            StyleButton(firewallBtn);
+            firewallBtn.Click += delegate { CheckFirewall(false); };
+            AddTo(p, firewallBtn, false);
+            updateBtn.Text = "Update-Ordner für Handys öffnen";
+            StyleButton(updateBtn);
+            updateBtn.Click += delegate
+            {
+                try { Process.Start("explorer.exe", "\"" + UpdateServer.Dir + "\""); } catch (Exception) { }
+            };
+            AddTo(p, updateBtn, false);
+            AddTo(p, Note("Kiosk: ein Handy, das nur als Webcam dient. Firewall: falls die Handys das Programm nicht finden. "
+                + "Update-Ordner: von dort aktualisieren sich Kiosk-Handys selbst."), false);
+
+            tabs.SelectedIndexChanged += delegate { SyncTabs(); };
+        }
+
+        void ShowLens()
+        {
+            lensValue.Text = lensSlider.Value == 0 ? "aus" : lensSlider.Value + " %";
+        }
+
+        /// <summary>Once a second: the tabs follow the phone that is selected in the list.</summary>
+        void SyncTabs()
+        {
+            Cam sc = SelectedCam();
+            if (sc != lensCam)
+            {
+                lensCam = sc;
+                lensSlider.Enabled = sc != null;
+                lensSlider.Value = sc != null ? sc.Lens : 0;
+                ShowLens();
+            }
+            phone.SetCam(sc);
+            phone.Active = Visible && WindowState != FormWindowState.Minimized && tabs.SelectedTab == pageHandy;
+            phone.Tick();
         }
 
         Cam SelectedCam()
@@ -4058,40 +4339,13 @@ namespace GuckerlHelper
             OpenViewer(cam);
         }
 
-        void OpenSelectedRemote()
+        /// <summary>Shows the settings of a phone: selects it in the list and opens the tab "Handy".</summary>
+        void ShowPhoneTab(Cam cam)
         {
-            Cam cam = SelectedCam();
-            if (cam == null)
-            {
-                lock (Hub.Cams)
-                {
-                    if (Hub.Cams.Count == 1)
-                        foreach (Cam c in Hub.Cams.Values) cam = c;
-                }
-            }
-            if (cam == null)
-            {
-                MessageBox.Show(this, "Wähle zuerst in der Liste ein Handy aus.", "Handy fernsteuern",
-                    MessageBoxButtons.OK, MessageBoxIcon.Information);
-                return;
-            }
-            OpenRemote(cam);
-        }
-
-        void OpenRemote(Cam cam)
-        {
-            string key = cam.Slug;
-            RemoteForm r;
-            if (remotes.TryGetValue(key, out r) && !r.IsDisposed)
-            {
-                if (r.WindowState == FormWindowState.Minimized) r.WindowState = FormWindowState.Normal;
-                r.Activate();
-                return;
-            }
-            r = new RemoteForm(cam);
-            remotes[key] = r;
-            r.FormClosed += delegate { remotes.Remove(key); };
-            r.Show();
+            ShowWindow();
+            for (int i = 0; i < list.Items.Count; i++)
+                if ((string)list.Items[i].Tag == cam.Slug) list.Items[i].Selected = true;
+            tabs.SelectedTab = pageHandy;
         }
 
         void OpenViewer(Cam cam)
@@ -4105,7 +4359,7 @@ namespace GuckerlHelper
                 return;
             }
             v = new ViewerForm(cam.Name, ViewerUrl(cam));
-            v.OpenRemote = delegate { OpenRemote(cam); };
+            v.OpenRemote = delegate { ShowPhoneTab(cam); };
             viewers[key] = v;
             viewerCams[key] = cam;
             v.FormClosed += delegate { viewers.Remove(key); viewerCams.Remove(key); };
@@ -4142,24 +4396,18 @@ namespace GuckerlHelper
             {
                 if (baseClientW < 0) baseClientW = ClientSize.Width;
                 int rx = pic.Left;
-                int margin = baseClientW - (rx + 300);
-                int rw = Math.Max(300, ClientSize.Width - rx - margin);
+                int margin = baseClientW - (rx + 400);
+                int rw = Math.Max(400, ClientSize.Width - rx - margin);
                 previewTitle.Width = rw;
                 pic.Width = rw;
                 previewStatus.Width = rw;
                 previewStats.Width = rw - 46;
                 previewHint.Width = rw;
-                previewNote.Width = rw;
-                autoSwitch.Width = rw;
-                gridCheck.Width = rw;
-                levelCheck.Width = rw;
-                fpsSlider.Width = rw + 6;
-                smoothSlider.Width = rw + 6;
-                smoothNote.Width = rw;
+                tabs.Width = rw;
                 maxBtn.Left = rx + rw - maxBtn.Width;
 
                 LayoutRight();
-                int rightNeed = pic.Top + PicMinH + (auto.Bottom - pic.Bottom) + 10;
+                int rightNeed = pic.Top + PicMinH + (tabs.Bottom - pic.Bottom) + 10;
                 int msgH = notice.Visible ? notice.Height : (warn.Visible ? warn.Height : 0);
                 int leftNeed = list.Top + ListMinH + 12 + copy.Height + (msgH > 0 ? 10 + msgH : 0) + 10;
                 int minH = Math.Max(rightNeed, leftNeed);
@@ -4183,8 +4431,6 @@ namespace GuckerlHelper
                 {
                     copy.Top = list.Bottom + 12;
                     quit.Top = copy.Top;
-                    remoteBtn.Top = copy.Top;
-                    kioskBtn.Top = copy.Top;
                 }
                 if (notice.Visible && notice.Top != copy.Bottom + 10) notice.Top = copy.Bottom + 10;
                 else if (warn.Visible && warn.Top != copy.Bottom + 10) warn.Top = copy.Bottom + 10;
@@ -4215,10 +4461,6 @@ namespace GuckerlHelper
             foreach (ViewerForm v in new List<ViewerForm>(viewers.Values))
             {
                 try { v.Close(); } catch (Exception) { }
-            }
-            foreach (RemoteForm rf in new List<RemoteForm>(remotes.Values))
-            {
-                try { rf.Close(); } catch (Exception) { }
             }
             tray.Visible = false;
             Application.Exit();
@@ -4490,46 +4732,8 @@ namespace GuckerlHelper
             maxBtn.Top = previewStats.Top;
             previewHint.Height = previewHint.Font.Height + 4;                           // the line for the hint is always reserved
             previewHint.Top = previewStats.Bottom;
-            int y = previewHint.Bottom + 4;
-            // the input field sits right behind the label, the slider gets the full width below
-            // reads like one sentence: "Bildrate der Vorschau: [ 53 ] FPS", all centred on one line
-            Size noLimit = new Size(1000, 100);
-            TextFormatFlags tight = TextFormatFlags.NoPadding | TextFormatFlags.SingleLine;
-            int labelW = TextRenderer.MeasureText(fpsLabel.Text, fpsLabel.Font, noLimit, tight).Width;
-            int unitW = TextRenderer.MeasureText(fpsUnit.Text, fpsUnit.Font, noLimit, tight).Width;
-            int rowH = Math.Max(fpsLabel.Font.Height + 4, fpsBox.Height);
-            fpsLabel.SetBounds(fpsLabel.Left, y, labelW + 2, rowH);
-            fpsBox.Left = fpsLabel.Right + 2;
-            fpsBox.Top = y + (rowH - fpsBox.Height) / 2;
-            fpsUnit.SetBounds(fpsBox.Right + 2, y, unitW + 4, rowH);
-            fpsSlider.Top = y + rowH + 2;
-            previewNote.Top = fpsSlider.Bottom + 2;
-            int sy = previewNote.Bottom + 6;
-            int sLabelW = TextRenderer.MeasureText(smoothLabel.Text, smoothLabel.Font, noLimit, tight).Width;
-            int sUnitW = TextRenderer.MeasureText(smoothUnit.Text, smoothUnit.Font, noLimit, tight).Width;
-            int sRowH = Math.Max(smoothLabel.Font.Height + 4, smoothBox.Height);
-            smoothLabel.SetBounds(smoothLabel.Left, sy, sLabelW + 2, sRowH);
-            smoothBox.Left = smoothLabel.Right + 2;
-            smoothBox.Top = sy + (sRowH - smoothBox.Height) / 2;
-            smoothUnit.SetBounds(smoothBox.Right + 2, sy, sUnitW + 4, sRowH);
-            smoothSlider.Top = sy + sRowH + 2;
-            smoothNote.Height = 2 * smoothNote.Font.Height + 4;
-            smoothNote.Top = smoothSlider.Bottom + 2;
-            Size boxRoom = new Size(autoSwitch.Width - 24, 0);
-            TextFormatFlags wrapFlags = TextFormatFlags.WordBreak | TextFormatFlags.NoPadding;
-            int cy2 = smoothNote.Bottom + 10;
-            previewCheck.Top = cy2;
-            cy2 = previewCheck.Bottom + 6;
-            gridCheck.Top = cy2;
-            gridCheck.Height = TextRenderer.MeasureText(gridCheck.Text, gridCheck.Font, boxRoom, wrapFlags).Height + 6;
-            cy2 = gridCheck.Bottom + 6;
-            levelCheck.Top = cy2;
-            levelCheck.Height = TextRenderer.MeasureText(levelCheck.Text, levelCheck.Font, boxRoom, wrapFlags).Height + 6;
-            cy2 = levelCheck.Bottom + 6;
-            autoSwitch.Top = cy2;
-            autoSwitch.Height = TextRenderer.MeasureText(autoSwitch.Text, autoSwitch.Font, boxRoom, wrapFlags).Height + 6;
-            cy2 = autoSwitch.Bottom + 6;
-            auto.Top = cy2;
+            tabs.Top = previewHint.Bottom + 6;
+            tabs.Height = TabsH;
         }
 
         /// <summary>Checks every phone seen lately: does its app fit this program? Fills versionMismatch and mismatchNames.</summary>
@@ -4686,6 +4890,7 @@ namespace GuckerlHelper
 
             UpdateVersionInfo();
             UpdatePreview();
+            SyncTabs();
 
             warn.ForeColor = Color.DarkRed;
             warn.Text = Hub.HttpError != null ? "Webserver konnte nicht starten (Port " + Hub.HttpPort + "): " + Hub.HttpError
@@ -4746,6 +4951,8 @@ namespace GuckerlHelper
             bool headless = false;
             bool minimized = false;
             string smoothArg = null;
+            bool noNetwork = false;
+            int demoPort = 0;
             for (int i = 0; i < args.Length; i++)
             {
                 if (args[i] == "--headless") headless = true;
@@ -4765,6 +4972,8 @@ namespace GuckerlHelper
                     return;
                 }
                 else if (args[i] == "--volatile") Settings.Volatile = true;
+                else if (args[i] == "--no-network") noNetwork = true;                 // for tests: opens no port at all
+                else if (args[i] == "--demo" && i + 1 < args.Length) int.TryParse(args[i + 1], out demoPort);   // a pretend phone at 127.0.0.1:<port>
                 else if (args[i] == "--smooth" && i + 1 < args.Length) smoothArg = args[i + 1];
                 else if (args[i] == "--port" && i + 1 < args.Length) int.TryParse(args[i + 1], out Hub.HttpPort);
                 else if (args[i] == "--udp-port" && i + 1 < args.Length) int.TryParse(args[i + 1], out Hub.UdpPort);
@@ -4792,10 +5001,27 @@ namespace GuckerlHelper
                 if (smoothArg == "auto") Hub.SmoothAuto = true;
                 else { int ms; if (int.TryParse(smoothArg, out ms)) { Hub.SmoothAuto = false; Hub.SmoothMs = ms; } }
             }
-            Hub.StartUdp();
-            Hub.StartHttp();
-            UpdateServer.Start();
-            Hub.StartProbe();
+            if (!noNetwork)
+            {
+                Hub.StartUdp();
+                Hub.StartHttp();
+                UpdateServer.Start();
+                Hub.StartProbe();
+            }
+            if (demoPort > 0)
+            {
+                int dp = demoPort;
+                Thread demo = new Thread(delegate()
+                {
+                    while (true)
+                    {
+                        Hub.Register("Draufsicht", "127.0.0.1", dp, BuildInfo.Version);
+                        Thread.Sleep(2000);
+                    }
+                });
+                demo.IsBackground = true;
+                demo.Start();
+            }
             if (headless)
             {
                 Thread.Sleep(Timeout.Infinite);

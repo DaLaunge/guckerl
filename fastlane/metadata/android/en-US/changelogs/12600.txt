@@ -1,0 +1,1 @@
+Windows helper: all settings in one window with tabs, phone settings apply at once without OK.

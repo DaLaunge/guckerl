@@ -4,6 +4,22 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.26.0] - 2026-12-05
+
+### Changed
+- Windows helper: the settings of the selected camera are now tabs in the main window instead of separate windows:
+  "Handy" (camera, resolution, frame rate, quality, screen, zoom, sound, stream, restart), "Bild" (fisheye correction,
+  grid, level line), "Vorschau", "OBS" (smoothing, USB/WLAN switching) and "Programm" (autostart, kiosk setup, firewall,
+  update folder). The window "Handy fernsteuern" and its button are gone; the key C in the large preview opens the tab.
+- Phone settings act at once, without OK: every change is sent to the phone when it is made (the zoom while the slider
+  is dragged, at most about seven times a second). Changes made while a request is on its way are sent together afterwards.
+  Errors show in the status line of the tab instead of a message box. What was changed lately is not overwritten by the
+  phone's answers for four seconds; after a camera change the lists are read again when the phone has restarted its camera.
+
+### Added
+- Windows helper: the options `--no-network` (opens no port) and `--demo <port>` (a pretend phone at 127.0.0.1:<port>), to
+  test the window without a phone and without a firewall question.
+
 ## [1.25.0] - 2026-12-05
 
 ### Added

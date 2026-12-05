@@ -1,0 +1,1 @@
+Windows-Programm: alle Einstellungen in einem Fenster mit Reitern, Handy-Einstellungen wirken sofort ohne OK.
