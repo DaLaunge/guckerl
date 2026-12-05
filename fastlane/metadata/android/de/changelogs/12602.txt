@@ -1,0 +1,1 @@
+Windows-Programm: Das große Vorschaufenster bleibt nach dem Doppelklick im Vordergrund.

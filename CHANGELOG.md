@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.26.2] - 2026-12-05
+
+### Fixed
+- Windows helper: a double click on the preview opens the large preview window, and it now stays in front. Before,
+  the main window took the focus back at once and hid it.
+
 ## [1.26.1] - 2026-12-05
 
 ### Changed

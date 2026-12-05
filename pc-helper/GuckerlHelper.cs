@@ -3830,7 +3830,8 @@ namespace GuckerlHelper
             pic.SizeMode = PictureBoxSizeMode.Zoom;
             pic.BackColor = Color.Black;
             pic.SetBounds(814, 36, 300, 169);
-            pic.DoubleClick += delegate { OpenSelectedViewer(); };
+            // opened after the double click is over; otherwise the main window takes the focus back at once
+            pic.DoubleClick += delegate { BeginInvoke(new Action(OpenSelectedViewer)); };
             pic.Paint += delegate(object sender, PaintEventArgs e)
             {
                 if (Hub.GridOn) GridPainter.Draw(e.Graphics, GridPainter.ImageRect(pic));
@@ -4358,6 +4359,7 @@ namespace GuckerlHelper
             viewerCams[key] = cam;
             v.FormClosed += delegate { viewers.Remove(key); viewerCams.Remove(key); };
             v.Show();
+            v.Activate();
         }
 
         /// <summary>The stream address for a viewer window; the slider of the main window limits all windows together
