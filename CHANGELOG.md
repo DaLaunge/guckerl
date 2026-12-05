@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.26.3] - 2026-12-05
+
+### Fixed
+- Windows helper: the main window no longer pushes itself in front of other windows (the large preview, the tray menu).
+  Changing the window's minimum size and height activated it; this now happens without activating, and only when the
+  height really changes.
+
 ## [1.26.2] - 2026-12-05
 
 ### Fixed

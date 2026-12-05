@@ -4410,14 +4410,19 @@ namespace GuckerlHelper
                 int leftNeed = list.Top + ListMinH + 12 + copy.Height + (msgH > 0 ? 10 + msgH : 0) + 10;
                 int minH = Math.Max(rightNeed, leftNeed);
                 Size minSize = SizeFromClientSize(new Size(baseClientW, minH));
-                if (MinimumSize != minSize) MinimumSize = minSize;
+                minTrack = minSize;       // not MinimumSize: setting that activates the window and pushes it in front of the others
 
-                if (WindowState == FormWindowState.Normal
+                if (WindowState == FormWindowState.Normal && ClientSize.Height != minH
                     && (lastAutoH < 0 || ClientSize.Height == lastAutoH || ClientSize.Height < minH))
                 {
-                    ClientSize = new Size(ClientSize.Width, minH);
+                    Size outer = SizeFromClientSize(new Size(ClientSize.Width, minH));
+                    if (IsHandleCreated)
+                        SetWindowPos(Handle, IntPtr.Zero, 0, 0, outer.Width, outer.Height, 0x0002 | 0x0004 | 0x0010);   // no move, no z-order, no activation
+                    else
+                        ClientSize = new Size(ClientSize.Width, minH);
                     lastAutoH = minH;
                 }
+                if (ClientSize.Height == minH) lastAutoH = minH;
                 int extra = Math.Max(0, ClientSize.Height - minH);
                 int listH = ListMinH + extra + (minH - leftNeed);
                 if (list.Height != listH)
@@ -4490,6 +4495,21 @@ namespace GuckerlHelper
                 + "Das Programm startet unauffällig neben der Uhr. Du kannst das jederzeit mit dem Häkchen im Fenster ändern." + hint,
                 "Mit Windows starten?", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (r == DialogResult.Yes) auto.Checked = true;
+        }
+
+        [DllImport("user32.dll")]
+        static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+        Size minTrack = Size.Empty;
+
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg == 0x0024 && !minTrack.IsEmpty)        // WM_GETMINMAXINFO: the smallest size the user may drag to
+            {
+                Marshal.WriteInt32(m.LParam, 24, minTrack.Width);
+                Marshal.WriteInt32(m.LParam, 28, minTrack.Height);
+            }
         }
 
         void ShowWindow()
