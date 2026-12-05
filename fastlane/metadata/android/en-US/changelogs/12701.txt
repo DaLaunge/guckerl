@@ -1,0 +1,1 @@
+Phone screen in portrait: buttons at the bottom, menu above them, instead of pushed off the screen.

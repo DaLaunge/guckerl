@@ -158,6 +158,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private int camFpsCap = 60;
     private Button camFpsButton;
     private Button orientButton;
+    private FrameLayout.LayoutParams previewLp, menuLp, columnLp;
+    private LinearLayout buttonColumn;
     private int orientMode;      // how the phone's own screen turns: 0 landscape, 1 portrait, 2 follows the phone; the stream is not affected
     private final java.util.concurrent.atomic.AtomicInteger inflight = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.ExecutorService encoder = java.util.concurrent.Executors.newFixedThreadPool(ENCODERS, r -> {
@@ -341,6 +343,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
         plp.rightMargin = dp(96);
+        previewLp = plp;
         root.addView(previewBox, plp);
 
         // zoom is controlled by the gesture only; keep the state views detached
@@ -522,6 +525,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 Math.min(dp(340), Math.round(getResources().getDisplayMetrics().widthPixels * 0.5f)),
                 FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
         mlp.rightMargin = dp(100);
+        menuLp = mlp;
         root.addView(menuPanel, mlp);
 
         // the four always-visible buttons on the right
@@ -563,6 +567,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.END | Gravity.CENTER_VERTICAL);
         clp.rightMargin = dp(12);
+        columnLp = clp;
+        buttonColumn = column;
         root.addView(column, clp);
 
         flashView = new TextView(this);
@@ -606,6 +612,59 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
         applyScreenOn();
         setContentView(root);
+        arrangeForOrientation();
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        arrangeForOrientation();
+    }
+
+    /**
+     * Landscape: the four buttons sit in a column on the right, the menu slides in next to it. Portrait: the buttons sit
+     * in a row at the bottom and the menu opens above them over the whole width (the landscape layout would push the
+     * menu off the screen).
+     */
+    private void arrangeForOrientation() {
+        if (buttonColumn == null || previewLp == null) return;
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        boolean portrait = dm.heightPixels > dm.widthPixels;
+        buttonColumn.setOrientation(portrait ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        for (int i = 0; i < buttonColumn.getChildCount(); i++) {
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) buttonColumn.getChildAt(i).getLayoutParams();
+            lp.topMargin = lp.bottomMargin = portrait ? 0 : dp(5);
+            lp.leftMargin = lp.rightMargin = portrait ? dp(8) : 0;
+            buttonColumn.getChildAt(i).setLayoutParams(lp);
+        }
+        if (portrait) {
+            columnLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            columnLp.rightMargin = 0;
+            columnLp.bottomMargin = dp(12);
+            previewLp.rightMargin = 0;
+            previewLp.bottomMargin = dp(96);
+            menuLp.width = FrameLayout.LayoutParams.MATCH_PARENT;
+            menuLp.height = Math.round(dm.heightPixels * 0.6f);
+            menuLp.gravity = Gravity.BOTTOM;
+            menuLp.leftMargin = dp(8);
+            menuLp.rightMargin = dp(8);
+            menuLp.bottomMargin = dp(100);
+        } else {
+            columnLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+            columnLp.rightMargin = dp(12);
+            columnLp.bottomMargin = 0;
+            previewLp.rightMargin = dp(96);
+            previewLp.bottomMargin = 0;
+            menuLp.width = Math.min(dp(340), Math.round(dm.widthPixels * 0.5f));
+            menuLp.height = FrameLayout.LayoutParams.WRAP_CONTENT;
+            menuLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+            menuLp.leftMargin = 0;
+            menuLp.rightMargin = dp(100);
+            menuLp.bottomMargin = 0;
+        }
+        buttonColumn.setLayoutParams(columnLp);
+        previewBox.setLayoutParams(previewLp);
+        menuPanel.setLayoutParams(menuLp);
     }
 
     private static String hostOf(String name) {

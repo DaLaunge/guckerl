@@ -4,6 +4,13 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.27.1] - 2026-12-05
+
+### Fixed
+- App: the screen has its own layout for portrait now. The four buttons sit in a row at the bottom and the menu opens
+  above them over the whole width; before, the landscape layout was kept and the menu was pushed off the screen when
+  the phone turned (menu entry "Anzeige am Handy").
+
 ## [1.27.0] - 2026-12-05
 
 ### Added
