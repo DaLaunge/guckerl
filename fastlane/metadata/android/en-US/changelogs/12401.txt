@@ -1,0 +1,1 @@
+Sound in OBS no longer arrives seconds late: own player with a small buffer, the picture is held back to match.

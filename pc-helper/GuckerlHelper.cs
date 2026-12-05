@@ -160,6 +160,107 @@ namespace GuckerlHelper
         public static string HttpError;
         public static int Redirects;        // browser or media sources of OBS that connected (the preview does not count)
         public static bool DirectMode;      // true = redirect to the phone without switching (the old behaviour)
+        /// <summary>The sound in the page for OBS. An audio element buffers a live stream like a file (seconds, and it never
+        /// catches up again), so the page plays the sound itself with Web Audio and a small buffer of about 120 ms: what is
+        /// further ahead than that is dropped, so the delay cannot grow. AAC is decoded with WebCodecs; where that is not
+        /// available the audio element is the fallback. The whole text uses single quotes only (it sits in a C# string).</summary>
+        const string AudioScript = @"
+(function () {
+  var fb = document.getElementById('fb'), ctx = null, next = 0, lead = 0.12, started = false, dead = false;
+  function fallback() { if (dead) return; dead = true; fb.src = 'audio'; var p = fb.play(); if (p && p.catch) p.catch(function () {}); }
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!window.fetch || !AC || !window.ReadableStream) { fallback(); return; }
+  try { ctx = new AC({ sampleRate: 48000, latencyHint: 'interactive' }); } catch (e) { try { ctx = new AC(); } catch (e2) { fallback(); return; } }
+  function wake() { if (ctx.state !== 'running') ctx.resume(); }
+  ['click', 'keydown', 'touchstart'].forEach(function (n) { window.addEventListener(n, wake); });
+  wake();
+  function play(f, rate) {
+    var now = ctx.currentTime;
+    var keep = Math.floor((lead + 0.2) * rate);
+    if (f.length > keep) { f = f.subarray(f.length - keep); next = 0; }
+    if (next < now + 0.01) {
+      if (started && ctx.state === 'running') lead = Math.min(0.6, lead + 0.04);
+      next = now + lead;
+    } else if (next > now + lead + 0.2) {
+      return;
+    }
+    started = true;
+    var b = ctx.createBuffer(1, f.length, rate);
+    b.getChannelData(0).set(f);
+    var s = ctx.createBufferSource();
+    s.buffer = b; s.connect(ctx.destination); s.start(next);
+    next += b.duration;
+  }
+  function wav(rd) {
+    var head = new Uint8Array(44), hl = 0, carry = null, rate = 48000;
+    function pump() {
+      return rd.read().then(function (x) {
+        if (x.done) return;
+        var d = x.value, o = 0;
+        if (hl < 44) {
+          var n = Math.min(44 - hl, d.length);
+          head.set(d.subarray(0, n), hl); hl += n; o = n;
+          if (hl === 44) { rate = (head[24] | (head[25] << 8) | (head[26] << 16)) >>> 0; if (rate < 8000 || rate > 96000) rate = 48000; }
+        }
+        if (o < d.length) {
+          var rest = d.subarray(o);
+          if (carry) { var m = new Uint8Array(carry.length + rest.length); m.set(carry); m.set(rest, carry.length); rest = m; carry = null; }
+          var even = rest.length & ~1;
+          if (even < rest.length) carry = rest.slice(even);
+          if (even > 0) {
+            var i16 = new Int16Array(rest.slice(0, even).buffer), f = new Float32Array(i16.length);
+            for (var i = 0; i < i16.length; i++) f[i] = i16[i] / 32768;
+            play(f, rate);
+          }
+        }
+        return pump();
+      });
+    }
+    return pump();
+  }
+  var rates = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000];
+  function aac(rd) {
+    if (!window.AudioDecoder || !window.EncodedAudioChunk) { fallback(); return Promise.resolve(); }
+    var buf = new Uint8Array(0), t = 0, bad = false;
+    var dec = new AudioDecoder({
+      output: function (a) {
+        var f = new Float32Array(a.numberOfFrames), r = a.sampleRate;
+        a.copyTo(f, { planeIndex: 0, format: 'f32-planar' }); a.close(); play(f, r);
+      },
+      error: function () { bad = true; fallback(); }
+    });
+    dec.configure({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 1 });
+    function pump() {
+      return rd.read().then(function (x) {
+        if (x.done || bad) { try { dec.close(); } catch (e) {} return; }
+        var m = new Uint8Array(buf.length + x.value.length); m.set(buf); m.set(x.value, buf.length); buf = m;
+        var i = 0;
+        while (i + 7 <= buf.length) {
+          if (buf[i] !== 0xFF || (buf[i + 1] & 0xF0) !== 0xF0) { i++; continue; }
+          var len = ((buf[i + 3] & 3) << 11) | (buf[i + 4] << 3) | (buf[i + 5] >> 5);
+          if (len < 7) { i++; continue; }
+          if (i + len > buf.length) break;
+          var rt = rates[(buf[i + 2] >> 2) & 15] || 48000;
+          if (dec.decodeQueueSize < 30) dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: t, data: buf.slice(i, i + len) }));
+          t += 1024 * 1e6 / rt; i += len;
+        }
+        buf = buf.slice(i);
+        return pump();
+      });
+    }
+    return pump();
+  }
+  function start() {
+    if (dead) return;
+    fetch('audio', { cache: 'no-store' }).then(function (r) {
+      var type = (r.headers.get('content-type') || '').toLowerCase(), rd = r.body.getReader();
+      return (type.indexOf('aac') >= 0 ? aac(rd) : wav(rd));
+    }).catch(function () {}).then(function () { if (!dead) setTimeout(start, 1000); });
+  }
+  start();
+})();
+";
+
         public static volatile int SmoothMs;        // smoothing buffer for OBS (0 = off)
         public static volatile bool SmoothAuto;     // true: the buffer follows the pauses seen lately
         public static volatile bool GridOn;         // grid over the preview pictures
@@ -661,7 +762,7 @@ namespace GuckerlHelper
                     if (!preview) Interlocked.Increment(ref Redirects);
                     string page = "<!doctype html><meta charset=utf-8><title>" + WebUtility.HtmlEncode(cam.Name) + "</title>"
                         + "<body style='margin:0;background:#000'><img src='video' style='width:100vw;height:100vh;object-fit:contain'>"
-                        + "<audio src='audio' autoplay></audio></body>";
+                        + "<audio id='fb' autoplay></audio><script>" + AudioScript + "</script></body>";
                     Send(c, 200, "text/html; charset=utf-8", Encoding.UTF8.GetBytes(page));
                 }
                 else if (t == "/video")
@@ -922,6 +1023,17 @@ namespace GuckerlHelper
             return Hub.SmoothAuto ? AutoMs : Hub.SmoothMs;
         }
 
+        /// <summary>The page for OBS plays the sound with a buffer of about 120 ms plus the sound card's own delay. So that
+        /// the picture does not run ahead of the sound, it is held back by the same amount while someone listens.</summary>
+        const int AudioLeadMs = 150;
+
+        /// <summary>How long the picture is held back: the smoothing buffer, plus the lead of the sound when it is listened to.</summary>
+        int VideoDelay()
+        {
+            int d = Smooth();
+            return AudioViewers > 0 ? d + AudioLeadMs : d;
+        }
+
         /// <summary>Every second: the longest gap of that second; the auto buffer follows the worst of the last 30 s.</summary>
         void NoteGap(int maxGapMs, double intervalMs)
         {
@@ -953,7 +1065,7 @@ namespace GuckerlHelper
             long now = NowMs();
             lock (qLock)
             {
-                if (queue.Count == 0 && Smooth() <= 0)
+                if (queue.Count == 0 && VideoDelay() <= 0)
                 {
                     arrivals.Clear();
                     PublishNow(f);                  // smoothing is off: straight through as before
@@ -1004,7 +1116,7 @@ namespace GuckerlHelper
                     head = queue.Peek();
                 }
                 long now = NowMs();
-                int d = Smooth();
+                int d = VideoDelay();
                 if (d <= 0)
                 {
                     // smoothing was switched off: let everything through at once
@@ -1436,11 +1548,15 @@ namespace GuckerlHelper
         {
             lock (audioLock)
             {
+                // A listener that reads too slowly must not build up a delay: about 300 ms of sound may wait at most
+                // (8 pieces of 40 ms for WAV, 16 frames of 21 ms for AAC); older pieces are dropped.
+                int cap = audioType == "audio/aac" ? 16 : 8;
                 foreach (BlockingCollection<byte[]> q in audioClients)
                 {
+                    byte[] drop;
+                    while (chunk != null && q.Count >= cap) q.TryTake(out drop);
                     if (!q.TryAdd(chunk))
                     {
-                        byte[] drop;
                         q.TryTake(out drop);
                         q.TryAdd(chunk);
                     }

@@ -4,6 +4,18 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.24.1] - 2026-12-05
+
+### Fixed
+- Windows helper: in OBS the sound came about 2.8 seconds after the picture (measured in a recording: the cue ball hits
+  the green ball, the click is heard 2.8 s later). The page for OBS played the sound with an audio element, which buffers
+  a live stream like a file and never catches up. The page now plays the sound itself (Web Audio, AAC through WebCodecs)
+  with a buffer of about 120 ms and drops what is further ahead, so the delay cannot grow. The audio element stays as
+  fallback where Web Audio or WebCodecs is missing.
+- Windows helper: the sound queue of a listener held up to 4 seconds (WAV); now at most about 300 ms.
+- Windows helper: while someone listens, the picture is held back by 150 ms (the lead of the sound player), so that
+  picture and sound stay together in OBS.
+
 ## [1.24.0] - 2026-11-28
 
 ### Added
