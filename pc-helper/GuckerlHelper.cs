@@ -3689,13 +3689,13 @@ namespace GuckerlHelper
         Button maxBtn = new Button();
         TabControl tabs = new TabControl();
         PhonePanel phone = new PhonePanel();
-        TabPage pageHandy, pageImage, pageView, pageObs, pageProg;
+        TabPage pageHandy, pageImage, pageView, pageProg;
         TrackBar lensSlider = new TrackBar();
         Label lensValue = new Label();
         Button firewallBtn = new Button();
         Button updateBtn = new Button();
         Cam lensCam;
-        const int TabsH = 430;
+        const int TabsH = 480;
         readonly Button kioskBtn = new Button();
         CheckBox gridCheck = new CheckBox();
         CheckBox levelCheck = new CheckBox();
@@ -3705,7 +3705,6 @@ namespace GuckerlHelper
         int baseClientW = -1;
         int lastAutoH = -1;
         bool inLayout;
-        const int PicMinH = 130;
         const int ListMinH = 140;
         bool versionMismatch;
         string mismatchNames = "";
@@ -3939,8 +3938,7 @@ namespace GuckerlHelper
             tips.SetToolTip(gridCheck, "Quadrate vom Mittelpunkt aus, gestrichelt. Acht Quadrate über die Bildbreite: ein Billardtisch (1:2) passt als 4 x 8 Quadrate hinein.");
 
             previewNote.ForeColor = Color.DimGray;
-            previewNote.Text = "Der Regler bestimmt, wie viele Bilder pro Sekunde die Vorschau abruft. "
-                + "OBS bekommt weiterhin das volle Bild, gleichzeitig und ungestört.";
+            previewNote.Text = "Nur die Vorschau wird langsamer. OBS bekommt weiterhin das volle Bild.";
             previewNote.Font = new Font("Segoe UI", 9f);
             previewNote.SetBounds(814, 382, 300, 50);
             Controls.Add(previewNote);
@@ -4171,9 +4169,8 @@ namespace GuckerlHelper
             pageHandy = NewPage("Handy");
             pageImage = NewPage("Bild");
             pageView = NewPage("Vorschau");
-            pageObs = NewPage("OBS");
-            pageProg = NewPage("Programm");
-            tabs.TabPages.AddRange(new TabPage[] { pageHandy, pageImage, pageView, pageObs, pageProg });
+                        pageProg = NewPage("Programm");
+            tabs.TabPages.AddRange(new TabPage[] { pageHandy, pageImage, pageView, pageProg });
             Controls.Add(tabs);
 
             // Handy: all settings of the phone, sent at once
@@ -4209,7 +4206,7 @@ namespace GuckerlHelper
             ShowLens();
             AddTo(b, Pair(lensSlider, lensValue), true);
             AddTo(b, Note("Biegt die tonnenförmige Verzerrung einer Weitwinkelkamera gerade, im Bild für OBS und in der Vorschau. "
-                + "0 = aus. Wirkt sofort und nur mit der automatischen USB/WLAN-Umschaltung (Reiter OBS)."), false);
+                + "0 = aus. Wirkt sofort und nur mit der automatischen USB/WLAN-Umschaltung (Reiter Vorschau)."), false);
             tips.SetToolTip(lensSlider, "Bei leichter Verzerrung meist 20 bis 40 %. Die Ecken werden dabei ein wenig abgeschnitten.");
 
             AddTo(b, Head("Hilfslinien in der Vorschau", false), false);
@@ -4222,8 +4219,7 @@ namespace GuckerlHelper
             // Vorschau: the picture in this window
             TableLayoutPanel v = Column();
             pageView.Controls.Add(v);
-            AddTo(v, Head("Vorschau in diesem Fenster", true), false);
-            Ui.FitCheck(previewCheck, 360);
+                        Ui.FitCheck(previewCheck, 360);
             AddTo(v, previewCheck, false);
             fpsLabel.AutoSize = true;
             fpsLabel.Margin = new Padding(0, 6, 0, 0);
@@ -4238,10 +4234,9 @@ namespace GuckerlHelper
             Wrap(previewNote);
             AddTo(v, previewNote, false);
 
-            // OBS: how the picture and the sound get to OBS
-            TableLayoutPanel o = Column();
-            pageObs.Controls.Add(o);
-            AddTo(o, Head("Pausen im Bild ausgleichen", true), false);
+            // the same page: how the picture and the sound get to OBS (the user does not care what shows it)
+            TableLayoutPanel o = v;
+            AddTo(o, Head("Pausen im Bild ausgleichen", false), false);
             smoothLabel.AutoSize = true;
             smoothLabel.Margin = new Padding(0, 6, 0, 0);
             smoothUnit.AutoSize = true;
@@ -4255,8 +4250,7 @@ namespace GuckerlHelper
             AddTo(o, Head("Verbindung", false), false);
             Ui.FitCheck(autoSwitch, 360);
             AddTo(o, autoSwitch, false);
-            AddTo(o, Note("Mit der Umschaltung bekommt OBS Bild und Ton über dieses Programm. Nur dann wirken Glättung, "
-                + "Fischauge-Ausgleich und der kurze Ton-Puffer."), false);
+            AddTo(o, Note("Nur damit läuft alles über dieses Programm: Glättung, Fischauge-Ausgleich, Ton-Puffer."), false);
 
             // Programm: the program itself
             TableLayoutPanel p = Column();
@@ -4404,10 +4398,12 @@ namespace GuckerlHelper
                 previewStats.Width = rw - 46;
                 previewHint.Width = rw;
                 tabs.Width = rw;
+                int picH = rw * 9 / 16;                 // the phone's view is always 16:9, so no black bars at the sides
+                if (pic.Height != picH) pic.Height = picH;
                 maxBtn.Left = rx + rw - maxBtn.Width;
 
                 LayoutRight();
-                int rightNeed = pic.Top + PicMinH + (tabs.Bottom - pic.Bottom) + 10;
+                int rightNeed = pic.Bottom + (tabs.Bottom - pic.Bottom) + 10;
                 int msgH = notice.Visible ? notice.Height : (warn.Visible ? warn.Height : 0);
                 int leftNeed = list.Top + ListMinH + 12 + copy.Height + (msgH > 0 ? 10 + msgH : 0) + 10;
                 int minH = Math.Max(rightNeed, leftNeed);
@@ -4421,10 +4417,10 @@ namespace GuckerlHelper
                     lastAutoH = minH;
                 }
                 int extra = Math.Max(0, ClientSize.Height - minH);
-                if (pic.Height != PicMinH + extra || list.Height != ListMinH + extra)
+                int listH = ListMinH + extra + (minH - leftNeed);
+                if (list.Height != listH)
                 {
-                    pic.Height = PicMinH + extra;
-                    list.Height = ListMinH + extra;
+                    list.Height = listH;
                     LayoutRight();
                 }
                 if (copy.Top != list.Bottom + 12)

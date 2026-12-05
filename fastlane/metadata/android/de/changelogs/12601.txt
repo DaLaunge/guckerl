@@ -1,0 +1,1 @@
+Windows-Programm: Vorschau und OBS in einem Reiter, die Vorschau ist jetzt ohne schwarze Seitenränder.

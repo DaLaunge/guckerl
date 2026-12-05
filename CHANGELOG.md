@@ -4,12 +4,20 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.26.1] - 2026-12-05
+
+### Changed
+- Windows helper: the tabs "Vorschau" and "OBS" are one tab "Vorschau" (preview, frame rate, smoothing, USB/WLAN
+  switching), because for the user it is the same thing.
+- Windows helper: the preview in the main window always has the phone's 16:9 shape, so the black bars at its sides are
+  gone. The camera list takes the remaining height.
+
 ## [1.26.0] - 2026-12-05
 
 ### Changed
 - Windows helper: the settings of the selected camera are now tabs in the main window instead of separate windows:
   "Handy" (camera, resolution, frame rate, quality, screen, zoom, sound, stream, restart), "Bild" (fisheye correction,
-  grid, level line), "Vorschau", "OBS" (smoothing, USB/WLAN switching) and "Programm" (autostart, kiosk setup, firewall,
+  grid, level line), "Vorschau" (preview, smoothing, USB/WLAN switching) and "Programm" (autostart, kiosk setup, firewall,
   update folder). The window "Handy fernsteuern" and its button are gone; the key C in the large preview opens the tab.
 - Phone settings act at once, without OK: every change is sent to the phone when it is made (the zoom while the slider
   is dragged, at most about seven times a second). Changes made while a request is on its way are sent together afterwards.

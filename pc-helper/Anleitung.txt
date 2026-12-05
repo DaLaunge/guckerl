@@ -169,8 +169,8 @@ Alles wirkt sofort, wenn du es verstellst. Es gibt kein OK mehr.
               Handy-Bildschirm, Zoom, Ton stumm schalten, Stream senden oder pausieren, Linie am Handy,
               Handy neu starten (nur Kiosk-Handys)
    Bild       Fischauge ausgleichen (siehe unten), Raster und waagerechte Linie in der Vorschau
-   Vorschau   Vorschau ein- und ausschalten, Bildrate der Vorschau
-   OBS        Glättung gegen Pausen, automatische Umschaltung zwischen USB und WLAN
+   Vorschau   Vorschau ein- und ausschalten, Bildrate der Vorschau, Glättung gegen Pausen,
+              automatische Umschaltung zwischen USB und WLAN (alles, was Bild und Ton für OBS betrifft)
    Programm   Autostart mit Windows, Kiosk einrichten, Firewall prüfen, Update-Ordner für Handys
 
 Im Reiter "Handy" fragt das Programm das Handy alle drei Sekunden ab, Änderungen am Handy erscheinen also
