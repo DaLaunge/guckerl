@@ -1,0 +1,1 @@
+Handy-Bildschirm dreht jetzt sein Layout mit (Hochformat); Anzeige am Handy auch vom PC einstellbar.

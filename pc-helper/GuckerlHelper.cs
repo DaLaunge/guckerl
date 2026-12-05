@@ -2727,6 +2727,7 @@ namespace GuckerlHelper
         readonly ComboBox cbFps = new ComboBox();
         readonly ComboBox cbQuality = new ComboBox();
         readonly ComboBox cbScreen = new ComboBox();
+        readonly ComboBox cbOrient = new ComboBox();
         readonly TrackBar zoom = new TrackBar();
         readonly Label zoomValue = new Label();
         readonly CheckBox chkMute = new CheckBox();
@@ -2765,6 +2766,7 @@ namespace GuckerlHelper
             AddRow("Kamera-Bildrate", cbFps);
             AddRow("Bildqualität", cbQuality);
             AddRow("Handy-Bildschirm", cbScreen);
+            AddRow("Anzeige am Handy", cbOrient);
             cbFps.Items.Add("Bis 60 FPS (fällt bei wenig Licht auf 30)");
             cbFps.Items.Add("30 FPS (ruhig, auch bei wenig Licht)");
 
@@ -2838,6 +2840,12 @@ namespace GuckerlHelper
                 if (cbQuality.SelectedIndex < 0) return;
                 Touch("quality");
                 Queue("quality", cbQuality.SelectedIndex.ToString());
+            };
+            cbOrient.SelectionChangeCommitted += delegate
+            {
+                if (cbOrient.SelectedIndex < 0) return;
+                Touch("orient");
+                Queue("orient", cbOrient.SelectedIndex.ToString());
             };
             cbScreen.SelectionChangeCommitted += delegate
             {
@@ -2946,7 +2954,7 @@ namespace GuckerlHelper
             zoomTimer.Stop();
             lastPoll = DateTime.MinValue;
             settleUntil = DateTime.MinValue;
-            foreach (ComboBox b in new ComboBox[] { cbCamera, cbSize, cbQuality, cbScreen }) { b.Items.Clear(); b.SelectedIndex = -1; }
+            foreach (ComboBox b in new ComboBox[] { cbCamera, cbSize, cbQuality, cbScreen, cbOrient }) { b.Items.Clear(); b.SelectedIndex = -1; }
             cbFps.SelectedIndex = -1;
             SetInputs(false);
             if (c == null) Say("Wähle links in der Liste eine Kamera aus.", Color.Gray);
@@ -3120,6 +3128,7 @@ namespace GuckerlHelper
             if (!Fresh("size") && !Fresh("camera")) Fill(cbSize, d.ContainsKey("sizes") ? d["sizes"] : "", IntOf(d, "size", -1));
             if (!Fresh("quality")) Fill(cbQuality, d.ContainsKey("qualities") ? d["qualities"] : "", IntOf(d, "quality", -1));
             if (!Fresh("screen")) Fill(cbScreen, d.ContainsKey("screens") ? d["screens"] : "", IntOf(d, "screen", -1));
+            if (!Fresh("orient")) Fill(cbOrient, d.ContainsKey("orients") ? d["orients"] : "", IntOf(d, "orient", -1));
             if (!Fresh("camfps") && !cbFps.DroppedDown)
             {
                 int fi = IntOf(d, "camfps", 60) >= 60 ? 0 : 1;
@@ -3847,11 +3856,9 @@ namespace GuckerlHelper
         Button firewallBtn = new Button();
         Button updateBtn = new Button();
         Cam lensCam;
-        readonly Panel orientRow = new Panel();
-        readonly Label orientLabel = new Label();
-        readonly CheckBox[] orientBtn = new CheckBox[] { new CheckBox(), new CheckBox(), new CheckBox() };
+        readonly ComboBox orientBox = new ComboBox();
+        readonly Label orientState = new Label();
         bool orientSync;
-        string orientNow = "";
         const int TabsH = 480;
         readonly Button kioskBtn = new Button();
         CheckBox gridCheck = new CheckBox();
@@ -4367,6 +4374,30 @@ namespace GuckerlHelper
                 + "0 = aus. Wirkt sofort und nur mit der automatischen USB/WLAN-Umschaltung (Reiter Vorschau)."), false);
             tips.SetToolTip(lensSlider, "Bei leichter Verzerrung meist 20 bis 40 %. Die Ecken werden dabei ein wenig abgeschnitten.");
 
+            Label ot = new Label();
+            ot.Text = "Ausrichtung (hochkant oder quer):";
+            Wrap(ot);
+            AddTo(b, ot, false);
+            orientBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            orientBox.Items.AddRange(new object[] { "Automatisch (nach Lage des Handys)", "Quer sperren", "Hochkant sperren", "Hochkant sperren, andersherum gedreht" });
+            orientBox.SelectedIndex = 0;
+            orientBox.Enabled = false;
+            orientBox.SelectedIndexChanged += delegate
+            {
+                if (orientSync) return;
+                Cam c = SelectedCam();
+                if (c == null || orientBox.SelectedIndex < 0) return;
+                c.Orient = orientBox.SelectedIndex;
+                Settings.SetOrient(c.Slug, c.Orient);
+            };
+            AddTo(b, orientBox, true);
+            orientState.AutoSize = true;
+            orientState.ForeColor = Color.DimGray;
+            orientState.Margin = new Padding(3);
+            AddTo(b, orientState, false);
+            tips.SetToolTip(orientBox, "Automatisch: Das Bild folgt der Lage des Handys. Sperren: Das Bild bleibt quer oder hochkant, "
+                + "egal was die Sensoren melden (zum Beispiel in der Draufsicht).");
+
             AddTo(b, Head("Hilfslinien in der Vorschau", false), false);
             Ui.FitCheck(gridCheck, 360);
             AddTo(b, gridCheck, false);
@@ -4433,62 +4464,14 @@ namespace GuckerlHelper
                 + "Update-Ordner: von dort aktualisieren sich Kiosk-Handys selbst."), false);
 
             tabs.SelectedIndexChanged += delegate { SyncTabs(); };
-            BuildOrientRow();
-        }
-
-        /// <summary>Always visible under the preview: the picture follows the phone (Auto) or is locked to landscape or portrait.</summary>
-        void BuildOrientRow()
-        {
-            orientRow.SetBounds(814, 340, 400, 34);
-            orientLabel.Text = "Ausrichtung:";
-            orientLabel.AutoSize = true;
-            orientLabel.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-            orientLabel.Location = new Point(0, 8);
-            orientRow.Controls.Add(orientLabel);
-            string[] texts = new string[] { "Auto", "Quer sperren", "Hochkant sperren" };
-            string[] hints = new string[] {
-                "Das Bild folgt der Lage des Handys: hochkant gehalten, hochkant im Bild.",
-                "Sperre: Das Bild bleibt quer, egal wie das Handy liegt (zum Beispiel in der Draufsicht, wenn die Sensoren nicht eindeutig sind).",
-                "Sperre: Das Bild bleibt hochkant, egal wie das Handy liegt. Noch einmal klicken: andersherum gedreht." };
-            int x = 90;
-            for (int i = 0; i < 3; i++)
-            {
-                CheckBox c = orientBtn[i];
-                c.Appearance = Appearance.Button;
-                c.TextAlign = ContentAlignment.MiddleCenter;
-                c.FlatStyle = FlatStyle.System;
-                c.Text = texts[i];
-                c.AutoSize = false;
-                c.SetBounds(x, 1, i == 0 ? 54 : (i == 1 ? 104 : 132), 30);
-                x += c.Width + 6;
-                c.Enabled = false;
-                int mode = i;
-                c.Click += delegate
-                {
-                    if (orientSync) return;
-                    Cam cm = SelectedCam();
-                    if (cm == null) return;
-                    // a second click on the portrait lock turns the picture the other way round
-                    int want = mode == 2 && cm.Orient == 2 ? 3 : mode;
-                    cm.Orient = want;
-                    Settings.SetOrient(cm.Slug, want);
-                    ShowOrient(cm);
-                };
-                tips.SetToolTip(c, hints[i]);
-                orientRow.Controls.Add(c);
-            }
-            Controls.Add(orientRow);
         }
 
         void ShowOrient(Cam cm)
         {
             orientSync = true;
-            for (int i = 0; i < 3; i++)
-            {
-                orientBtn[i].Enabled = cm != null;
-                orientBtn[i].Checked = cm != null && (cm.Orient == i || (i == 2 && cm.Orient == 3));
-            }
-            orientBtn[2].Text = cm != null && cm.Orient == 3 ? "Hochkant, gedreht" : "Hochkant sperren";
+            if (orientBox.Enabled != (cm != null)) orientBox.Enabled = cm != null;
+            int want = cm == null ? 0 : Math.Min(cm.Orient, orientBox.Items.Count - 1);
+            if (orientBox.SelectedIndex != want) orientBox.SelectedIndex = want;
             orientSync = false;
         }
 
@@ -4510,9 +4493,8 @@ namespace GuckerlHelper
             }
             ShowOrient(sc);
             Relay orl = sc != null ? sc.Relay : null;
-            orientLabel.Text = "Ausrichtung:";
-            string now = orl == null || Hub.DirectMode ? "" : (orl.Quarters % 2 == 1 ? "hochkant" : "quer");
-            if (now != orientNow) { orientNow = now; tips.SetToolTip(orientLabel, now.Length == 0 ? "" : "Gerade: " + now); }
+            string now = orl == null || Hub.DirectMode ? "" : (orl.Quarters % 2 == 1 ? "Gerade: hochkant" : "Gerade: quer");
+            if (now != orientState.Text) orientState.Text = now;
             phone.SetCam(sc);
             phone.Active = Visible && WindowState != FormWindowState.Minimized && tabs.SelectedTab == pageHandy;
             phone.Tick();
@@ -4619,8 +4601,6 @@ namespace GuckerlHelper
                 previewStats.Width = rw - 46;
                 previewHint.Width = rw;
                 tabs.Width = rw;
-                orientRow.Left = rx;
-                orientRow.Width = rw;
                 int picH = rw * 9 / 16;                 // the phone's view is always 16:9, so no black bars at the sides
                 if (pic.Height != picH) pic.Height = picH;
                 maxBtn.Left = rx + rw - maxBtn.Width;
@@ -4971,8 +4951,7 @@ namespace GuckerlHelper
             maxBtn.Top = previewStats.Top;
             previewHint.Height = previewHint.Font.Height + 4;                           // the line for the hint is always reserved
             previewHint.Top = previewStats.Bottom;
-            orientRow.Top = previewHint.Bottom + 2;
-            tabs.Top = orientRow.Bottom + 4;
+            tabs.Top = previewHint.Bottom + 6;
             tabs.Height = TabsH;
         }
 

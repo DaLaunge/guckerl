@@ -160,6 +160,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private Button orientButton;
     private FrameLayout.LayoutParams previewLp, menuLp, columnLp;
     private LinearLayout buttonColumn;
+    private boolean arrangedPortrait;
     private int orientMode;      // how the phone's own screen turns: 0 landscape, 1 portrait, 2 follows the phone; the stream is not affected
     private final java.util.concurrent.atomic.AtomicInteger inflight = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.ExecutorService encoder = java.util.concurrent.Executors.newFixedThreadPool(ENCODERS, r -> {
@@ -411,12 +412,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         orientButton = dropButton();
         orientButton.setOnClickListener(v -> pick("Anzeige am Handy",
                 java.util.Arrays.asList("Querformat", "Hochformat", "Automatisch (dreht mit dem Handy)"),
-                orientMode, i -> {
-                    orientMode = i;
-                    prefs.edit().putInt("orient", i).apply();
-                    applyOrientation();
-                    updateOrientButton();
-                }));
+                orientMode, i -> setOrientMode(i)));
         updateOrientButton();
         content.addView(orientButton, spLp);
 
@@ -613,6 +609,12 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         applyScreenOn();
         setContentView(root);
         arrangeForOrientation();
+        // do not rely on onConfigurationChanged alone: whenever the screen has turned, arrange again
+        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(m);
+            if ((m.heightPixels > m.widthPixels) != arrangedPortrait) root.post(this::arrangeForOrientation);
+        });
     }
 
     @Override
@@ -628,8 +630,11 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
      */
     private void arrangeForOrientation() {
         if (buttonColumn == null || previewLp == null) return;
-        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        // the real size of the screen: getResources() has a fixed configuration here (attachBaseContext), it never turns
+        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
         boolean portrait = dm.heightPixels > dm.widthPixels;
+        arrangedPortrait = portrait;
         buttonColumn.setOrientation(portrait ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         for (int i = 0; i < buttonColumn.getChildCount(); i++) {
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) buttonColumn.getChildAt(i).getLayoutParams();
@@ -1671,6 +1676,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         sb.append("screen=").append(screenMode).append('\n');
         sb.append("screens=Bildschirm an, wird abgedunkelt (Standard)|Bildschirm an, bleibt hell")
                 .append(kiosk ? "" : "|Bildschirm darf ausgehen").append('\n');
+        sb.append("orient=").append(orientMode).append('\n');
+        sb.append("orients=Querformat|Hochformat|Automatisch (dreht mit dem Handy)").append('\n');
         sb.append("canreboot=").append(Kiosk.isOwner(this) ? 1 : 0).append('\n');
         sb.append("muted=").append(muted ? 1 : 0).append('\n');
         sb.append("streaming=").append(streaming ? 1 : 0).append('\n');
@@ -1724,6 +1731,13 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         if ((v = q.get("screen")) != null) {
             int i = intOf(v, -1);
             if (i >= 0 && i <= (kiosk ? 1 : 2) && i != screenMode) setScreenMode(i, "vom PC");
+        }
+        if ((v = q.get("orient")) != null) {
+            int i = intOf(v, -1);
+            if (i >= 0 && i <= 2 && i != orientMode) {
+                setOrientMode(i);
+                flash("Anzeige: " + (i == 1 ? "Hochformat" : (i == 2 ? "Automatisch" : "Querformat")) + " (vom PC)", 0xFF455A64);
+            }
         }
         if ((v = q.get("zoom")) != null) {
             try {
@@ -2168,6 +2182,13 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         setRequestedOrientation(orientMode == 1 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
                 : (orientMode == 2 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
                 : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE));
+    }
+
+    private void setOrientMode(int i) {
+        orientMode = i;
+        prefs.edit().putInt("orient", i).apply();
+        applyOrientation();
+        updateOrientButton();
     }
 
     private void updateOrientButton() {

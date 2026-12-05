@@ -4,6 +4,19 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.27.3] - 2026-12-05
+
+### Fixed
+- App: the screen layout did not follow the phone's turn. The size was read from a context with a fixed configuration
+  (landscape), so the portrait layout never came on; now the real screen size is used, and the layout is also arranged
+  again whenever the root view changes its shape.
+
+### Changed
+- Windows helper: the orientation switch is a drop-down in the tab "Bild" again (Automatisch, Quer sperren, Hochkant
+  sperren, Hochkant sperren andersherum gedreht); the row under the preview is gone.
+- Windows helper: new drop-down "Anzeige am Handy" in the tab "Handy" turns the phone's screen from the PC (needs the new app).
+- App: the screen orientation can be set remotely (state "orient", "orients").
+
 ## [1.27.2] - 2026-12-05
 
 ### Changed
