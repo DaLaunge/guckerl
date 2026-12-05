@@ -177,6 +177,21 @@ Am Handy lässt sich das im Menü mit "Fernsteuerung vom PC erlauben" ausschalte
 nur vom Hilfsprogramm aus, eine Webseite im Browser kann das Handy nicht umstellen. Das Handy muss dafür
 offen sein (die App läuft nicht im Hintergrund).
 
+FISCHAUGE AUSGLEICHEN (VERZERRUNG DER WEITWINKELKAMERA)
+-------------------------------------------------------
+Eine Weitwinkelkamera, die von oben auf den Tisch schaut, biegt gerade Linien nach außen (Tonnenform).
+Im Fenster "Handy fernsteuern ..." gibt es dafür den Regler "Fischauge ausgleichen". Er rechnet die
+Verzerrung im PC-Programm heraus, für jedes Handymodell und für jede Kamera getrennt:
+
+   - 0 = aus. Zum Einstellen gleichzeitig die Vorschau mit dem Raster ansehen und den Regler so weit
+     schieben, bis die Tischkanten gerade sind (bei leichter Verzerrung meist 20 bis 40 %).
+   - Der Regler wirkt sofort, ohne OK, im Bild für OBS und in der Vorschau. Der Wert bleibt gespeichert.
+   - Die Ränder werden dabei ein wenig abgeschnitten (an den Ecken am meisten), schwarze Ränder gibt es nicht.
+   - Es funktioniert nur mit "Automatisch zwischen USB und WLAN umschalten" im Hauptfenster, weil OBS
+     das Bild dann über dieses Programm bekommt. Ohne die Umschaltung geht OBS direkt zum Handy.
+   - Das Entzerren kostet etwas Prozessorleistung. Bei 60 Bildern pro Sekunde in voller Auflösung kann
+     ein schwacher PC nicht mitkommen; dann lieber auf 30 Bilder pro Sekunde gehen.
+
 PAUSEN IM BILD AUSGLEICHEN (GLÄTTUNG)
 -------------------------------------
 Wenn das Bild in OBS immer wieder kurz stehen bleibt (zum Beispiel über den Hotspot des

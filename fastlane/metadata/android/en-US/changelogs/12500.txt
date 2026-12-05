@@ -1,0 +1,1 @@
+Windows helper: new slider "Fischauge ausgleichen" straightens the picture for OBS, for any phone.

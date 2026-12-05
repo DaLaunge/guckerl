@@ -21,6 +21,8 @@ Guckerl macht aus einem Android-Handy eine kabellose WiFi-Webcam für OBS (Bild 
   connection, OBS stays connected.
   The helper can also change the phone's camera, resolution, frame rate, quality, zoom and sound remotely
   (switch "Fernsteuerung vom PC erlauben" in the app menu, on by default).
+  It also straightens the barrel distortion ("fisheye") of a wide-angle camera in the picture for OBS, per camera,
+  with a slider (works with any phone model).
   A slider and input field set the preview frame rate (0 to 60 fps or unlimited), and counters show the received and
   displayed frames per second, the data rate and the longest pause, to find out where a stutter comes from.
 - No ads, no trackers, no Google services, no third-party libraries

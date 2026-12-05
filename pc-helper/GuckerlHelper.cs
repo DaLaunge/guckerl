@@ -7,6 +7,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Drawing.Imaging;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Diagnostics;
@@ -17,10 +18,126 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 
 namespace GuckerlHelper
 {
+    /// <summary>
+    /// Straightens the barrel distortion ("fisheye") of a wide-angle phone camera, for the picture that goes to OBS.
+    /// Every point of the corrected picture takes its colour from a point nearer to the centre of the phone's picture
+    /// (radius r becomes r * (1 - k * r^2), r = 1 in the corners), so straight lines get straight and nothing black appears
+    /// at the edges (the corners are cut off a little instead). The map is built once per picture size and strength;
+    /// the pictures are cut up in rows and calculated on all processor cores.
+    /// </summary>
+    class LensFix
+    {
+        int mapW, mapH, mapS;
+        int[] mapX, mapY;           // where every point of the new picture comes from, in 1/256 pixels
+        static ImageCodecInfo jpegCodec;
+
+        static ImageCodecInfo Jpeg()
+        {
+            if (jpegCodec == null)
+            {
+                foreach (ImageCodecInfo c in ImageCodecInfo.GetImageEncoders())
+                    if (c.MimeType == "image/jpeg") { jpegCodec = c; break; }
+            }
+            return jpegCodec;
+        }
+
+        void BuildMap(int w, int h, int strength)
+        {
+            if (mapX != null && w == mapW && h == mapH && strength == mapS) return;
+            double k = strength / 100.0 * 0.30;
+            double cx = (w - 1) / 2.0, cy = (h - 1) / 2.0, rr = Math.Sqrt(cx * cx + cy * cy);
+            int[] mx = new int[w * h], my = new int[w * h];
+            int maxX = (w - 1) * 256, maxY = (h - 1) * 256;
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    double nx = (x - cx) / rr, ny = (y - cy) / rr;
+                    double f = 1 - k * (nx * nx + ny * ny);
+                    int ix = (int)Math.Round((cx + (x - cx) * f) * 256);
+                    int iy = (int)Math.Round((cy + (y - cy) * f) * 256);
+                    mx[y * w + x] = ix < 0 ? 0 : (ix > maxX ? maxX : ix);
+                    my[y * w + x] = iy < 0 ? 0 : (iy > maxY ? maxY : iy);
+                }
+            }
+            mapX = mx;
+            mapY = my;
+            mapW = w;
+            mapH = h;
+            mapS = strength;
+        }
+
+        /// <summary>The corrected picture as JPEG; the original if anything goes wrong.</summary>
+        public byte[] Apply(byte[] jpg, int strength)
+        {
+            try
+            {
+                strength = Math.Max(-100, Math.Min(100, strength));
+                using (MemoryStream ms = new MemoryStream(jpg))
+                using (Bitmap src = new Bitmap(ms))
+                {
+                    int w = src.Width, h = src.Height;
+                    if (w < 16 || h < 16) return jpg;
+                    BuildMap(w, h, strength);
+                    int stride = w * 3;
+                    byte[] a = new byte[stride * h];
+                    BitmapData sd = src.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+                    try
+                    {
+                        for (int y = 0; y < h; y++)
+                            Marshal.Copy(new IntPtr(sd.Scan0.ToInt64() + (long)y * sd.Stride), a, y * stride, stride);
+                    }
+                    finally { src.UnlockBits(sd); }
+
+                    byte[] b = new byte[a.Length];
+                    int[] mx = mapX, my = mapY;
+                    Parallel.For(0, h, delegate(int y)
+                    {
+                        int row = y * w, o = y * stride;
+                        for (int x = 0; x < w; x++, o += 3)
+                        {
+                            int sx = mx[row + x], sy = my[row + x];
+                            int x0 = sx >> 8, fx = sx & 255, y0 = sy >> 8, fy = sy & 255;
+                            int x1 = x0 + 1 < w ? x0 + 1 : x0, y1 = y0 + 1 < h ? y0 + 1 : y0;
+                            int p00 = y0 * stride + x0 * 3, p10 = y0 * stride + x1 * 3;
+                            int p01 = y1 * stride + x0 * 3, p11 = y1 * stride + x1 * 3;
+                            int w00 = (256 - fx) * (256 - fy), w10 = fx * (256 - fy), w01 = (256 - fx) * fy, w11 = fx * fy;
+                            for (int c = 0; c < 3; c++)
+                                b[o + c] = (byte)((a[p00 + c] * w00 + a[p10 + c] * w10 + a[p01 + c] * w01 + a[p11 + c] * w11 + 32768) >> 16);
+                        }
+                    });
+
+                    using (Bitmap dst = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+                    {
+                        BitmapData dd = dst.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+                        try
+                        {
+                            for (int y = 0; y < h; y++)
+                                Marshal.Copy(b, y * stride, new IntPtr(dd.Scan0.ToInt64() + (long)y * dd.Stride), stride);
+                        }
+                        finally { dst.UnlockBits(dd); }
+                        using (MemoryStream o = new MemoryStream(jpg.Length + 4096))
+                        {
+                            EncoderParameters ep = new EncoderParameters(1);
+                            ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 92L);
+                            dst.Save(o, Jpeg(), ep);
+                            return o.ToArray();
+                        }
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                return jpg;
+            }
+        }
+    }
+
     /// <summary>One way to reach a phone (for example its USB or its WLAN address).</summary>
     class CamPath
     {
@@ -41,6 +158,7 @@ namespace GuckerlHelper
         public string Name;
         public string Slug;
         public string Version = "";     // the version the phone's app reports
+        public volatile int Lens;       // fisheye correction of the picture for OBS, 0 (off) to 100 (strongest)
         public readonly Dictionary<string, CamPath> Paths = new Dictionary<string, CamPath>();
         public Relay Relay;
 
@@ -412,6 +530,7 @@ namespace GuckerlHelper
                 {
                     c = new Cam();
                     c.Slug = slug;
+                    c.Lens = Settings.Lens(slug);
                     Cams[slug] = c;
                 }
                 c.Name = name;
@@ -919,6 +1038,8 @@ namespace GuckerlHelper
         volatile byte[] wavHeader;
         volatile string audioType;      // what the phone delivers: "audio/wav" or "audio/aac" (null = not known yet)
 
+        readonly LensFix lensFix = new LensFix();
+
         public Relay(Cam cam)
         {
             this.cam = cam;
@@ -1218,7 +1339,7 @@ namespace GuckerlHelper
                         prevTick = now;
                         bytes += f.Length;
                         frames++;
-                        Publish(f);
+                        Publish(cam.Lens != 0 ? lensFix.Apply(f, cam.Lens) : f);
 
                         double secs = (DateTime.Now - since).TotalSeconds;
                         if (secs >= 1.0)
@@ -2453,6 +2574,9 @@ namespace GuckerlHelper
         readonly ComboBox cbScreen = new ComboBox();
         readonly TrackBar zoom = new TrackBar();
         readonly Label zoomValue = new Label();
+        readonly TrackBar lens = new TrackBar();
+        readonly Label lensValue = new Label();
+        readonly ToolTip tips = new ToolTip();
         readonly CheckBox chkMute = new CheckBox();
         readonly CheckBox chkStream = new CheckBox();
         readonly CheckBox chkLevel = new CheckBox();
@@ -2474,7 +2598,7 @@ namespace GuckerlHelper
             MaximizeBox = false;
             MinimizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
-            ClientSize = new Size(500, 554);
+            ClientSize = new Size(500, 596);
             Icon = MainForm.AppIcon();
 
             status.SetBounds(16, 12, 468, 44);
@@ -2506,19 +2630,47 @@ namespace GuckerlHelper
             zoomValue.TextAlign = ContentAlignment.MiddleLeft;
             Controls.Add(zoomValue);
 
+            // fisheye correction: done here in the PC program, so it works with every phone; not part of "OK", it acts at once
+            Label ll = new Label();
+            ll.Text = "Fischauge ausgleichen";
+            ll.SetBounds(16, 322, 150, 24);
+            ll.TextAlign = ContentAlignment.MiddleLeft;
+            Controls.Add(ll);
+            lens.Minimum = 0;
+            lens.Maximum = 100;
+            lens.TickStyle = TickStyle.None;
+            lens.AutoSize = false;
+            lens.SmallChange = 1;
+            lens.LargeChange = 10;
+            lens.SetBounds(166, 318, 258, 30);
+            lens.Value = cam.Lens;
+            lens.Scroll += delegate
+            {
+                cam.Lens = lens.Value;
+                Settings.SetLens(cam.Slug, lens.Value);
+                ShowLens();
+            };
+            Controls.Add(lens);
+            lensValue.SetBounds(430, 322, 62, 24);
+            lensValue.TextAlign = ContentAlignment.MiddleLeft;
+            Controls.Add(lensValue);
+            ShowLens();
+            tips.SetToolTip(lens, "Biegt die tonnenförmige Verzerrung einer Weitwinkelkamera gerade, im Bild für OBS und in der Vorschau. "
+                + "0 = aus. Wirkt sofort und gilt für diese Kamera. Nur mit \"Automatisch zwischen USB und WLAN umschalten\" im Hauptfenster.");
+
             chkMute.Text = "Ton stumm schalten";
             chkMute.AutoSize = true;
-            chkMute.Location = new Point(166, 322);
+            chkMute.Location = new Point(166, 364);
             Controls.Add(chkMute);
             inputs.Add(chkMute);
             chkStream.Text = "Stream senden (aus = Bild pausiert)";
             chkStream.AutoSize = true;
-            chkStream.Location = new Point(166, 354);
+            chkStream.Location = new Point(166, 396);
             Controls.Add(chkStream);
             inputs.Add(chkStream);
             chkLevel.Text = "Waagerechte Linie auf dem Handy-Bildschirm";
             chkLevel.AutoSize = true;
-            chkLevel.Location = new Point(166, 386);
+            chkLevel.Location = new Point(166, 428);
             Controls.Add(chkLevel);
             inputs.Add(chkLevel);
 
@@ -2528,15 +2680,15 @@ namespace GuckerlHelper
             note.Text = "Die Änderungen gelten erst mit OK, Abbrechen verwirft sie. Beim Wechsel von Kamera, Auflösung oder "
                 + "Bildrate steht das Bild kurz still. Das Handy muss offen sein und \"Fernsteuerung vom PC erlauben\" "
                 + "eingeschaltet haben. \"Handy neu starten\" geht nur bei Kiosk-Handys.";
-            note.SetBounds(16, 422, 468, 64);
+            note.SetBounds(16, 464, 468, 64);
             Controls.Add(note);
 
             ok.Text = "OK";
-            ok.SetBounds(270, 502, 100, 36);
+            ok.SetBounds(270, 544, 100, 36);
             ok.Click += delegate { Commit(); };
             Controls.Add(ok);
             cancel.Text = "Abbrechen";
-            cancel.SetBounds(384, 502, 100, 36);
+            cancel.SetBounds(384, 544, 100, 36);
             cancel.Click += delegate { Close(); };
             Controls.Add(cancel);
             AcceptButton = ok;
@@ -2544,7 +2696,7 @@ namespace GuckerlHelper
 
             // acts at once (after a question), not with OK; only kiosk phones allow it
             reboot.Text = "Handy neu starten …";
-            reboot.SetBounds(16, 502, 190, 36);
+            reboot.SetBounds(16, 544, 190, 36);
             reboot.Enabled = false;
             reboot.Click += delegate { Reboot(); };
             Controls.Add(reboot);
@@ -2587,6 +2739,11 @@ namespace GuckerlHelper
         double ZoomValue()
         {
             return zoomMin + (zoomMax - zoomMin) * zoom.Value / 100.0;
+        }
+
+        void ShowLens()
+        {
+            lensValue.Text = lens.Value == 0 ? "aus" : lens.Value + " %";
         }
 
         void ShowZoom()
@@ -3395,6 +3552,17 @@ namespace GuckerlHelper
                     k.SetValue(name, value);
             }
             catch (Exception) { }
+        }
+
+        /// <summary>Fisheye correction per camera (0 = off .. 100), by the camera's address name.</summary>
+        public static int Lens(string slug)
+        {
+            return Math.Max(0, Math.Min(100, GetInt("Lens_" + slug, 0)));
+        }
+
+        public static void SetLens(string slug, int value)
+        {
+            SetInt("Lens_" + slug, Math.Max(0, Math.Min(100, value)));
         }
 
         public static bool DirectMode

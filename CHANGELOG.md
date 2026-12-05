@@ -4,6 +4,16 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.25.0] - 2026-12-05
+
+### Added
+- Windows helper: slider "Fischauge ausgleichen" (0 to 100 %) in the window "Handy fernsteuern", per camera. The helper
+  straightens the barrel distortion of a wide-angle camera in the picture it passes to OBS and to the preview
+  (radius r becomes r * (1 - k * r^2); no black edges, the corners are cut off a little). It is done on the PC, so it
+  works with every phone model and the phone is unchanged. It acts at once (not with OK) and is remembered per camera.
+  It needs the automatic USB/WLAN switching, because with "direct" OBS gets the picture from the phone. The picture is
+  decoded, calculated on all processor cores and encoded again (JPEG quality 92) while the slider is above 0.
+
 ## [1.24.1] - 2026-12-05
 
 ### Fixed
