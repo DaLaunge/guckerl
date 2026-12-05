@@ -4,6 +4,16 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.27.0] - 2026-12-05
+
+### Added
+- Windows helper: portrait or landscape picture. The stream from the phone stays landscape; the phone sends how it is
+  held with every picture, and the helper turns the picture by quarter turns for OBS and its preview (for example
+  upright videos for Instagram). Per camera in the tab "Bild": "Automatisch" (follows the phone, with a dead zone),
+  "Quer festhalten" and "Hochkant festhalten" (lock). The tilt data stays in the turned picture, so the level line
+  still fits, also after the fisheye correction (which used to drop it).
+- App: "Anzeige am Handy" in the menu (landscape, portrait, automatic) turns only the phone's own screen, not the stream.
+
 ## [1.26.3] - 2026-12-05
 
 ### Fixed

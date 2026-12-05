@@ -1,0 +1,1 @@
+Portrait or landscape picture: the Windows helper turns the picture by how the phone is held, or locks it. New in the menu: screen orientation of the phone.

@@ -23,6 +23,97 @@ using System.Windows.Forms;
 
 namespace GuckerlHelper
 {
+    /// <summary>The tilt the phone writes into every picture as a JPEG comment ("guckerl:r=-0.30;p=38.2;") and the same
+    /// comment put back into a picture the helper has changed.</summary>
+    static class FrameTilt
+    {
+        public static bool Read(byte[] jpg, out float roll, out float pitch)
+        {
+            roll = float.NaN;
+            pitch = float.NaN;
+            bool has = false;
+            int i = 2;
+            while (i + 4 < jpg.Length && jpg[i] == 0xFF && i < 600)
+            {
+                int marker = jpg[i + 1];
+                if (marker == 0xDA) break;
+                int len = (jpg[i + 2] << 8) | jpg[i + 3];
+                if (marker == 0xFE && len > 10 && i + 2 + len <= jpg.Length)
+                {
+                    string t = Encoding.ASCII.GetString(jpg, i + 4, len - 2);
+                    if (t.StartsWith("guckerl:"))
+                    {
+                        has = true;
+                        foreach (string part in t.Substring(8).Split(';'))
+                        {
+                            int eq = part.IndexOf('=');
+                            if (eq < 1) continue;
+                            float v;
+                            if (!float.TryParse(part.Substring(eq + 1), System.Globalization.NumberStyles.Float,
+                                System.Globalization.CultureInfo.InvariantCulture, out v)) continue;
+                            if (part[0] == 'r') roll = v;
+                            else if (part[0] == 'p') pitch = v;
+                        }
+                    }
+                    break;
+                }
+                i += 2 + len;
+            }
+            return has;
+        }
+
+        /// <summary>Puts the comment right behind the start of the picture (a JPEG starts with FF D8).</summary>
+        public static byte[] Embed(byte[] jpg, float roll, float pitch)
+        {
+            if (jpg.Length < 4) return jpg;
+            System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
+            string t = "guckerl:" + (float.IsNaN(roll) ? "" : "r=" + roll.ToString("0.00", inv) + ";")
+                + (float.IsNaN(pitch) ? "" : "p=" + pitch.ToString("0.0", inv) + ";");
+            byte[] b = Encoding.ASCII.GetBytes(t);
+            int len = b.Length + 2;
+            byte[] o = new byte[jpg.Length + len + 2];
+            o[0] = jpg[0];
+            o[1] = jpg[1];
+            o[2] = 0xFF;
+            o[3] = 0xFE;
+            o[4] = (byte)(len >> 8);
+            o[5] = (byte)(len & 255);
+            Buffer.BlockCopy(b, 0, o, 6, b.Length);
+            Buffer.BlockCopy(jpg, 2, o, 6 + b.Length, jpg.Length - 2);
+            return o;
+        }
+    }
+
+    /// <summary>
+    /// Decides how many quarter turns (clockwise) the picture gets so that the horizon runs level. The phone's picture
+    /// always keeps its landscape shape; when the phone is held upright the horizon runs up and down in it.
+    /// Mode 0 follows the phone, 1 keeps a landscape picture (0 or 180 degrees), 2 keeps an upright picture (90 or 270).
+    /// </summary>
+    class Orientation
+    {
+        int auto;           // quarter turns the phone's position asks for (with a dead zone, so it does not flutter)
+        int shown;          // quarter turns that are really used
+
+        public int Quarters { get { return shown; } }
+        public int Auto { get { return auto; } }
+
+        public int Update(int mode, float roll)
+        {
+            if (!float.IsNaN(roll))
+            {
+                // the horizon shows turned clockwise by roll; turning the picture the other way makes it level
+                double want = -roll / 90.0;
+                int near = (int)Math.Round(want);
+                if (Math.Abs(want - near) < 0.39)           // within 35 degrees of a quarter turn: sure enough
+                    auto = ((near % 4) + 4) % 4;
+            }
+            if (mode == 1) shown = auto % 2 == 0 ? auto : (shown % 2 == 0 ? shown : 0);
+            else if (mode == 2) shown = auto % 2 == 1 ? auto : (shown % 2 == 1 ? shown : 1);
+            else shown = auto;
+            return shown;
+        }
+    }
+
     /// <summary>
     /// Straightens the barrel distortion ("fisheye") of a wide-angle phone camera, for the picture that goes to OBS.
     /// Every point of the corrected picture takes its colour from a point nearer to the centre of the phone's picture
@@ -73,17 +164,21 @@ namespace GuckerlHelper
         }
 
         /// <summary>The corrected picture as JPEG; the original if anything goes wrong.</summary>
-        public byte[] Apply(byte[] jpg, int strength)
+        public byte[] Apply(byte[] jpg, int strength, int quarters)
         {
             try
             {
+                float roll, pitch;
+                bool hasTilt = FrameTilt.Read(jpg, out roll, out pitch);
                 strength = Math.Max(-100, Math.Min(100, strength));
+                quarters = ((quarters % 4) + 4) % 4;
+                if (strength == 0 && quarters == 0) return jpg;
                 using (MemoryStream ms = new MemoryStream(jpg))
                 using (Bitmap src = new Bitmap(ms))
                 {
                     int w = src.Width, h = src.Height;
                     if (w < 16 || h < 16) return jpg;
-                    BuildMap(w, h, strength);
+                    if (strength != 0) BuildMap(w, h, strength);
                     int stride = w * 3;
                     byte[] a = new byte[stride * h];
                     BitmapData sd = src.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
@@ -94,8 +189,11 @@ namespace GuckerlHelper
                     }
                     finally { src.UnlockBits(sd); }
 
-                    byte[] b = new byte[a.Length];
+                    byte[] b = a;
                     int[] mx = mapX, my = mapY;
+                    if (strength != 0)
+                    b = new byte[a.Length];
+                    if (strength != 0)
                     Parallel.For(0, h, delegate(int y)
                     {
                         int row = y * w, o = y * stride;
@@ -112,12 +210,38 @@ namespace GuckerlHelper
                         }
                     });
 
-                    using (Bitmap dst = new Bitmap(w, h, PixelFormat.Format24bppRgb))
+                    int ow = quarters % 2 == 1 ? h : w, oh = quarters % 2 == 1 ? w : h;
+                    if (quarters != 0)
                     {
-                        BitmapData dd = dst.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+                        // turn the picture clockwise by quarters x 90 degrees
+                        int ostride = ow * 3;
+                        byte[] t = new byte[ostride * oh];
+                        byte[] sb = b;
+                        int q = quarters, sw = w, sh = h;
+                        Parallel.For(0, oh, delegate(int yo)
+                        {
+                            int o = yo * ostride;
+                            for (int xo = 0; xo < ow; xo++, o += 3)
+                            {
+                                int sx, sy;
+                                if (q == 1) { sx = yo; sy = sh - 1 - xo; }
+                                else if (q == 2) { sx = sw - 1 - xo; sy = sh - 1 - yo; }
+                                else { sx = sw - 1 - yo; sy = xo; }
+                                int p = sy * stride + sx * 3;
+                                t[o] = sb[p];
+                                t[o + 1] = sb[p + 1];
+                                t[o + 2] = sb[p + 2];
+                            }
+                        });
+                        b = t;
+                        stride = ostride;
+                    }
+                    using (Bitmap dst = new Bitmap(ow, oh, PixelFormat.Format24bppRgb))
+                    {
+                        BitmapData dd = dst.LockBits(new Rectangle(0, 0, ow, oh), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
                         try
                         {
-                            for (int y = 0; y < h; y++)
+                            for (int y = 0; y < oh; y++)
                                 Marshal.Copy(b, y * stride, new IntPtr(dd.Scan0.ToInt64() + (long)y * dd.Stride), stride);
                         }
                         finally { dst.UnlockBits(dd); }
@@ -126,7 +250,15 @@ namespace GuckerlHelper
                             EncoderParameters ep = new EncoderParameters(1);
                             ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 92L);
                             dst.Save(o, Jpeg(), ep);
-                            return o.ToArray();
+                            byte[] res = o.ToArray();
+                            if (hasTilt)
+                            {
+                                // the picture is turned now, so the horizon is turned by the same amount
+                                float r2 = float.IsNaN(roll) ? roll : roll + quarters * 90f;
+                                if (!float.IsNaN(r2)) { while (r2 > 180f) r2 -= 360f; while (r2 <= -180f) r2 += 360f; }
+                                res = FrameTilt.Embed(res, r2, pitch);
+                            }
+                            return res;
                         }
                     }
                 }
@@ -159,6 +291,7 @@ namespace GuckerlHelper
         public string Slug;
         public string Version = "";     // the version the phone's app reports
         public volatile int Lens;       // fisheye correction of the picture for OBS, 0 (off) to 100 (strongest)
+        public volatile int Orient;     // 0 follows the phone's position, 1 keeps a landscape picture, 2 keeps an upright picture
         public readonly Dictionary<string, CamPath> Paths = new Dictionary<string, CamPath>();
         public Relay Relay;
 
@@ -531,6 +664,7 @@ namespace GuckerlHelper
                     c = new Cam();
                     c.Slug = slug;
                     c.Lens = Settings.Lens(slug);
+                    c.Orient = Settings.Orient(slug);
                     Cams[slug] = c;
                 }
                 c.Name = name;
@@ -1039,6 +1173,8 @@ namespace GuckerlHelper
         volatile string audioType;      // what the phone delivers: "audio/wav" or "audio/aac" (null = not known yet)
 
         readonly LensFix lensFix = new LensFix();
+        readonly Orientation orientation = new Orientation();
+        public int Quarters { get { return orientation.Quarters; } }       // for the display in the window
 
         public Relay(Cam cam)
         {
@@ -1339,7 +1475,10 @@ namespace GuckerlHelper
                         prevTick = now;
                         bytes += f.Length;
                         frames++;
-                        Publish(cam.Lens != 0 ? lensFix.Apply(f, cam.Lens) : f);
+                        float roll, pitch;
+                        FrameTilt.Read(f, out roll, out pitch);
+                        int quarters = orientation.Update(cam.Orient, roll);
+                        Publish(cam.Lens != 0 || quarters != 0 ? lensFix.Apply(f, cam.Lens, quarters) : f);
 
                         double secs = (DateTime.Now - since).TotalSeconds;
                         if (secs >= 1.0)
@@ -3605,6 +3744,17 @@ namespace GuckerlHelper
             return Math.Max(0, Math.Min(100, GetInt("Lens_" + slug, 0)));
         }
 
+        /// <summary>Orientation of the picture per camera: 0 automatic, 1 landscape kept, 2 upright kept.</summary>
+        public static int Orient(string slug)
+        {
+            return Math.Max(0, Math.Min(2, GetInt("Orient_" + slug, 0)));
+        }
+
+        public static void SetOrient(string slug, int value)
+        {
+            SetInt("Orient_" + slug, Math.Max(0, Math.Min(2, value)));
+        }
+
         public static void SetLens(string slug, int value)
         {
             SetInt("Lens_" + slug, Math.Max(0, Math.Min(100, value)));
@@ -3695,6 +3845,8 @@ namespace GuckerlHelper
         Button firewallBtn = new Button();
         Button updateBtn = new Button();
         Cam lensCam;
+        ComboBox orientBox = new ComboBox();
+        Label orientState = new Label();
         const int TabsH = 480;
         readonly Button kioskBtn = new Button();
         CheckBox gridCheck = new CheckBox();
@@ -4210,6 +4362,29 @@ namespace GuckerlHelper
                 + "0 = aus. Wirkt sofort und nur mit der automatischen USB/WLAN-Umschaltung (Reiter Vorschau)."), false);
             tips.SetToolTip(lensSlider, "Bei leichter Verzerrung meist 20 bis 40 %. Die Ecken werden dabei ein wenig abgeschnitten.");
 
+            Label ot = new Label();
+            ot.Text = "Ausrichtung (hochkant oder quer):";
+            Wrap(ot);
+            AddTo(b, ot, false);
+            orientBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            orientBox.Items.AddRange(new object[] { "Automatisch (nach Lage des Handys)", "Quer festhalten", "Hochkant festhalten" });
+            orientBox.SelectedIndex = 0;
+            orientBox.Enabled = false;
+            orientBox.SelectedIndexChanged += delegate
+            {
+                Cam c = SelectedCam();
+                if (c == null || orientBox.SelectedIndex < 0) return;
+                c.Orient = orientBox.SelectedIndex;
+                Settings.SetOrient(c.Slug, c.Orient);
+            };
+            AddTo(b, orientBox, true);
+            orientState.AutoSize = true;
+            orientState.ForeColor = Color.DimGray;
+            orientState.Margin = new Padding(3);
+            AddTo(b, orientState, false);
+            tips.SetToolTip(orientBox, "Automatisch: Wird das Handy hochkant gehalten, dreht das Programm das Bild für OBS und die Vorschau. "
+                + "Festhalten: das Bild bleibt quer (oder hochkant), egal wie das Handy liegt.");
+
             AddTo(b, Head("Hilfslinien in der Vorschau", false), false);
             Ui.FitCheck(gridCheck, 360);
             AddTo(b, gridCheck, false);
@@ -4293,7 +4468,12 @@ namespace GuckerlHelper
                 lensSlider.Enabled = sc != null;
                 lensSlider.Value = sc != null ? sc.Lens : 0;
                 ShowLens();
+                orientBox.Enabled = sc != null;
+                orientBox.SelectedIndex = sc != null ? sc.Orient : 0;
             }
+            Relay orl = sc != null ? sc.Relay : null;
+            orientState.Text = orl == null || Hub.DirectMode ? "" : (orl.Quarters % 2 == 1 ? "Gerade: hochkant (Bild gedreht)"
+                : (orl.Quarters == 2 ? "Gerade: quer, kopfüber gedreht" : "Gerade: quer"));
             phone.SetCam(sc);
             phone.Active = Visible && WindowState != FormWindowState.Minimized && tabs.SelectedTab == pageHandy;
             phone.Tick();
@@ -4970,6 +5150,7 @@ namespace GuckerlHelper
             bool minimized = false;
             string smoothArg = null;
             bool noNetwork = false;
+            bool loopbackOnly = false;
             int demoPort = 0;
             for (int i = 0; i < args.Length; i++)
             {
@@ -4991,6 +5172,7 @@ namespace GuckerlHelper
                 }
                 else if (args[i] == "--volatile") Settings.Volatile = true;
                 else if (args[i] == "--no-network") noNetwork = true;                 // for tests: opens no port at all
+                else if (args[i] == "--loopback-only") loopbackOnly = true;           // for tests: only the web server, and only on 127.0.0.1
                 else if (args[i] == "--demo" && i + 1 < args.Length) int.TryParse(args[i + 1], out demoPort);   // a pretend phone at 127.0.0.1:<port>
                 else if (args[i] == "--smooth" && i + 1 < args.Length) smoothArg = args[i + 1];
                 else if (args[i] == "--port" && i + 1 < args.Length) int.TryParse(args[i + 1], out Hub.HttpPort);
@@ -5019,7 +5201,8 @@ namespace GuckerlHelper
                 if (smoothArg == "auto") Hub.SmoothAuto = true;
                 else { int ms; if (int.TryParse(smoothArg, out ms)) { Hub.SmoothAuto = false; Hub.SmoothMs = ms; } }
             }
-            if (!noNetwork)
+            if (loopbackOnly) { Hub.StartHttp(); Hub.StartProbe(); }
+            if (!noNetwork && !loopbackOnly)
             {
                 Hub.StartUdp();
                 Hub.StartHttp();

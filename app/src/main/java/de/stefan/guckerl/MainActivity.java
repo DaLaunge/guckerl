@@ -157,6 +157,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private static final int ENCODERS = 3;
     private int camFpsCap = 60;
     private Button camFpsButton;
+    private Button orientButton;
+    private int orientMode;      // how the phone's own screen turns: 0 landscape, 1 portrait, 2 follows the phone; the stream is not affected
     private final java.util.concurrent.atomic.AtomicInteger inflight = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.ExecutorService encoder = java.util.concurrent.Executors.newFixedThreadPool(ENCODERS, r -> {
         Thread t = new Thread(r, "jpeg-encoder");
@@ -240,6 +242,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
         quality.setMode(prefs.getInt("quality", 0));
         camFpsCap = prefs.getInt("camfps", 60);
+        orientMode = prefs.getInt("orient", 0);
+        applyOrientation();
         // screen mode: 0 = stays on and is dimmed when somebody watches, 1 = stays on and bright, 2 = may switch off
         // standard: on and dimmed
         screenMode = prefs.getInt("screenmode", 0);
@@ -400,6 +404,18 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 camFpsCap >= 60 ? 0 : 1, i -> setCamFps(i == 0 ? 60 : 30)));
         updateCamFpsButton();
         content.addView(camFpsButton, spLp);
+
+        orientButton = dropButton();
+        orientButton.setOnClickListener(v -> pick("Anzeige am Handy",
+                java.util.Arrays.asList("Querformat", "Hochformat", "Automatisch (dreht mit dem Handy)"),
+                orientMode, i -> {
+                    orientMode = i;
+                    prefs.edit().putInt("orient", i).apply();
+                    applyOrientation();
+                    updateOrientButton();
+                }));
+        updateOrientButton();
+        content.addView(orientButton, spLp);
 
         camButton = dropButton();
         camButton.setOnClickListener(v -> {
@@ -2086,6 +2102,17 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         prefs.edit().putInt("camfps", cap).apply();
         updateCamFpsButton();
         restartCamera();
+    }
+
+    /** Turns only the phone's own screen (menu and preview); the picture in the stream always stays as it is, the PC helper turns it. */
+    private void applyOrientation() {
+        setRequestedOrientation(orientMode == 1 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                : (orientMode == 2 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE));
+    }
+
+    private void updateOrientButton() {
+        orientButton.setText("Anzeige am Handy: " + (orientMode == 1 ? "Hochformat" : (orientMode == 2 ? "Automatisch" : "Querformat")) + "  ▾");
     }
 
     private void updateCamFpsButton() {

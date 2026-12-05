@@ -196,6 +196,21 @@ Verzerrung im PC-Programm heraus, für jedes Handymodell und für jede Kamera ge
    - Das Entzerren kostet etwas Prozessorleistung. Bei 60 Bildern pro Sekunde in voller Auflösung kann
      ein schwacher PC nicht mitkommen; dann lieber auf 30 Bilder pro Sekunde gehen.
 
+HOCHKANT ODER QUER (AUSRICHTUNG)
+-------------------------------
+Der Stream vom Handy bleibt immer gleich (quer). Das Handy schickt in jedem Bild mit, wie es gerade liegt,
+und das PC-Programm dreht das Bild entsprechend: Hältst du das Handy hochkant, ist das Bild für OBS und die
+Vorschau hochkant (zum Beispiel für Instagram-Videos). Im Reiter "Bild" stellst du pro Kamera ein:
+
+   - Automatisch: Das Bild folgt der Lage des Handys (in Schritten von 90 Grad, mit etwas Spielraum,
+     damit es nicht flattert). Liegt das Handy flach (Draufsicht), bleibt die letzte Ausrichtung.
+   - Quer festhalten: Das Bild bleibt quer, auch wenn du das Handy hochkant hältst.
+   - Hochkant festhalten: Das Bild ist immer hochkant.
+   - In OBS die Browser-Quelle auf zum Beispiel 1080 x 1920 stellen, dann füllt das Bild sie aus.
+   - Wie beim Fischauge-Ausgleich nur mit der automatischen USB/WLAN-Umschaltung.
+   - Im Handy-Menü gibt es "Anzeige am Handy" (Querformat, Hochformat, Automatisch). Das dreht nur den
+     Bildschirm des Handys, nicht den Stream.
+
 PAUSEN IM BILD AUSGLEICHEN (GLÄTTUNG)
 -------------------------------------
 Wenn das Bild in OBS immer wieder kurz stehen bleibt (zum Beispiel über den Hotspot des
