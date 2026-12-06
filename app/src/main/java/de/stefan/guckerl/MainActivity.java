@@ -1243,7 +1243,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         close.setText("Schließen");
         close.setOnClickListener(v -> closeSheet());
         buttons.addView(close);
-        box.addView(buttons);
+        // a selection list closes by choosing (or tapping beside it) and needs no buttons; the help texts keep theirs
+        if (body instanceof TextView) box.addView(buttons);
+        else box.setPadding(dp(22), dp(18), dp(22), dp(14));
 
         // narrow enough for the short side of the screen, so it fits held upright as well
         int side = Math.min(rootView.getWidth(), rootView.getHeight());

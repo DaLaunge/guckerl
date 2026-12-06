@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.4] - 2026-12-06
+
+### Changed
+- App: the selection lists have no close button any more (choose an entry, tap beside the list or use the back key).
+
 ## [2.3.3] - 2026-12-06
 
 ### Changed
