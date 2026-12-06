@@ -88,6 +88,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private TextView urlView, connectTop, connectBottom, micLabel;
     private MicView micView;
     private PlayView playView;
+    private LockView lockView;
+    private boolean uiLocked;       // the orientation of the buttons and the menu is locked
+    private int uiLockedQuarter;
     private LinearLayout buttonsRow;
     private ScrollView sideScroll;
     private Button helpButton, collapseButton;
@@ -550,7 +553,25 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         collapseButton = roundButton("\u2261");
         collapseButton.setOnClickListener(v -> setMenu(!menuOpen));
 
-        for (View v : new View[]{playView, micView, collapseButton}) {
+        lockView = new LockView(this);
+        uiLocked = prefs.getInt("uilock", -1) >= 0;
+        uiLockedQuarter = Math.max(0, prefs.getInt("uilock", 0)) % 4;
+        lockView.locked = uiLocked;
+        lockView.setOnClickListener(v -> {
+            uiLocked = !uiLocked;
+            if (uiLocked) {
+                uiLockedQuarter = uiQuarter;
+                flash(uiQuarter % 2 == 1 ? "Ausrichtung gesperrt: Hochformat" : "Ausrichtung gesperrt: Querformat", 0xFFEF6C00);
+            } else {
+                uiWanted = -1;                 // the next position of the phone is taken at once
+                flash("Ausrichtung frei", 0xFF455A64);
+            }
+            prefs.edit().putInt("uilock", uiLocked ? uiLockedQuarter : -1).apply();
+            lockView.locked = uiLocked;
+            lockView.invalidate();
+            pulse(lockView);
+        });
+        for (View v : new View[]{playView, micView, lockView, collapseButton}) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(60), dp(60));
             lp.topMargin = dp(5);
             lp.bottomMargin = dp(5);
@@ -606,7 +627,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         applyScreenOn();
         setContentView(root);
         rootView = root;
-        arrangeUi(0, false);
+        arrangeUi(uiLocked ? uiLockedQuarter : 0, false);
         root.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
             if (r - l != or - ol || bt - t != ob - ot) root.post(() -> arrangeUi(uiQuarter, false));
         });
@@ -642,7 +663,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         // order of the buttons: from top to bottom on the screen stop, microphone, menu
         boolean reversed = quarter == 2 || quarter == 3;
         buttonColumn.removeAllViews();
-        View[] order = reversed ? new View[]{collapseButton, micView, playView} : new View[]{playView, micView, collapseButton};
+        View[] order = reversed ? new View[]{collapseButton, lockView, micView, playView}
+                : new View[]{playView, micView, lockView, collapseButton};
         for (View v : order) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(60), dp(60));
             lp.topMargin = lp.bottomMargin = portrait ? 0 : dp(5);
@@ -1259,6 +1281,38 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
+    /** Lock for the orientation of the buttons and the menu: open lock = follows the phone, closed lock = stays as it is. */
+    private static class LockView extends View {
+        boolean locked;
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        LockView(Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight();
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(locked ? 0xFFEF6C00 : 0xFF546E7A);
+            c.drawCircle(w / 2, h / 2, Math.min(w, h) / 2, p);
+            p.setColor(0xFFFFFFFF);
+            c.drawRoundRect(new android.graphics.RectF(w * .3f, h * .46f, w * .7f, h * .76f), w * .06f, w * .06f, p);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(w * .07f);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            if (locked) {
+                c.drawArc(new android.graphics.RectF(w * .36f, h * .2f, w * .64f, h * .6f), 180, 180, false, p);
+                c.drawLine(w * .36f, h * .4f, w * .36f, h * .48f, p);
+                c.drawLine(w * .64f, h * .4f, w * .64f, h * .48f, p);
+            } else {
+                c.drawArc(new android.graphics.RectF(w * .36f, h * .2f, w * .64f, h * .6f), 180, 180, false, p);
+                c.drawLine(w * .36f, h * .4f, w * .36f, h * .3f, p);
+                c.drawLine(w * .64f, h * .4f, w * .64f, h * .3f, p);
+            }
+        }
+    }
+
     // ---- lifecycle ----
 
     // ---- kiosk mode (only when Guckerl is device owner, see Kiosk) ----
@@ -1569,7 +1623,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         int screenDeg = rot == Surface.ROTATION_90 ? 90 : (rot == Surface.ROTATION_180 ? 180 : (rot == Surface.ROTATION_270 ? 270 : 0));
         screenRoll = rollFor(x, y, n, screenDeg);
         // held upright: turn the buttons and the menu so that they read upright (a dead zone keeps them from fluttering)
-        if (!Float.isNaN(screenRoll)) {
+        if (!uiLocked && !Float.isNaN(screenRoll)) {
             double want = screenRoll / 90.0;      // the screen has its own sign: the other way round than for the picture in the stream
             int near = (int) Math.round(want);
             if (Math.abs(want - near) < 0.39) {

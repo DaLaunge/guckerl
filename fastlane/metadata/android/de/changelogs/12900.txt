@@ -1,0 +1,1 @@
+Neuer Schloss-Button: sperrt die Ausrichtung so, wie sie gerade angezeigt wird (am Handy und im PC-Programm).

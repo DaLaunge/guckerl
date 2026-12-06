@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.0] - 2026-12-06
+
+### Added
+- App: lock button between mute and menu: locks the orientation of the buttons and the menu the way it is shown right now.
+- PC helper: lock button next to the preview: locks the picture in the orientation it is shown right now (same as the drop-down in tab Bild); press again to go back to automatic.
+
 ## [1.28.3] - 2026-12-05
 
 ### Fixed

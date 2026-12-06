@@ -209,6 +209,10 @@ und gilt für die gewählte Kamera:
      Draufsicht, wenn die Sensoren nicht eindeutig hochkant oder quer liefern.
    - Hochkant sperren: Das Bild ist immer hochkant. Steht es auf dem Kopf, wähle "Hochkant sperren,
      andersherum gedreht".
+   - Schloss-Knopf neben der Vorschau: sperrt die Ausrichtung so, wie das Bild gerade angezeigt wird (liegt das
+     Handy quer, wird "Quer sperren" gewählt). Nochmal drücken: wieder "Automatisch".
+   - Am Handy gibt es ebenfalls einen Schloss-Knopf (zwischen Mute und Menü): er sperrt die Ausrichtung der
+     Tasten und des Menüs so, wie sie gerade ist.
    - In OBS die Browser-Quelle auf zum Beispiel 1080 x 1920 stellen, dann füllt das Bild sie aus.
    - Wie beim Fischauge-Ausgleich nur mit der automatischen USB/WLAN-Umschaltung.
    - Der Bildschirm des Handys bleibt immer quer, damit das ganze Bild zu sehen ist. Hältst du das Handy

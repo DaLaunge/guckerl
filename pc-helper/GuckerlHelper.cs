@@ -3839,6 +3839,7 @@ namespace GuckerlHelper
         Cam previewCam;
         CheckBox autoSwitch = new CheckBox();
         Button maxBtn = new Button();
+        Button lockBtn = new Button();
         TabControl tabs = new TabControl();
         PhonePanel phone = new PhonePanel();
         TabPage pageHandy, pageImage, pageView, pageProg;
@@ -4010,6 +4011,42 @@ namespace GuckerlHelper
                 }
             };
             maxBtn.Click += delegate { OpenSelectedViewer(); };
+            lockBtn.SetBounds(1028, 234, 40, 40);
+            lockBtn.TabStop = false;
+            lockBtn.Cursor = Cursors.Hand;
+            lockBtn.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                Cam lc = SelectedCam();
+                bool on = lc != null && lc.Orient != 0;
+                Graphics g = e.Graphics;
+                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                int w = lockBtn.Width, h = lockBtn.Height;
+                Color col = on ? Color.FromArgb(230, 100, 0) : Color.FromArgb(50, 50, 50);
+                using (Pen p = new Pen(col, 2.2f))
+                using (Brush br = new SolidBrush(col))
+                {
+                    g.FillRectangle(br, w / 2 - 8, h / 2 - 1, 16, 12);
+                    // shackle: closed when locked, lifted on one side when open
+                    g.DrawArc(p, w / 2 - 6, h / 2 - 10, 12, 14, 180, 180);
+                    g.DrawLine(p, w / 2 + 6, h / 2 - 3, w / 2 + 6, h / 2);
+                    g.DrawLine(p, w / 2 - 6, h / 2 - 3, w / 2 - 6, on ? h / 2 : h / 2 - 7);
+                }
+            };
+            lockBtn.Click += delegate
+            {
+                Cam c = SelectedCam();
+                if (c == null) return;
+                if (c.Orient != 0) c.Orient = 0;
+                else
+                {
+                    int q = c.Relay != null ? c.Relay.Quarters : 0;
+                    c.Orient = q % 2 == 0 ? 1 : (q == 1 ? 2 : 3);     // locked the way the picture is shown right now
+                }
+                Settings.SetOrient(c.Slug, c.Orient);
+                ShowOrient(c);
+            };
+            tips.SetToolTip(lockBtn, "Ausrichtung sperren: das Bild bleibt so, wie es gerade angezeigt wird (quer oder hochkant). Nochmal drücken: wieder automatisch.");
+            Controls.Add(lockBtn);
             tips.SetToolTip(maxBtn, "Vorschau in eigenem, großem Fenster öffnen");
             tips.SetToolTip(pic, "Doppelklick: Vorschau in eigenem, großem Fenster öffnen");
             Controls.Add(maxBtn);
@@ -4464,6 +4501,8 @@ namespace GuckerlHelper
             int want = cm == null ? 0 : Math.Min(cm.Orient, orientBox.Items.Count - 1);
             if (orientBox.SelectedIndex != want) orientBox.SelectedIndex = want;
             orientSync = false;
+            lockBtn.Enabled = cm != null;
+            lockBtn.Invalidate();
         }
 
         void ShowLens()
@@ -4589,12 +4628,13 @@ namespace GuckerlHelper
                 previewTitle.Width = rw;
                 pic.Width = rw;
                 previewStatus.Width = rw;
-                previewStats.Width = rw - 46;
+                previewStats.Width = rw - 92;
                 previewHint.Width = rw;
                 tabs.Width = rw;
                 int picH = rw * 9 / 16;                 // the phone's view is always 16:9, so no black bars at the sides
                 if (pic.Height != picH) pic.Height = picH;
                 maxBtn.Left = rx + rw - maxBtn.Width;
+                lockBtn.Left = maxBtn.Left - 46;
 
                 LayoutRight();
                 int rightNeed = pic.Bottom + (tabs.Bottom - pic.Bottom) + 10;
@@ -4940,6 +4980,7 @@ namespace GuckerlHelper
             previewStatus.Top = pic.Bottom + 5;
             previewStats.Top = previewStatus.Bottom + 2;
             maxBtn.Top = previewStats.Top;
+            lockBtn.Top = previewStats.Top;
             previewHint.Height = previewHint.Font.Height + 4;                           // the line for the hint is always reserved
             previewHint.Top = previewStats.Bottom;
             tabs.Top = previewHint.Bottom + 6;
