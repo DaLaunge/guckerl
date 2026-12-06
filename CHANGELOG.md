@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.28.1] - 2026-12-05
+
+### Fixed
+- App: held upright, the buttons and the menu were turned the wrong way (upside down); now they read upright.
+
 ## [1.28.0] - 2026-12-05
 
 ### Changed

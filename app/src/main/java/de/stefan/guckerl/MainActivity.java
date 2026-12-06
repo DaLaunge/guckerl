@@ -1523,7 +1523,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         screenRoll = rollFor(x, y, n, screenDeg);
         // held upright: turn the buttons and the menu so that they read upright (a dead zone keeps them from fluttering)
         if (!Float.isNaN(screenRoll)) {
-            double want = -screenRoll / 90.0;
+            double want = screenRoll / 90.0;      // the screen has its own sign: the other way round than for the picture in the stream
             int near = (int) Math.round(want);
             if (Math.abs(want - near) < 0.39) {
                 final int q = ((near % 4) + 4) % 4;
