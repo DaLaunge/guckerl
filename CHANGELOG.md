@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.2] - 2026-12-06
+
+### Fixed
+- App: selection lists and help texts of the menu turn with the phone like the menu itself (they always appeared in landscape).
+
 ## [2.3.1] - 2026-12-06
 
 ### Fixed

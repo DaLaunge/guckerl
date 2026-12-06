@@ -1173,13 +1173,78 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     }
 
     private void pick(String title, List<String> items, int checked, java.util.function.IntConsumer onPick) {
-        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
-                .setTitle(title)
-                .setSingleChoiceItems(items.toArray(new String[0]), checked, (d, which) -> {
-                    d.dismiss();
-                    onPick.accept(which);
-                })
-                .show();
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        for (int n = 0; n < items.size(); n++) {
+            final int which = n;
+            TextView row = text((n == checked ? "◉   " : "○   ") + items.get(n), 16, n == checked ? 0xFF69F0AE : 0xFFFFFFFF);
+            row.setPadding(dp(6), dp(13), dp(6), dp(13));
+            row.setClickable(true);
+            row.setOnClickListener(v -> {
+                closeSheet();
+                onPick.accept(which);
+            });
+            rows.addView(row);
+        }
+        showSheet(title, rows, null, null);
+    }
+
+    private View sheet;     // the open list or help text; it lives in the turned layer, so it reads like the menu
+
+    /** A window inside the app's own layer (a system dialog would always appear in landscape). */
+    private void showSheet(String title, View body, String extra, Runnable onExtra) {
+        closeSheet();
+        FrameLayout shade = new FrameLayout(this);
+        shade.setBackgroundColor(0x99000000);
+        shade.setOnClickListener(v -> closeSheet());                    // a tap beside the window closes it
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(0xFF202428);
+        box.setPadding(dp(16), dp(12), dp(16), dp(8));
+        box.setClickable(true);
+        TextView head = text(title, 20, 0xFFFFFFFF);
+        head.setTypeface(null, android.graphics.Typeface.BOLD);
+        head.setPadding(0, 0, 0, dp(6));
+        box.addView(head);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(body);
+        box.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setGravity(Gravity.END);
+        if (extra != null) {
+            Button more = new Button(this);
+            more.setText(extra);
+            more.setOnClickListener(v -> onExtra.run());
+            buttons.addView(more);
+        }
+        Button close = new Button(this);
+        close.setText("Schließen");
+        close.setOnClickListener(v -> closeSheet());
+        buttons.addView(close);
+        box.addView(buttons);
+
+        // narrow enough for the short side of the screen, so it fits held upright as well
+        int side = Math.min(rootView.getWidth(), rootView.getHeight());
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(dp(420), side - dp(32)),
+                FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER);
+        lp.topMargin = lp.bottomMargin = dp(16);
+        shade.addView(box, lp);
+        rotLayer.addView(shade, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        sheet = shade;
+    }
+
+    private boolean closeSheet() {
+        if (sheet == null) return false;
+        rotLayer.removeView(sheet);
+        sheet = null;
+        return true;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (!closeSheet()) super.onBackPressed();
     }
 
     private void updateCamButton() {
@@ -2434,9 +2499,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private void showFixedIpHelp() {
         String ip = localIp();
         String net = ip == null ? "192.168.1" : ip.substring(0, ip.lastIndexOf('.'));
-        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
-                .setTitle("Feste IP-Adresse einrichten")
-                .setMessage("Damit sich die Adresse in OBS nie ändert, bekommt jedes Handy eine feste IP. "
+        TextView body = text("Damit sich die Adresse in OBS nie ändert, bekommt jedes Handy eine feste IP. "
                         + "Die Menünamen unterscheiden sich je nach Hersteller."
                         + BSN + BSN + "VARIANTE A: im Router (empfohlen)"
                         + BSN + "1. Handy: Einstellungen > WLAN > dein Netz antippen > Datenschutz bzw. MAC-Adresstyp"
@@ -2455,9 +2518,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + BSN + "4. Gateway bzw. Router: die Adresse deines Routers, meist " + net + ".1."
                         + BSN + "5. Netzwerkpräfixlänge: 24. DNS: ebenfalls die Router-Adresse oder 8.8.8.8."
                         + BSN + "6. Speichern. Danach die neue Adresse in OBS eintragen."
-                        + BSN + BSN + "Tipp: Beschrifte jedes Handy mit seiner IP, damit du die Kameras in OBS zuordnen kannst.")
-                .setPositiveButton("OK", null)
-                .show();
+                        + BSN + BSN + "Tipp: Beschrifte jedes Handy mit seiner IP, damit du die Kameras in OBS zuordnen kannst.", 14, 0xFFFFFFFF);
+        showSheet("Feste IP-Adresse einrichten", body, null, null);
     }
 
     private String versionName() {
@@ -2483,9 +2545,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         String base = "http://" + (ip == null ? "<WLAN-IP>" : ip) + ":" + PORT;
         int w = current != null ? current.getWidth() : 1280;
         int h = current != null ? current.getHeight() : 720;
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Mit OBS verbinden")
-                .setMessage(versionText() + BSN + BSN + "Handy und PC müssen im selben WLAN sein."
+        TextView body = text(versionText() + BSN + BSN + "Handy und PC müssen im selben WLAN sein."
                         + BSN + BSN + "1. In OBS unter " + Q + "Quellen" + Q + " auf + tippen und " + Q + "Browser" + Q + " wählen."
                         + BSN + "2. Bei " + Q + "URL" + Q + " eintragen:" + BSN + base + "/"
                         + BSN + "3. Breite " + w + " und Höhe " + h + " eintragen, mit OK bestätigen."
@@ -2501,10 +2561,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + " oder der Bildschirm darf ausgehen (dann pausiert die Kamera)."
                         + BSN + BSN + "Wasserwaage (waagerechte Linie): Im Men\u00FC einschaltbar. Die Linie bleibt waagerecht, egal wie du das Handy neigst oder"
                         + " drehst, mit Neigung und Verdrehung als Zahl. So richtest du die Kamera gerade aus. Sie erscheint nur hier und im"
-                        + " Hilfsprogramm, nicht im Strom f\u00FCr OBS.")
-                .setPositiveButton("OK", null)
-                .setNeutralButton("Feste IP-Adresse", (dlg, which) -> showFixedIpHelp())
-                .show();
+                        + " Hilfsprogramm, nicht im Strom f\u00FCr OBS.", 14, 0xFFFFFFFF);
+        showSheet("Mit OBS verbinden", body, "Feste IP-Adresse", this::showFixedIpHelp);
     }
 
     /** One line per connection of the phone: WLAN, hotspot, USB or cable. */
