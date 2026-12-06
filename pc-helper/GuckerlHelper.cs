@@ -3768,6 +3768,13 @@ namespace GuckerlHelper
             set { SetInt("DirectMode", value ? 1 : 0); }
         }
 
+        /// <summary>Is the setup guide at the top hidden? -1 = not decided yet (hidden by itself once the setup is done).</summary>
+        public static int StepsHidden
+        {
+            get { return GetInt("StepsHidden", -1); }
+            set { SetInt("StepsHidden", value); }
+        }
+
         public static int PreviewFps
         {
             get { return GetInt("PreviewFps", 15); }
@@ -3851,7 +3858,10 @@ namespace GuckerlHelper
         readonly ComboBox orientBox = new ComboBox();
         readonly Label orientState = new Label();
         bool orientSync;
-        const int TabsH = 480;
+        const int TabsH = 480;          // first size of the tabs; later they take the room the window gives them
+        const int TabsMin = 200;
+        readonly Button stepsBtn = new Button();
+        bool stepsVisible = true;
         readonly Button kioskBtn = new Button();
         CheckBox gridCheck = new CheckBox();
         CheckBox levelCheck = new CheckBox();
@@ -3861,7 +3871,7 @@ namespace GuckerlHelper
         int baseClientW = -1;
         int lastAutoH = -1;
         bool inLayout;
-        const int ListMinH = 140;
+        const int ListMinH = 120;      // header and four phones
         bool versionMismatch;
         string mismatchNames = "";
         Panel notice = new BufferedPanel();
@@ -3895,14 +3905,14 @@ namespace GuckerlHelper
         {
             this.startHidden = startHidden;
             Text = "Guckerl Helper " + (Hub.VersionFits("0.0") == 0 ? "(Entwicklung)" : Hub.HelperVersion);
-            ClientSize = new Size(1230, 760);
+            ClientSize = new Size(1080, 640);
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = true;
             DoubleBuffered = true;
             StartPosition = FormStartPosition.CenterScreen;
             Font = new Font("Segoe UI", 10f);
 
-            banner.Text = "EINMALIGE EINRICHTUNG – das machst du nur ein einziges Mal. Danach läuft alles von selbst.";
+            banner.Text = "EINMALIGE EINRICHTUNG – nur beim ersten Mal";
             banner.Font = new Font("Segoe UI", 11.5f, FontStyle.Bold);
             banner.ForeColor = Color.DarkGreen;
             banner.SetBounds(14, 10, 772, 30);
@@ -4224,6 +4234,36 @@ namespace GuckerlHelper
             Controls.Add(notice);
 
             BuildTabs();
+
+            // compact: the left column is narrower (the layout above was drawn for a wider window)
+            const int narrower = 150;
+            foreach (Control c in Controls)
+            {
+                if (c.Left >= 800) c.Left -= narrower;
+            }
+            banner.Width -= narrower;
+            for (int i = 0; i < 4; i++) texts[i].Width -= narrower;
+            list.Width -= narrower;
+            quit.Left -= narrower;
+            list.Columns[1].Width = 130;
+            list.Columns[2].Width = 245;
+            list.Columns[3].Width = 60;
+            list.Columns[4].Width = 70;
+            warn.Width -= narrower;
+            notice.Width -= narrower;
+
+            stepsBtn.Font = new Font("Segoe UI", 9f);
+            stepsBtn.Size = new Size(170, 28);
+            stepsBtn.TabStop = false;
+            stepsBtn.Click += delegate
+            {
+                stepsVisible = !stepsVisible;
+                Settings.StepsHidden = stepsVisible ? 0 : 1;
+                DoLayout();
+            };
+            tips.SetToolTip(stepsBtn, "Die Schritt-für-Schritt-Anleitung oben ein- oder ausblenden");
+            stepsVisible = Settings.StepsHidden != 1;
+            Controls.Add(stepsBtn);
 
             tray.Icon = AppIcon();
             this.Icon = tray.Icon;
@@ -4622,9 +4662,10 @@ namespace GuckerlHelper
             try
             {
                 if (baseClientW < 0) baseClientW = ClientSize.Width;
+                LayoutLeft();
                 int rx = pic.Left;
                 int margin = baseClientW - (rx + 400);
-                int rw = Math.Max(400, ClientSize.Width - rx - margin);
+                int rw = Math.Max(340, ClientSize.Width - rx - margin);
                 previewTitle.Width = rw;
                 pic.Width = rw;
                 previewStatus.Width = rw;
@@ -4637,11 +4678,11 @@ namespace GuckerlHelper
                 lockBtn.Left = maxBtn.Left - 46;
 
                 LayoutRight();
-                int rightNeed = pic.Bottom + (tabs.Bottom - pic.Bottom) + 10;
+                int rightNeed = tabs.Top + TabsMin + 10;
                 int msgH = notice.Visible ? notice.Height : (warn.Visible ? warn.Height : 0);
                 int leftNeed = list.Top + ListMinH + 12 + copy.Height + (msgH > 0 ? 10 + msgH : 0) + 10;
                 int minH = Math.Max(rightNeed, leftNeed);
-                Size minSize = SizeFromClientSize(new Size(baseClientW, minH));
+                Size minSize = SizeFromClientSize(new Size(baseClientW - 60, minH));
                 minTrack = minSize;       // not MinimumSize: setting that activates the window and pushes it in front of the others
 
                 if (WindowState == FormWindowState.Normal && ClientSize.Height != minH
@@ -4655,6 +4696,8 @@ namespace GuckerlHelper
                     lastAutoH = minH;
                 }
                 if (ClientSize.Height == minH) lastAutoH = minH;
+                int tabsH = Math.Max(TabsMin, ClientSize.Height - tabs.Top - 10);
+                if (tabs.Height != tabsH) tabs.Height = tabsH;
                 int extra = Math.Max(0, ClientSize.Height - minH);
                 int listH = ListMinH + extra + (minH - leftNeed);
                 if (list.Height != listH)
@@ -4674,6 +4717,29 @@ namespace GuckerlHelper
             {
                 inLayout = false;
             }
+        }
+
+        /// <summary>The left column: the setup guide can be hidden, the list sits right below.</summary>
+        void LayoutLeft()
+        {
+            int y = 50;
+            for (int i = 0; i < 4; i++)
+            {
+                badges[i].Visible = stepsVisible;
+                texts[i].Visible = stepsVisible;
+                int h = TextRenderer.MeasureText(texts[i].Text, texts[i].Font, new Size(texts[i].Width, 0),
+                    TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height + 4;
+                badges[i].Top = y + 2;
+                texts[i].SetBounds(texts[i].Left, y, texts[i].Width, h);
+                y += Math.Max(h, 34) + 8;
+            }
+            banner.Visible = stepsVisible;
+            int top = stepsVisible ? y : 10;
+            listTitle.Top = top;
+            stepsBtn.Text = stepsVisible ? "Anleitung ausblenden" : "Anleitung anzeigen";
+            stepsBtn.SetBounds(list.Right - 170, stepsVisible ? 8 : top - 4, 170, 30);
+            stepsBtn.BringToFront();
+            list.Top = top + 26;
         }
 
         bool kioskOpen;
@@ -4984,7 +5050,6 @@ namespace GuckerlHelper
             previewHint.Height = previewHint.Font.Height + 4;                           // the line for the hint is always reserved
             previewHint.Top = previewStats.Bottom;
             tabs.Top = previewHint.Bottom + 6;
-            tabs.Height = TabsH;
         }
 
         /// <summary>Checks every phone seen lately: does its app fit this program? Fills versionMismatch and mismatchNames.</summary>
@@ -5134,6 +5199,7 @@ namespace GuckerlHelper
             done[1] = copiedOnce;
             done[2] = Hub.Redirects > 0;
             done[3] = done[2];
+            if (Settings.StepsHidden < 0 && done[2]) { Settings.StepsHidden = 1; stepsVisible = false; }   // setup finished: the guide steps aside
             int cur = -1;
             for (int i = 0; i < 4; i++) { if (!done[i]) { cur = i; break; } }
             for (int i = 0; i < 4; i++)

@@ -1,0 +1,1 @@
+PC-Programm: kompakteres Fenster (Anleitung ausblendbar, kleinere Liste, Fenster verkleinerbar).

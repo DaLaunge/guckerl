@@ -321,3 +321,9 @@ Kameranamen werden in der Adresse kleingeschrieben, Umlaute umgeschrieben
 
 Guckerl ist freie Software (GPL-3.0-or-later). Den Quelltext dieses Programms
 findest du im Ordner "Quellcode".
+
+
+FENSTER VERKLEINERN
+-------------------
+Die Schritt-für-Schritt-Anleitung oben lässt sich mit "Anleitung ausblenden" wegklappen (sie klappt sich selbst weg,
+sobald die Einrichtung fertig ist). Das Fenster lässt sich dann kleiner ziehen; die Reiter rechts bekommen einen Rollbalken.
