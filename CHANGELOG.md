@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.1] - 2026-12-06
+
+### Changed
+- App menu: the web address now sits directly below the stream status, then the name of the phone.
+
 ## [2.0.0] - 2026-12-06
 
 ### Changed

@@ -378,12 +378,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         info.setTypeface(null, android.graphics.Typeface.BOLD);
         content.addView(info);
 
-        nameButton = dropButton();
-        nameButton.setText("Name: " + camName + "  ✎");
-        nameButton.setOnClickListener(v -> askName());
-        content.addView(nameButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
         urlView = text("", 14, 0xFF80D8FF);
         urlView.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
         urlView.setTextIsSelectable(true);
@@ -395,6 +389,12 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         nameView.setTextIsSelectable(true);
         nameView.setSingleLine(true);
         content.addView(nameView);
+
+        nameButton = dropButton();
+        nameButton.setText("Name: " + camName + "  ✎");
+        nameButton.setOnClickListener(v -> askName());
+        content.addView(nameButton, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
