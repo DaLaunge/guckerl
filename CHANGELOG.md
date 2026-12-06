@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-06
+
+### Changed
+- Version 2.0: stream status on top of the app menu, the name of the phone right below it.
+
 ## [1.29.1] - 2026-12-06
 
 ### Changed

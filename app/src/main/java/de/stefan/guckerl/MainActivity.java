@@ -372,17 +372,17 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16), dp(12), dp(16), dp(12));
 
-        nameButton = dropButton();
-        nameButton.setText("Name: " + camName + "  ✎");
-        nameButton.setOnClickListener(v -> askName());
-        content.addView(nameButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
         info = new TextView(this);
         info.setTextColor(0xFF69F0AE);
         info.setTextSize(20);
         info.setTypeface(null, android.graphics.Typeface.BOLD);
         content.addView(info);
+
+        nameButton = dropButton();
+        nameButton.setText("Name: " + camName + "  ✎");
+        nameButton.setOnClickListener(v -> askName());
+        content.addView(nameButton, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         urlView = text("", 14, 0xFF80D8FF);
         urlView.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);

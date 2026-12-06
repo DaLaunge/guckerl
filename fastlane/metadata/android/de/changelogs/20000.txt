@@ -1,0 +1,1 @@
+Version 2.0: Im Menü steht oben der Stream-Status, direkt darunter der Name des Handys.
