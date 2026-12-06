@@ -4,6 +4,15 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2026-12-06
+
+### Added
+- PC helper: orientation can be locked in all four positions (0, 90, 180, 270 degrees); the lock button takes the one shown right now.
+
+### Fixed
+- PC helper: the entries of a drop-down could hardly be picked, because the window refreshed every second and moved the highlight back.
+- PC helper: with the phone looking down almost flat, the picture no longer flips on its own (automatic mode keeps the last orientation beyond 70 degrees of tilt).
+
 ## [2.2.1] - 2026-12-06
 
 ### Changed

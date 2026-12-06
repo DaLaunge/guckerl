@@ -87,8 +87,8 @@ namespace GuckerlHelper
     /// <summary>
     /// Decides how many quarter turns (clockwise) the picture gets so that the horizon runs level. The phone's picture
     /// always keeps its landscape shape; when the phone is held upright the horizon runs up and down in it.
-    /// Mode 0 follows the phone; the others are locks that ignore the sensors: 1 landscape, 2 upright (turned clockwise),
-    /// 3 upright (turned counter-clockwise).
+    /// Mode 0 follows the phone; the others are locks that ignore the sensors, one for each quarter turn:
+    /// 1 = 0 degrees (landscape), 2 = 90 (upright), 4 = 180 (landscape, the other way round), 3 = 270 (upright, the other way).
     /// </summary>
     class Orientation
     {
@@ -98,9 +98,10 @@ namespace GuckerlHelper
         public int Quarters { get { return shown; } }
         public int Auto { get { return auto; } }
 
-        public int Update(int mode, float roll)
+        public int Update(int mode, float roll, float pitch)
         {
-            if (!float.IsNaN(roll))
+            // looking down almost flat, the roll jumps around: keep what we have
+            if (!float.IsNaN(roll) && !(Math.Abs(pitch) > 70f))
             {
                 // the horizon shows turned clockwise by roll; turning the picture the other way makes it level
                 double want = -roll / 90.0;
@@ -111,6 +112,7 @@ namespace GuckerlHelper
             if (mode == 1) shown = 0;               // locked: landscape, whatever the sensors say
             else if (mode == 2) shown = 1;          // locked: upright, turned clockwise
             else if (mode == 3) shown = 3;          // locked: upright, turned counter-clockwise
+            else if (mode == 4) shown = 2;          // locked: landscape, turned by 180 degrees
             else shown = auto;
             return shown;
         }
@@ -293,7 +295,7 @@ namespace GuckerlHelper
         public string Slug;
         public string Version = "";     // the version the phone's app reports
         public volatile int Lens;       // fisheye correction of the picture for OBS, 0 (off) to 100 (strongest)
-        public volatile int Orient;     // 0 follows the phone's position; locks: 1 landscape, 2 upright clockwise, 3 upright counter-clockwise
+        public volatile int Orient;     // 0 follows the phone's position; locks: 1 = 0, 2 = 90, 4 = 180, 3 = 270 degrees
         public readonly Dictionary<string, CamPath> Paths = new Dictionary<string, CamPath>();
         public Relay Relay;
 
@@ -1479,7 +1481,7 @@ namespace GuckerlHelper
                         frames++;
                         float roll, pitch;
                         FrameTilt.Read(f, out roll, out pitch);
-                        int quarters = orientation.Update(cam.Orient, roll);
+                        int quarters = orientation.Update(cam.Orient, roll, pitch);
                         Publish(cam.Lens != 0 || quarters != 0 ? lensFix.Apply(f, cam.Lens, quarters) : f);
 
                         double secs = (DateTime.Now - since).TotalSeconds;
@@ -3749,12 +3751,12 @@ namespace GuckerlHelper
         /// <summary>Orientation of the picture per camera: 0 automatic, 1 landscape kept, 2 upright kept.</summary>
         public static int Orient(string slug)
         {
-            return Math.Max(0, Math.Min(3, GetInt("Orient_" + slug, 0)));
+            return Math.Max(0, Math.Min(4, GetInt("Orient_" + slug, 0)));
         }
 
         public static void SetOrient(string slug, int value)
         {
-            SetInt("Orient_" + slug, Math.Max(0, Math.Min(3, value)));
+            SetInt("Orient_" + slug, Math.Max(0, Math.Min(4, value)));
         }
 
         public static void SetLens(string slug, int value)
@@ -4050,7 +4052,7 @@ namespace GuckerlHelper
                 else
                 {
                     int q = c.Relay != null ? c.Relay.Quarters : 0;
-                    c.Orient = q % 2 == 0 ? 1 : (q == 1 ? 2 : 3);     // locked the way the picture is shown right now
+                    c.Orient = new int[] { 1, 2, 4, 3 }[q & 3];       // locked the way the picture is shown right now
                 }
                 Settings.SetOrient(c.Slug, c.Orient);
                 ShowOrient(c);
@@ -4441,7 +4443,7 @@ namespace GuckerlHelper
             Wrap(ot);
             AddTo(b, ot, false);
             orientBox.DropDownStyle = ComboBoxStyle.DropDownList;
-            orientBox.Items.AddRange(new object[] { "Automatisch (nach Lage des Handys)", "Quer sperren", "Hochkant sperren", "Hochkant sperren, andersherum gedreht" });
+            orientBox.Items.AddRange(new object[] { "Automatisch (nach Lage des Handys)", "Sperren: quer (0°)", "Sperren: hochkant (90°)", "Sperren: quer, gedreht (180°)", "Sperren: hochkant (270°)" });
             orientBox.SelectedIndex = 0;
             orientBox.Enabled = false;
             orientBox.SelectedIndexChanged += delegate
@@ -4449,7 +4451,7 @@ namespace GuckerlHelper
                 if (orientSync) return;
                 Cam c = SelectedCam();
                 if (c == null || orientBox.SelectedIndex < 0) return;
-                c.Orient = orientBox.SelectedIndex;
+                c.Orient = OrientModes[orientBox.SelectedIndex];
                 Settings.SetOrient(c.Slug, c.Orient);
             };
             AddTo(b, orientBox, true);
@@ -4528,11 +4530,14 @@ namespace GuckerlHelper
             tabs.SelectedIndexChanged += delegate { SyncTabs(); };
         }
 
+        static readonly int[] OrientModes = { 0, 1, 2, 4, 3 };     // the entries of the drop-down, in this order
+
         void ShowOrient(Cam cm)
         {
+            if (orientBox.DroppedDown) return;          // the user is choosing: setting the entry now would move the highlight back
             orientSync = true;
             if (orientBox.Enabled != (cm != null)) orientBox.Enabled = cm != null;
-            int want = cm == null ? 0 : Math.Min(cm.Orient, orientBox.Items.Count - 1);
+            int want = cm == null ? 0 : Math.Max(0, Array.IndexOf(OrientModes, cm.Orient));
             if (orientBox.SelectedIndex != want) orientBox.SelectedIndex = want;
             orientSync = false;
             lockBtn.Enabled = cm != null;
@@ -5119,8 +5124,20 @@ namespace GuckerlHelper
             });
         }
 
+        /// <summary>Is a drop-down list open somewhere in the window?</summary>
+        static bool Choosing(Control c)
+        {
+            ComboBox box = c as ComboBox;
+            if (box != null && box.DroppedDown) return true;
+            foreach (Control child in c.Controls)
+                if (Choosing(child)) return true;
+            return false;
+        }
+
         void Refresh_()
         {
+            // nothing moves while a list is open, otherwise it closes or the highlight jumps away under the mouse
+            if (Choosing(this)) return;
             if (!fwAsked && !fwChecking && (DateTime.Now - startedAt).TotalSeconds > 20)
             {
                 int known;

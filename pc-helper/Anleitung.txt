@@ -205,12 +205,11 @@ und gilt für die gewählte Kamera:
 
    - Automatisch: Das Bild folgt der Lage des Handys (in Schritten von 90 Grad, mit etwas Spielraum,
      damit es nicht flattert). Liegt das Handy flach, bleibt die letzte Ausrichtung.
-   - Quer sperren: Das Bild bleibt quer, was die Sensoren auch melden. Das brauchst du zum Beispiel in der
-     Draufsicht, wenn die Sensoren nicht eindeutig hochkant oder quer liefern.
-   - Hochkant sperren: Das Bild ist immer hochkant. Steht es auf dem Kopf, wähle "Hochkant sperren,
-     andersherum gedreht".
+   - Sperren in vier Stellungen: quer (0°), hochkant (90°), quer gedreht (180°) und hochkant (270°). Das Bild
+     bleibt dann so, was die Sensoren auch melden, zum Beispiel in der Draufsicht. Steht es auf dem Kopf, wähle
+     die um 180° andere Stellung.
    - Schloss-Knopf neben der Vorschau: sperrt die Ausrichtung so, wie das Bild gerade angezeigt wird (liegt das
-     Handy quer, wird "Quer sperren" gewählt). Nochmal drücken: wieder "Automatisch".
+     Handy quer, wird die passende Quer-Stellung gewählt). Nochmal drücken: wieder "Automatisch".
    - Am Handy gibt es ebenfalls einen Schloss-Knopf (zwischen Mute und Menü): er sperrt die Ausrichtung der
      Tasten und des Menüs so, wie sie gerade ist.
    - In OBS die Browser-Quelle auf zum Beispiel 1080 x 1920 stellen, dann füllt das Bild sie aus.
