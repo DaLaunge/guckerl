@@ -160,6 +160,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private FrameLayout.LayoutParams previewLp, menuLp, columnLp;
     private LinearLayout buttonColumn;
     private FrameLayout rotLayer;   // buttons, menu and messages: turned upright when the phone is held upright (the screen stays landscape)
+    private FrameLayout rootView;
+    private int menuSlideX, menuSlideY;
     private int uiQuarter;          // clockwise quarter turns of rotLayer
     private int uiWanted;           // what the phone's position asks for
     private final java.util.concurrent.atomic.AtomicInteger inflight = new java.util.concurrent.atomic.AtomicInteger();
@@ -603,61 +605,114 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
         applyScreenOn();
         setContentView(root);
-        arrangeUi(0);
+        rootView = root;
+        arrangeUi(0, false);
+        root.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
+            if (r - l != or - ol || bt - t != ob - ot) root.post(() -> arrangeUi(uiQuarter, false));
+        });
+    }
+
+    private static float rotationFor(int quarter) {
+        return quarter == 1 ? 90f : (quarter == 2 ? 180f : (quarter == 3 ? -90f : 0f));
     }
 
     /**
      * The screen always stays landscape, so the whole picture is seen. Held upright, the buttons and the menu are turned
-     * by a quarter turn so that they read upright (portrait layout: buttons in a row at the bottom, the menu above them).
-     * quarter = clockwise quarter turns of rotLayer.
+     * by a quarter turn (quarter = clockwise quarter turns of rotLayer) so that they read upright. They stay at the same
+     * place on the screen (the column of buttons at its right edge, in the same order from top to bottom), they only
+     * turn on the spot. In the turned layer the order and the side of the column are chosen so that this holds.
      */
-    private void arrangeUi(int quarter) {
-        if (buttonColumn == null || previewLp == null || rotLayer == null) return;
+    private void arrangeUi(int quarter, boolean animate) {
+        if (buttonColumn == null || previewLp == null || rotLayer == null || rootView == null) return;
+        int old = uiQuarter;
         uiQuarter = quarter;
         boolean portrait = quarter % 2 == 1;
-        android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getRealMetrics(dm);
-        int sw = Math.max(dm.widthPixels, dm.heightPixels) - 2 * dp(6), sh = Math.min(dm.widthPixels, dm.heightPixels) - 2 * dp(6);
-        int lw = portrait ? sh : sw, lh = portrait ? sw : sh;     // size of the layer in its own (turned) directions
-        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(lw, lh, Gravity.CENTER);
-        rotLayer.setLayoutParams(rlp);
-        rotLayer.setRotation(quarter == 1 ? 90 : (quarter == 2 ? 180 : (quarter == 3 ? -90 : 0)));
-        buttonColumn.setOrientation(portrait ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        for (int i = 0; i < buttonColumn.getChildCount(); i++) {
-            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) buttonColumn.getChildAt(i).getLayoutParams();
+        // the free area of the screen (without the display cut-outs the root keeps free)
+        int aw = rootView.getWidth() - rootView.getPaddingLeft() - rootView.getPaddingRight();
+        int ah = rootView.getHeight() - rootView.getPaddingTop() - rootView.getPaddingBottom();
+        if (aw <= 0 || ah <= 0) {
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+            aw = Math.max(dm.widthPixels, dm.heightPixels) - 2 * dp(6);
+            ah = Math.min(dm.widthPixels, dm.heightPixels) - 2 * dp(6);
+        }
+        int lw = portrait ? ah : aw, lh = portrait ? aw : ah;     // size of the layer in its own (turned) directions
+        rotLayer.setLayoutParams(new FrameLayout.LayoutParams(lw, lh, Gravity.CENTER));
+
+        // order of the buttons: from top to bottom on the screen stop, microphone, menu
+        boolean reversed = quarter == 2 || quarter == 3;
+        buttonColumn.removeAllViews();
+        View[] order = reversed ? new View[]{collapseButton, micView, playView} : new View[]{playView, micView, collapseButton};
+        for (View v : order) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(60), dp(60));
             lp.topMargin = lp.bottomMargin = portrait ? 0 : dp(5);
             lp.leftMargin = lp.rightMargin = portrait ? dp(8) : 0;
-            buttonColumn.getChildAt(i).setLayoutParams(lp);
+            buttonColumn.addView(v, lp);
         }
-        if (portrait) {
-            columnLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            columnLp.rightMargin = 0;
-            columnLp.bottomMargin = dp(12);
-            menuLp.width = FrameLayout.LayoutParams.MATCH_PARENT;
-            menuLp.height = Math.round(lh * 0.6f);
-            menuLp.gravity = Gravity.BOTTOM;
-            menuLp.leftMargin = dp(8);
-            menuLp.rightMargin = dp(8);
-            menuLp.bottomMargin = dp(100);
-        } else {
+        buttonColumn.setOrientation(portrait ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+
+        // where the column sits in the layer so that it is at the right screen edge, and where the menu opens
+        columnLp.leftMargin = columnLp.rightMargin = columnLp.topMargin = columnLp.bottomMargin = 0;
+        menuLp.leftMargin = menuLp.rightMargin = menuLp.topMargin = menuLp.bottomMargin = 0;
+        int slide = dp(140);
+        menuSlideX = menuSlideY = 0;
+        if (quarter == 0) {
             columnLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
             columnLp.rightMargin = dp(12);
-            columnLp.bottomMargin = 0;
             menuLp.width = Math.min(dp(340), Math.round(lw * 0.5f));
             menuLp.height = FrameLayout.LayoutParams.WRAP_CONTENT;
             menuLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            menuLp.leftMargin = 0;
             menuLp.rightMargin = dp(100);
-            menuLp.bottomMargin = 0;
+            menuSlideX = slide;
+        } else if (quarter == 2) {
+            columnLp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+            columnLp.leftMargin = dp(12);
+            menuLp.width = Math.min(dp(340), Math.round(lw * 0.5f));
+            menuLp.height = FrameLayout.LayoutParams.WRAP_CONTENT;
+            menuLp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+            menuLp.leftMargin = dp(100);
+            menuSlideX = -slide;
+        } else if (quarter == 3) {
+            columnLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            columnLp.bottomMargin = dp(12);
+            menuLp.width = FrameLayout.LayoutParams.MATCH_PARENT;
+            menuLp.height = Math.min(Math.round(lh * 0.6f), lh - dp(112));
+            menuLp.gravity = Gravity.BOTTOM;
+            menuLp.leftMargin = menuLp.rightMargin = dp(8);
+            menuLp.bottomMargin = dp(100);
+            menuSlideY = slide;
+        } else {
+            columnLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            columnLp.topMargin = dp(12);
+            menuLp.width = FrameLayout.LayoutParams.MATCH_PARENT;
+            menuLp.height = Math.min(Math.round(lh * 0.6f), lh - dp(112));
+            menuLp.gravity = Gravity.TOP;
+            menuLp.leftMargin = menuLp.rightMargin = dp(8);
+            menuLp.topMargin = dp(100);
+            menuSlideY = -slide;
         }
-        // the column of buttons sits at the screen edge the layer's bottom (or right side) is turned to; the picture leaves that strip free
-        boolean stripRight = quarter == 0 || quarter == 3;
-        previewLp.rightMargin = stripRight ? dp(96) : 0;
-        previewLp.leftMargin = stripRight ? 0 : dp(96);
+        previewLp.rightMargin = dp(96);          // the strip for the buttons is always at the right edge of the screen
+        previewLp.leftMargin = 0;
         previewLp.bottomMargin = 0;
         buttonColumn.setLayoutParams(columnLp);
         previewBox.setLayoutParams(previewLp);
         menuPanel.setLayoutParams(menuLp);
+
+        float target = rotationFor(quarter);
+        rotLayer.animate().cancel();
+        if (animate && quarter != old) {
+            // short turn: the layer starts at the old angle and turns into the new one
+            float start = rotationFor(old);
+            float d = target - start;
+            while (d > 180f) d -= 360f;
+            while (d <= -180f) d += 360f;
+            rotLayer.setRotation(target - d);
+            rotLayer.setAlpha(0.2f);
+            rotLayer.animate().rotation(target).alpha(1f).setDuration(280).start();
+        } else {
+            rotLayer.setRotation(target);
+            rotLayer.setAlpha(1f);
+        }
     }
 
     private static String hostOf(String name) {
@@ -924,10 +979,11 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         if (open) {
             menuPanel.setVisibility(View.VISIBLE);
             menuPanel.setAlpha(0f);
-            menuPanel.setTranslationX(dp(140));
-            menuPanel.animate().alpha(1f).translationX(0f).setDuration(250).start();
+            menuPanel.setTranslationX(menuSlideX);
+            menuPanel.setTranslationY(menuSlideY);
+            menuPanel.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(250).start();
         } else {
-            menuPanel.animate().alpha(0f).translationX(dp(140)).setDuration(220)
+            menuPanel.animate().alpha(0f).translationX(menuSlideX).translationY(menuSlideY).setDuration(220)
                     .withEndAction(() -> menuPanel.setVisibility(View.GONE)).start();
         }
     }
@@ -1520,7 +1576,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 final int q = ((near % 4) + 4) % 4;
                 if (q != uiWanted) {
                     uiWanted = q;
-                    ui.post(() -> arrangeUi(q));
+                    ui.post(() -> arrangeUi(q, true));
                 }
             }
         }

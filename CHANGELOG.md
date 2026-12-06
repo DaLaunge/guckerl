@@ -4,6 +4,17 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.28.3] - 2026-12-05
+
+### Fixed
+- App: held upright, the menu and the buttons were cut off at the bottom (the layer was sized to the whole screen instead of
+  the free area without the display cut-outs).
+
+### Changed
+- App: the buttons now only turn on the spot: the column stays at the right edge of the screen with stop on top, then mute,
+  then menu, whichever way the phone is held (in the portrait layout the order is mirrored accordingly). The menu opens
+  next to the column and slides in from there. When the phone is turned, the buttons and the menu turn with a short animation.
+
 ## [1.28.2] - 2026-12-05
 
 ### Changed
