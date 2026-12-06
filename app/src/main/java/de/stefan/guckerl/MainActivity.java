@@ -1177,16 +1177,33 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         rows.setOrientation(LinearLayout.VERTICAL);
         for (int n = 0; n < items.size(); n++) {
             final int which = n;
-            TextView row = text((n == checked ? "◉   " : "○   ") + items.get(n), 16, n == checked ? 0xFF69F0AE : 0xFFFFFFFF);
-            row.setPadding(dp(6), dp(13), dp(6), dp(13));
-            row.setClickable(true);
+            // the system's own radio buttons, so the list looks like an Android selection dialog
+            android.widget.RadioButton row = new android.widget.RadioButton(dialogTheme());
+            row.setText(items.get(n));
+            row.setChecked(n == checked);
+            row.setTextSize(16);
+            row.setTextColor(0xFFF2F2F2);
+            row.setMinHeight(dp(48));
+            row.setPadding(dp(14), dp(4), dp(8), dp(4));
+            row.setBackgroundResource(themeResource(android.R.attr.selectableItemBackground));
             row.setOnClickListener(v -> {
                 closeSheet();
                 onPick.accept(which);
             });
-            rows.addView(row);
+            rows.addView(row, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         }
         showSheet(title, rows, null, null);
+    }
+
+    private Context dialogTheme() {
+        return new android.view.ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_Dialog);
+    }
+
+    private int themeResource(int attr) {
+        android.util.TypedValue v = new android.util.TypedValue();
+        dialogTheme().getTheme().resolveAttribute(attr, v, true);
+        return v.resourceId;
     }
 
     private View sheet;     // the open list or help text; it lives in the turned layer, so it reads like the menu
@@ -1195,30 +1212,34 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private void showSheet(String title, View body, String extra, Runnable onExtra) {
         closeSheet();
         FrameLayout shade = new FrameLayout(this);
-        shade.setBackgroundColor(0x99000000);
         shade.setOnClickListener(v -> closeSheet());                    // a tap beside the window closes it
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundColor(0xFF202428);
-        box.setPadding(dp(16), dp(12), dp(16), dp(8));
+        android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
+        shape.setColor(0xFF2A2A2E);
+        shape.setCornerRadius(dp(26));
+        box.setBackground(shape);
+        box.setElevation(dp(16));                   // a shadow instead of greying out the whole screen
+        box.setPadding(dp(22), dp(18), dp(22), dp(8));
         box.setClickable(true);
         TextView head = text(title, 20, 0xFFFFFFFF);
         head.setTypeface(null, android.graphics.Typeface.BOLD);
-        head.setPadding(0, 0, 0, dp(6));
+        head.setPadding(0, 0, 0, dp(8));
         box.addView(head);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(body);
-        box.addView(scroll, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+        box.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         LinearLayout buttons = new LinearLayout(this);
         buttons.setGravity(Gravity.END);
         if (extra != null) {
-            Button more = new Button(this);
+            Button more = new Button(dialogTheme(), null, android.R.attr.buttonBarButtonStyle);
             more.setText(extra);
             more.setOnClickListener(v -> onExtra.run());
             buttons.addView(more);
         }
-        Button close = new Button(this);
+        Button close = new Button(dialogTheme(), null, android.R.attr.buttonBarButtonStyle);
         close.setText("Schließen");
         close.setOnClickListener(v -> closeSheet());
         buttons.addView(close);
@@ -1226,8 +1247,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
         // narrow enough for the short side of the screen, so it fits held upright as well
         int side = Math.min(rootView.getWidth(), rootView.getHeight());
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(dp(420), side - dp(32)),
-                FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER);
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(dp(360), side - dp(32)),
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);     // only as big as its content
         lp.topMargin = lp.bottomMargin = dp(16);
         shade.addView(box, lp);
         rotLayer.addView(shade, new FrameLayout.LayoutParams(

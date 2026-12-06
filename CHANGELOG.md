@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.3] - 2026-12-06
+
+### Changed
+- App: selection lists and help look like Android dialogs (system radio buttons, rounded window with shadow, only as big as the content, the screen is no longer greyed out).
+
 ## [2.3.2] - 2026-12-06
 
 ### Fixed
