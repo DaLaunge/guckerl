@@ -51,8 +51,8 @@ android {
         minSdk 24
         targetSdk 36
         // Semantic versioning: versionName MAJOR.MINOR.PATCH, versionCode = MAJOR*10000 + MINOR*100 + PATCH
-        versionCode 12703
-        versionName '1.27.3'
+        versionCode 12800
+        versionName '1.28.0'
     }
 
     compileOptions {

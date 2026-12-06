@@ -211,8 +211,8 @@ und gilt für die gewählte Kamera:
      andersherum gedreht".
    - In OBS die Browser-Quelle auf zum Beispiel 1080 x 1920 stellen, dann füllt das Bild sie aus.
    - Wie beim Fischauge-Ausgleich nur mit der automatischen USB/WLAN-Umschaltung.
-   - "Anzeige am Handy" (Querformat, Hochformat, Automatisch) gibt es im Handy-Menü und im Reiter "Handy".
-     Das dreht nur den Bildschirm des Handys, nicht den Stream.
+   - Der Bildschirm des Handys bleibt immer quer, damit das ganze Bild zu sehen ist. Hältst du das Handy
+     hochkant, drehen sich nur die Tasten und das Menü mit (Hochformat-Layout). Der Stream bleibt wie er ist.
 
 PAUSEN IM BILD AUSGLEICHEN (GLÄTTUNG)
 -------------------------------------

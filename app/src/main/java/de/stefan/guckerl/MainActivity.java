@@ -157,11 +157,11 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private static final int ENCODERS = 3;
     private int camFpsCap = 60;
     private Button camFpsButton;
-    private Button orientButton;
     private FrameLayout.LayoutParams previewLp, menuLp, columnLp;
     private LinearLayout buttonColumn;
-    private boolean arrangedPortrait;
-    private int orientMode;      // how the phone's own screen turns: 0 landscape, 1 portrait, 2 follows the phone; the stream is not affected
+    private FrameLayout rotLayer;   // buttons, menu and messages: turned upright when the phone is held upright (the screen stays landscape)
+    private int uiQuarter;          // clockwise quarter turns of rotLayer
+    private int uiWanted;           // what the phone's position asks for
     private final java.util.concurrent.atomic.AtomicInteger inflight = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.ExecutorService encoder = java.util.concurrent.Executors.newFixedThreadPool(ENCODERS, r -> {
         Thread t = new Thread(r, "jpeg-encoder");
@@ -245,8 +245,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
         quality.setMode(prefs.getInt("quality", 0));
         camFpsCap = prefs.getInt("camfps", 60);
-        orientMode = prefs.getInt("orient", 0);
-        applyOrientation();
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);   // the screen always stays landscape: the whole picture is visible
         // screen mode: 0 = stays on and is dimmed when somebody watches, 1 = stays on and bright, 2 = may switch off
         // standard: on and dimmed
         screenMode = prefs.getInt("screenmode", 0);
@@ -346,6 +345,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         plp.rightMargin = dp(96);
         previewLp = plp;
         root.addView(previewBox, plp);
+        rotLayer = new FrameLayout(this);
+        root.addView(rotLayer, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         // zoom is controlled by the gesture only; keep the state views detached
         zoomLabel = new TextView(this);
@@ -408,13 +410,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 camFpsCap >= 60 ? 0 : 1, i -> setCamFps(i == 0 ? 60 : 30)));
         updateCamFpsButton();
         content.addView(camFpsButton, spLp);
-
-        orientButton = dropButton();
-        orientButton.setOnClickListener(v -> pick("Anzeige am Handy",
-                java.util.Arrays.asList("Querformat", "Hochformat", "Automatisch (dreht mit dem Handy)"),
-                orientMode, i -> setOrientMode(i)));
-        updateOrientButton();
-        content.addView(orientButton, spLp);
 
         camButton = dropButton();
         camButton.setOnClickListener(v -> {
@@ -522,7 +517,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
         mlp.rightMargin = dp(100);
         menuLp = mlp;
-        root.addView(menuPanel, mlp);
+        rotLayer.addView(menuPanel, mlp);
 
         // the four always-visible buttons on the right
         LinearLayout column = new LinearLayout(this);
@@ -565,7 +560,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         clp.rightMargin = dp(12);
         columnLp = clp;
         buttonColumn = column;
-        root.addView(column, clp);
+        rotLayer.addView(column, clp);
 
         flashView = new TextView(this);
         flashView.setTextSize(26);
@@ -574,7 +569,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         flashView.setGravity(Gravity.CENTER);
         flashView.setPadding(dp(28), dp(16), dp(28), dp(16));
         flashView.setVisibility(View.GONE);
-        root.addView(flashView, new FrameLayout.LayoutParams(
+        rotLayer.addView(flashView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         fpsView = new TextView(this);
@@ -589,7 +584,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.TOP);
         flp.leftMargin = dp(12);
         flp.topMargin = dp(12);
-        root.addView(fpsView, flp);
+        rotLayer.addView(fpsView, flp);
 
         dimOverlay = new FrameLayout(this);
         dimOverlay.setBackgroundColor(0xFF000000);
@@ -608,33 +603,25 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
         applyScreenOn();
         setContentView(root);
-        arrangeForOrientation();
-        // do not rely on onConfigurationChanged alone: whenever the screen has turned, arrange again
-        root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            android.util.DisplayMetrics m = new android.util.DisplayMetrics();
-            getWindowManager().getDefaultDisplay().getRealMetrics(m);
-            if ((m.heightPixels > m.widthPixels) != arrangedPortrait) root.post(this::arrangeForOrientation);
-        });
-    }
-
-    @Override
-    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
-        arrangeForOrientation();
+        arrangeUi(0);
     }
 
     /**
-     * Landscape: the four buttons sit in a column on the right, the menu slides in next to it. Portrait: the buttons sit
-     * in a row at the bottom and the menu opens above them over the whole width (the landscape layout would push the
-     * menu off the screen).
+     * The screen always stays landscape, so the whole picture is seen. Held upright, the buttons and the menu are turned
+     * by a quarter turn so that they read upright (portrait layout: buttons in a row at the bottom, the menu above them).
+     * quarter = clockwise quarter turns of rotLayer.
      */
-    private void arrangeForOrientation() {
-        if (buttonColumn == null || previewLp == null) return;
-        // the real size of the screen: getResources() has a fixed configuration here (attachBaseContext), it never turns
+    private void arrangeUi(int quarter) {
+        if (buttonColumn == null || previewLp == null || rotLayer == null) return;
+        uiQuarter = quarter;
+        boolean portrait = quarter % 2 == 1;
         android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(dm);
-        boolean portrait = dm.heightPixels > dm.widthPixels;
-        arrangedPortrait = portrait;
+        int sw = Math.max(dm.widthPixels, dm.heightPixels) - 2 * dp(6), sh = Math.min(dm.widthPixels, dm.heightPixels) - 2 * dp(6);
+        int lw = portrait ? sh : sw, lh = portrait ? sw : sh;     // size of the layer in its own (turned) directions
+        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(lw, lh, Gravity.CENTER);
+        rotLayer.setLayoutParams(rlp);
+        rotLayer.setRotation(quarter == 1 ? 90 : (quarter == 2 ? 180 : (quarter == 3 ? -90 : 0)));
         buttonColumn.setOrientation(portrait ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         for (int i = 0; i < buttonColumn.getChildCount(); i++) {
             LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) buttonColumn.getChildAt(i).getLayoutParams();
@@ -646,10 +633,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             columnLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
             columnLp.rightMargin = 0;
             columnLp.bottomMargin = dp(12);
-            previewLp.rightMargin = 0;
-            previewLp.bottomMargin = dp(96);
             menuLp.width = FrameLayout.LayoutParams.MATCH_PARENT;
-            menuLp.height = Math.round(dm.heightPixels * 0.6f);
+            menuLp.height = Math.round(lh * 0.6f);
             menuLp.gravity = Gravity.BOTTOM;
             menuLp.leftMargin = dp(8);
             menuLp.rightMargin = dp(8);
@@ -658,15 +643,18 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             columnLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
             columnLp.rightMargin = dp(12);
             columnLp.bottomMargin = 0;
-            previewLp.rightMargin = dp(96);
-            previewLp.bottomMargin = 0;
-            menuLp.width = Math.min(dp(340), Math.round(dm.widthPixels * 0.5f));
+            menuLp.width = Math.min(dp(340), Math.round(lw * 0.5f));
             menuLp.height = FrameLayout.LayoutParams.WRAP_CONTENT;
             menuLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
             menuLp.leftMargin = 0;
             menuLp.rightMargin = dp(100);
             menuLp.bottomMargin = 0;
         }
+        // the column of buttons sits at the screen edge the layer's bottom (or right side) is turned to; the picture leaves that strip free
+        boolean stripRight = quarter == 0 || quarter == 3;
+        previewLp.rightMargin = stripRight ? dp(96) : 0;
+        previewLp.leftMargin = stripRight ? 0 : dp(96);
+        previewLp.bottomMargin = 0;
         buttonColumn.setLayoutParams(columnLp);
         previewBox.setLayoutParams(previewLp);
         menuPanel.setLayoutParams(menuLp);
@@ -1533,6 +1521,18 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         int rot = getWindowManager().getDefaultDisplay().getRotation();
         int screenDeg = rot == Surface.ROTATION_90 ? 90 : (rot == Surface.ROTATION_180 ? 180 : (rot == Surface.ROTATION_270 ? 270 : 0));
         screenRoll = rollFor(x, y, n, screenDeg);
+        // held upright: turn the buttons and the menu so that they read upright (a dead zone keeps them from fluttering)
+        if (!Float.isNaN(screenRoll)) {
+            double want = -screenRoll / 90.0;
+            int near = (int) Math.round(want);
+            if (Math.abs(want - near) < 0.39) {
+                final int q = ((near % 4) + 4) % 4;
+                if (q != uiWanted) {
+                    uiWanted = q;
+                    ui.post(() -> arrangeUi(q));
+                }
+            }
+        }
         LevelView lv = levelView;
         if (lv != null && levelOn) lv.postInvalidateOnAnimation();
     }
@@ -1676,8 +1676,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         sb.append("screen=").append(screenMode).append('\n');
         sb.append("screens=Bildschirm an, wird abgedunkelt (Standard)|Bildschirm an, bleibt hell")
                 .append(kiosk ? "" : "|Bildschirm darf ausgehen").append('\n');
-        sb.append("orient=").append(orientMode).append('\n');
-        sb.append("orients=Querformat|Hochformat|Automatisch (dreht mit dem Handy)").append('\n');
         sb.append("canreboot=").append(Kiosk.isOwner(this) ? 1 : 0).append('\n');
         sb.append("muted=").append(muted ? 1 : 0).append('\n');
         sb.append("streaming=").append(streaming ? 1 : 0).append('\n');
@@ -1731,13 +1729,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         if ((v = q.get("screen")) != null) {
             int i = intOf(v, -1);
             if (i >= 0 && i <= (kiosk ? 1 : 2) && i != screenMode) setScreenMode(i, "vom PC");
-        }
-        if ((v = q.get("orient")) != null) {
-            int i = intOf(v, -1);
-            if (i >= 0 && i <= 2 && i != orientMode) {
-                setOrientMode(i);
-                flash("Anzeige: " + (i == 1 ? "Hochformat" : (i == 2 ? "Automatisch" : "Querformat")) + " (vom PC)", 0xFF455A64);
-            }
         }
         if ((v = q.get("zoom")) != null) {
             try {
@@ -2175,24 +2166,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         prefs.edit().putInt("camfps", cap).apply();
         updateCamFpsButton();
         restartCamera();
-    }
-
-    /** Turns only the phone's own screen (menu and preview); the picture in the stream always stays as it is, the PC helper turns it. */
-    private void applyOrientation() {
-        setRequestedOrientation(orientMode == 1 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                : (orientMode == 2 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE));
-    }
-
-    private void setOrientMode(int i) {
-        orientMode = i;
-        prefs.edit().putInt("orient", i).apply();
-        applyOrientation();
-        updateOrientButton();
-    }
-
-    private void updateOrientButton() {
-        orientButton.setText("Anzeige am Handy: " + (orientMode == 1 ? "Hochformat" : (orientMode == 2 ? "Automatisch" : "Querformat")) + "  ▾");
     }
 
     private void updateCamFpsButton() {

@@ -2727,7 +2727,6 @@ namespace GuckerlHelper
         readonly ComboBox cbFps = new ComboBox();
         readonly ComboBox cbQuality = new ComboBox();
         readonly ComboBox cbScreen = new ComboBox();
-        readonly ComboBox cbOrient = new ComboBox();
         readonly TrackBar zoom = new TrackBar();
         readonly Label zoomValue = new Label();
         readonly CheckBox chkMute = new CheckBox();
@@ -2766,7 +2765,6 @@ namespace GuckerlHelper
             AddRow("Kamera-Bildrate", cbFps);
             AddRow("Bildqualität", cbQuality);
             AddRow("Handy-Bildschirm", cbScreen);
-            AddRow("Anzeige am Handy", cbOrient);
             cbFps.Items.Add("Bis 60 FPS (fällt bei wenig Licht auf 30)");
             cbFps.Items.Add("30 FPS (ruhig, auch bei wenig Licht)");
 
@@ -2840,12 +2838,6 @@ namespace GuckerlHelper
                 if (cbQuality.SelectedIndex < 0) return;
                 Touch("quality");
                 Queue("quality", cbQuality.SelectedIndex.ToString());
-            };
-            cbOrient.SelectionChangeCommitted += delegate
-            {
-                if (cbOrient.SelectedIndex < 0) return;
-                Touch("orient");
-                Queue("orient", cbOrient.SelectedIndex.ToString());
             };
             cbScreen.SelectionChangeCommitted += delegate
             {
@@ -2954,7 +2946,7 @@ namespace GuckerlHelper
             zoomTimer.Stop();
             lastPoll = DateTime.MinValue;
             settleUntil = DateTime.MinValue;
-            foreach (ComboBox b in new ComboBox[] { cbCamera, cbSize, cbQuality, cbScreen, cbOrient }) { b.Items.Clear(); b.SelectedIndex = -1; }
+            foreach (ComboBox b in new ComboBox[] { cbCamera, cbSize, cbQuality, cbScreen }) { b.Items.Clear(); b.SelectedIndex = -1; }
             cbFps.SelectedIndex = -1;
             SetInputs(false);
             if (c == null) Say("Wähle links in der Liste eine Kamera aus.", Color.Gray);
@@ -3128,7 +3120,6 @@ namespace GuckerlHelper
             if (!Fresh("size") && !Fresh("camera")) Fill(cbSize, d.ContainsKey("sizes") ? d["sizes"] : "", IntOf(d, "size", -1));
             if (!Fresh("quality")) Fill(cbQuality, d.ContainsKey("qualities") ? d["qualities"] : "", IntOf(d, "quality", -1));
             if (!Fresh("screen")) Fill(cbScreen, d.ContainsKey("screens") ? d["screens"] : "", IntOf(d, "screen", -1));
-            if (!Fresh("orient")) Fill(cbOrient, d.ContainsKey("orients") ? d["orients"] : "", IntOf(d, "orient", -1));
             if (!Fresh("camfps") && !cbFps.DroppedDown)
             {
                 int fi = IntOf(d, "camfps", 60) >= 60 ? 0 : 1;

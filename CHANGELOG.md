@@ -4,6 +4,14 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.28.0] - 2026-12-05
+
+### Changed
+- App: the phone's screen always stays landscape, so the whole picture is visible. When the phone is held upright, only the
+  buttons and the menu turn to a portrait layout (buttons in a row at the bottom, the menu above them, readable upright).
+  The position comes from the gravity sensor, with a dead zone; held flat it stays as it was. The menu entry "Anzeige am Handy"
+  and its setting in the helper are gone.
+
 ## [1.27.3] - 2026-12-05
 
 ### Fixed

@@ -1,0 +1,1 @@
+The phone screen stays landscape; held upright, only the buttons and the menu turn to portrait.
