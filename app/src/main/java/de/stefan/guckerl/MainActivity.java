@@ -496,7 +496,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         sendPc.setOnClickListener(v -> sendHelper());
         Button quitButton = rowButton("Beenden");
         quitButton.setBackgroundColor(0xFF8C2B2B);
-        quitButton.setOnClickListener(v -> confirmQuit());
+        quitButton.setOnClickListener(v -> quitApp());
         LinearLayout.LayoutParams gapLp = new LinearLayout.LayoutParams(0, dp(60), 1f);
         gapLp.rightMargin = dp(6);
         helpRow.addView(helpMenu, gapLp);
@@ -1355,15 +1355,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     public void onUserInteraction() {
         super.onUserInteraction();
         lastTouch = android.os.SystemClock.elapsedRealtime();
-    }
-
-    private void confirmQuit() {
-        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
-                .setTitle("Guckerl beenden?")
-                .setMessage("Der Stream wird gestoppt, die Kamera und das Mikrofon werden freigegeben.")
-                .setPositiveButton("Beenden", (dlg, which) -> quitApp())
-                .setNegativeButton("Abbrechen", null)
-                .show();
     }
 
     /** Closes the app completely: onPause stops the stream, camera and microphone; the process ends in onDestroy. */

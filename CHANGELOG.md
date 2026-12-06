@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.28.2] - 2026-12-05
+
+### Changed
+- App: the button "Beenden" closes Guckerl at once, without the question "Guckerl beenden?" (the dialog stayed landscape
+  and was hard to reach).
+
 ## [1.28.1] - 2026-12-05
 
 ### Fixed
