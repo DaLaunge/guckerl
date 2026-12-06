@@ -411,6 +411,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 if (i != camIndex) {
                     camIndex = i;
                     sizeIndex = -1;
+                    saveCamChoice();
                     updateCamButton();
                     restartCamera();
                 }
@@ -423,6 +424,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         sizeButton.setOnClickListener(v -> pick("Auflösung", sizeLabels, sizeIndex, i -> {
             if (i != sizeIndex) {
                 sizeIndex = i;
+                saveSizeChoice();
                 restartCamera();
             }
         }));
@@ -541,8 +543,11 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                     streaming ? 0xFF2E7D32 : 0xFFC62828);
         });
         micView = new MicView(this);
+        muted = prefs.getBoolean("muted", false);
+        micView.muted = muted;
         micView.setOnClickListener(v -> {
             muted = !muted;
+            prefs.edit().putBoolean("muted", muted).apply();
             micView.muted = muted;
             micView.invalidate();
             pulse(micView);
@@ -1816,6 +1821,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             int i = intOf(v, -1);
             if (i >= 0 && i < sizes.size() && i != sizeIndex) {
                 sizeIndex = i;
+                saveSizeChoice();
                 restartCamera();
             }
         }
@@ -1996,6 +2002,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             }
         } catch (CameraAccessException ignored) {
         }
+        String savedCam = prefs.getString("cam", null);
+        if (savedCam != null) {
+            for (int i = 0; i < cams.size(); i++) if (cams.get(i).label.equals(savedCam)) camIndex = i;
+        }
     }
 
     private static String kindOf(int eq) {
@@ -2025,8 +2035,21 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         lastSwitch = System.currentTimeMillis();
         camIndex = i;
         sizeIndex = -1;
+        saveCamChoice();
         updateCamButton();
         restartCamera();
+    }
+
+    /** Remembers the chosen camera (and, per camera, the resolution) for the next start. */
+    private void saveCamChoice() {
+        if (camIndex < 0 || camIndex >= cams.size()) return;
+        prefs.edit().putString("cam", cams.get(camIndex).label).apply();
+    }
+
+    private void saveSizeChoice() {
+        if (camIndex < 0 || camIndex >= cams.size() || sizeIndex < 0 || sizeIndex >= sizes.size()) return;
+        prefs.edit().putString("size_" + cams.get(camIndex).label,
+                sizes.get(sizeIndex).getWidth() + "x" + sizes.get(sizeIndex).getHeight()).apply();
     }
 
     private static String describe(CameraCharacteristics ch) {
@@ -2109,7 +2132,15 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             labels.add(sizes.get(i).getWidth() + " x " + sizes.get(i).getHeight());
             if (sizes.get(i).getWidth() == 1280 && sizes.get(i).getHeight() == 720) def = i;
         }
-        if (sizeIndex < 0 || sizeIndex >= sizes.size()) sizeIndex = def;
+        if (sizeIndex < 0 || sizeIndex >= sizes.size()) {
+            sizeIndex = def;
+            String savedSize = prefs.getString("size_" + cams.get(camIndex).label, null);
+            if (savedSize != null) {
+                for (int i = 0; i < sizes.size(); i++) {
+                    if ((sizes.get(i).getWidth() + "x" + sizes.get(i).getHeight()).equals(savedSize)) sizeIndex = i;
+                }
+            }
+        }
         runOnUiThread(this::rebuildSizeButtons);
     }
 

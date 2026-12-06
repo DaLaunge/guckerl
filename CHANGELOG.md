@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.2] - 2026-12-06
+
+### Added
+- App: remembers the chosen camera, the resolution per camera and mute for the next start (the orientation lock, quality, frame rate, screen mode and the switches were saved already).
+
 ## [2.0.1] - 2026-12-06
 
 ### Changed

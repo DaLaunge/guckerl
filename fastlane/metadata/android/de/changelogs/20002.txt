@@ -1,0 +1,1 @@
+Die App merkt sich Kamera, Auflösung und Stummschaltung; die gesperrte Ausrichtung blieb schon vorher gespeichert.
