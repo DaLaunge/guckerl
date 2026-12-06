@@ -20,7 +20,7 @@ Guckerl macht aus einem Android-Handy eine kabellose WiFi-Webcam für OBS (Bild 
   With USB tethering the helper switches automatically between USB and WLAN: it relays the stream to OBS over the best
   connection, OBS stays connected.
   The helper has all settings in one window with tabs; it can change the phone's camera, resolution, frame rate, quality, zoom and sound remotely, at once
-  (switch "Fernsteuerung vom PC erlauben" in the app menu, on by default).
+  (switch "Fernsteuern" in the app menu, on by default).
   It also straightens the barrel distortion ("fisheye") of a wide-angle camera in the picture for OBS, per camera,
   with a slider (works with any phone model), and turns the picture upright (portrait) or keeps it landscape,
   automatically by how the phone is held or locked.

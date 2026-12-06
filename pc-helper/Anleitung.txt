@@ -154,7 +154,7 @@ Handy auf 0,5 Grad genau gerade, wird die Linie grün. Liegt die Linie parallel 
 steht die Kamera gerade und nicht verdreht zum Tisch. Der Tisch muss dafür nicht in der Mitte sein.
 
 Einschalten: im Hilfsprogramm mit dem Haken "Waagerechte Linie über der Vorschau" (im Vorschaufenster die
-Taste L), am Handy im Menü mit "Waagerechte Linie (Wasserwaage)". Beides ist unabhängig voneinander. Im
+Taste L), am Handy im Menü mit "Wasserwaage". Beides ist unabhängig voneinander. Im
 Reiter "Handy" kann die Linie am Handy vom PC aus geschaltet werden.
 
 Die Linie wird nur am Handy-Bildschirm und im Hilfsprogramm gezeichnet. Das Bild für OBS bleibt unverändert.
@@ -177,7 +177,7 @@ Im Reiter "Handy" fragt das Programm das Handy alle drei Sekunden ab, Änderunge
 auch hier. Was du gerade selbst verstellt hast, bleibt dabei stehen. Beim Wechsel von Kamera, Auflösung
 oder Bildrate steht das Bild kurz still. Im großen Vorschaufenster springt die Taste C zu diesem Reiter.
 
-Am Handy lässt sich das im Menü mit "Fernsteuerung vom PC erlauben" ausschalten. Die Befehle gehen
+Am Handy lässt sich das im Menü mit "Fernsteuern" ausschalten. Die Befehle gehen
 nur vom Hilfsprogramm aus, eine Webseite im Browser kann das Handy nicht umstellen. Das Handy muss dafür
 offen sein (die App läuft nicht im Hintergrund).
 

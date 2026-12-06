@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.29.1] - 2026-12-06
+
+### Changed
+- App menu tidied up: shorter labels ("Wasserwaage", "Ton komprimieren", "Fernsteuern") so two switches fit in a row; name of the phone at the very top, then screen and camera.
+
 ## [1.29.0] - 2026-12-06
 
 ### Added

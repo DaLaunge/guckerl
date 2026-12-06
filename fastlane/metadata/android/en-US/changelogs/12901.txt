@@ -1,0 +1,1 @@
+Menu tidied up: shorter labels, two switches per row; name, screen and camera are at the top.

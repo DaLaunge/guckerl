@@ -372,6 +372,12 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(16), dp(12), dp(16), dp(12));
 
+        nameButton = dropButton();
+        nameButton.setText("Name: " + camName + "  ✎");
+        nameButton.setOnClickListener(v -> askName());
+        content.addView(nameButton, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
         info = new TextView(this);
         info.setTextColor(0xFF69F0AE);
         info.setTextSize(20);
@@ -393,6 +399,26 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         spLp.topMargin = dp(8);
+        keepButton = dropButton();
+        keepButton.setOnClickListener(v -> setScreenMode((screenMode + 1) % 3, null));
+        content.addView(keepButton, spLp);
+
+        camButton = dropButton();
+        camButton.setOnClickListener(v -> {
+            List<String> labels = new ArrayList<>();
+            for (Cam c : cams) labels.add(c.label);
+            pick("Kamera", labels, camIndex, i -> {
+                if (i != camIndex) {
+                    camIndex = i;
+                    sizeIndex = -1;
+                    updateCamButton();
+                    restartCamera();
+                }
+            });
+        });
+        updateCamButton();
+        content.addView(camButton, spLp);
+
         sizeButton = dropButton();
         sizeButton.setOnClickListener(v -> pick("Auflösung", sizeLabels, sizeIndex, i -> {
             if (i != sizeIndex) {
@@ -416,37 +442,12 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         updateCamFpsButton();
         content.addView(camFpsButton, spLp);
 
-        camButton = dropButton();
-        camButton.setOnClickListener(v -> {
-            List<String> labels = new ArrayList<>();
-            for (Cam c : cams) labels.add(c.label);
-            pick("Kamera", labels, camIndex, i -> {
-                if (i != camIndex) {
-                    camIndex = i;
-                    sizeIndex = -1;
-                    updateCamButton();
-                    restartCamera();
-                }
-            });
-        });
-        updateCamButton();
-        content.addView(camButton, spLp);
-
-        nameButton = dropButton();
-        nameButton.setText("Name: " + camName + "  \u270E");
-        nameButton.setOnClickListener(v -> askName());
-        content.addView(nameButton, spLp);
-
         if (kiosk) {
             updateButton = dropButton();
             updateButton.setOnClickListener(v -> askUpdateUrl());
             updateButtonText();
             content.addView(updateButton, spLp);
         }
-
-        keepButton = dropButton();
-        keepButton.setOnClickListener(v -> setScreenMode((screenMode + 1) % 3, null));
-        content.addView(keepButton, spLp);
 
         LinearLayout switchRow = new LinearLayout(this);
         switchRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -466,27 +467,26 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }), swLp2);
         content.addView(switchRow, spLp);
 
-        LinearLayout.LayoutParams levelLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
-        levelLp.topMargin = dp(8);
-        content.addView(switchItem("Waagerechte Linie (Wasserwaage)", levelOn, on -> setLevel(on)), levelLp);
-
-        LinearLayout.LayoutParams aacLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
-        aacLp.topMargin = dp(8);
-        content.addView(switchItem("Ton komprimiert (AAC, spart Daten)", prefs.getBoolean("aac", false), on -> {
+        LinearLayout switchRow2 = new LinearLayout(this);
+        switchRow2.setOrientation(LinearLayout.HORIZONTAL);
+        switchRow2.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams swLp3 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        swLp3.rightMargin = dp(6);
+        switchRow2.addView(switchItem("Wasserwaage", levelOn, on -> setLevel(on)), swLp3);
+        switchRow2.addView(switchItem("Ton komprimieren", prefs.getBoolean("aac", false), on -> {
             prefs.edit().putBoolean("aac", on).apply();
             MjpegServer sv = server;
             if (sv != null) sv.setAudioCompressed(on);
             flash(on ? "Ton komprimiert (ca. 64 kbit/s). Quelle in OBS neu laden"
                     : "Ton unkomprimiert (768 kbit/s). Quelle in OBS neu laden", on ? 0xFF2E7D32 : 0xFF455A64);
-        }), aacLp);
+        }), new LinearLayout.LayoutParams(0, dp(46), 1f));
+        content.addView(switchRow2, spLp);
 
         LinearLayout.LayoutParams remoteLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
         remoteLp.topMargin = dp(8);
         remoteAllowed = prefs.getBoolean("remote", true);
-        content.addView(switchItem("Fernsteuerung vom PC erlauben", remoteAllowed, on -> {
+        content.addView(switchItem("Fernsteuern", remoteAllowed, on -> {
             remoteAllowed = on;
             prefs.edit().putBoolean("remote", on).apply();
             flash(on ? "Der PC darf Kamera, Aufl\u00F6sung und mehr \u00E4ndern" : "Fernsteuerung aus", on ? 0xFF2E7D32 : 0xFF455A64);
@@ -2460,7 +2460,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + " Antippen weckt ihn. Das spart Strom und Hitze; die App streamt weiter."
                         + " Der Button \"Bildschirm\" im Men\u00FC schaltet bei jedem Tippen weiter: an und abgedunkelt, dauerhaft hell,"
                         + " oder der Bildschirm darf ausgehen (dann pausiert die Kamera)."
-                        + BSN + BSN + "Waagerechte Linie: Im Men\u00FC einschaltbar. Die Linie bleibt waagerecht, egal wie du das Handy neigst oder"
+                        + BSN + BSN + "Wasserwaage (waagerechte Linie): Im Men\u00FC einschaltbar. Die Linie bleibt waagerecht, egal wie du das Handy neigst oder"
                         + " drehst, mit Neigung und Verdrehung als Zahl. So richtest du die Kamera gerade aus. Sie erscheint nur hier und im"
                         + " Hilfsprogramm, nicht im Strom f\u00FCr OBS.")
                 .setPositiveButton("OK", null)
