@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2026-12-06
+
+### Changed
+- PC helper: the preview moved above the list of phones and shares tabs with the setup guide ("Vorschau" / "Anleitung"; the guide is shown first until the setup is done). The right column holds the numbers and the settings tabs. The window is smaller (about 990 x 580) and can be made smaller. Replaces the hide button of 2.1.0.
+
 ## [2.1.0] - 2026-12-06
 
 ### Changed

@@ -3860,8 +3860,8 @@ namespace GuckerlHelper
         bool orientSync;
         const int TabsH = 480;          // first size of the tabs; later they take the room the window gives them
         const int TabsMin = 200;
-        readonly Button stepsBtn = new Button();
-        bool stepsVisible = true;
+        readonly TabControl topTabs = new TabControl();     // above the list: preview and setup guide
+        TabPage pagePrev, pageGuide;
         readonly Button kioskBtn = new Button();
         CheckBox gridCheck = new CheckBox();
         CheckBox levelCheck = new CheckBox();
@@ -3905,7 +3905,7 @@ namespace GuckerlHelper
         {
             this.startHidden = startHidden;
             Text = "Guckerl Helper " + (Hub.VersionFits("0.0") == 0 ? "(Entwicklung)" : Hub.HelperVersion);
-            ClientSize = new Size(1080, 640);
+            ClientSize = new Size(990, 580);
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = true;
             DoubleBuffered = true;
@@ -4235,36 +4235,30 @@ namespace GuckerlHelper
 
             BuildTabs();
 
-            // compact: the left column is narrower (the layout above was drawn for a wider window)
-            const int narrower = 150;
-            foreach (Control c in Controls)
+            // top left: preview and setup guide behind tabs, the list of phones below
+            previewTitle.Visible = false;
+            banner.Visible = false;
+            topTabs.Font = new Font("Segoe UI", 10f);
+            pagePrev = new TabPage("Vorschau");
+            pagePrev.UseVisualStyleBackColor = true;
+            pagePrev.Padding = new Padding(0);
+            pageGuide = new TabPage("Anleitung");
+            pageGuide.UseVisualStyleBackColor = true;
+            topTabs.TabPages.Add(pagePrev);
+            topTabs.TabPages.Add(pageGuide);
+            pagePrev.Controls.Add(pic);
+            for (int i = 0; i < 4; i++)
             {
-                if (c.Left >= 800) c.Left -= narrower;
+                pageGuide.Controls.Add(badges[i]);
+                pageGuide.Controls.Add(texts[i]);
             }
-            banner.Width -= narrower;
-            for (int i = 0; i < 4; i++) texts[i].Width -= narrower;
-            list.Width -= narrower;
-            quit.Left -= narrower;
-            list.Columns[1].Width = 130;
-            list.Columns[2].Width = 245;
-            list.Columns[3].Width = 60;
-            list.Columns[4].Width = 70;
-            warn.Width -= narrower;
-            notice.Width -= narrower;
-
-            stepsBtn.Font = new Font("Segoe UI", 9f);
-            stepsBtn.Size = new Size(170, 28);
-            stepsBtn.TabStop = false;
-            stepsBtn.Click += delegate
-            {
-                stepsVisible = !stepsVisible;
-                Settings.StepsHidden = stepsVisible ? 0 : 1;
-                DoLayout();
-            };
-            tips.SetToolTip(stepsBtn, "Die Schritt-für-Schritt-Anleitung oben ein- oder ausblenden");
-            stepsVisible = Settings.StepsHidden != 1;
-            Controls.Add(stepsBtn);
-
+            topTabs.SelectedIndex = Settings.StepsHidden == 1 ? 0 : 1;      // the guide first, until the setup is done
+            Controls.Add(topTabs);
+            list.Columns[0].Width = 100;
+            list.Columns[1].Width = 105;
+            list.Columns[2].Width = 215;
+            list.Columns[3].Width = 55;
+            list.Columns[4].Width = 65;
             tray.Icon = AppIcon();
             this.Icon = tray.Icon;
             tray.Text = "Guckerl Helper";
@@ -4655,34 +4649,60 @@ namespace GuckerlHelper
 
         /// <summary>Everything depends on the window size: the right side (picture) and the camera list take the extra
         /// room, the window never gets smaller than its content needs.</summary>
+        const int LeftMin = 500, RightMin = 400, Gap = 14;
+
         void DoLayout()
         {
             if (inLayout || WindowState == FormWindowState.Minimized || ClientSize.Width <= 0) return;
             inLayout = true;
             try
             {
-                if (baseClientW < 0) baseClientW = ClientSize.Width;
-                LayoutLeft();
-                int rx = pic.Left;
-                int margin = baseClientW - (rx + 400);
-                int rw = Math.Max(340, ClientSize.Width - rx - margin);
-                previewTitle.Width = rw;
-                pic.Width = rw;
-                previewStatus.Width = rw;
+                int leftW = Math.Max(LeftMin, ClientSize.Width - 3 * Gap - RightMin);   // extra width goes to the preview
+                int rx = Gap + leftW + Gap;
+                int rw = Math.Max(RightMin, ClientSize.Width - rx - Gap);
+
+                // left: tabs with preview / guide, list below
+                topTabs.SetBounds(Gap, 10, leftW, topTabs.Height);
+                int pw = topTabs.DisplayRectangle.Width;
+                int picH = pw * 9 / 16;                 // the phone's view is always 16:9, so no black bars at the sides
+                pic.SetBounds(0, 0, pw, picH);
+                int gy = 4;
+                for (int i = 0; i < 4; i++)
+                {
+                    texts[i].Width = pw - 52;
+                    int h = TextRenderer.MeasureText(texts[i].Text, texts[i].Font, new Size(texts[i].Width, 0),
+                        TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height + 4;
+                    badges[i].SetBounds(2, gy + 2, 38, 28);
+                    texts[i].SetBounds(48, gy, pw - 52, h);
+                    gy += Math.Max(h, 34) + 6;
+                }
+                int inner = Math.Max(picH, gy) + 4;     // both tabs are equally high, so nothing hops when switching
+                int chrome = topTabs.Height - topTabs.DisplayRectangle.Height;
+                if (topTabs.Height != inner + chrome) topTabs.Height = inner + chrome;
+                listTitle.SetBounds(Gap, topTabs.Bottom + 8, 400, 22);
+                list.Left = Gap;
+                list.Top = listTitle.Bottom + 4;
+                list.Width = leftW;
+                copy.Left = Gap;
+                quit.Left = Gap + leftW - quit.Width;
+
+                // right: status, numbers, the two buttons, the tabs
+                previewStatus.SetBounds(rx, 10, rw, 22);
+                previewStats.Left = rx;
                 previewStats.Width = rw - 92;
+                previewHint.Left = rx;
                 previewHint.Width = rw;
+                tabs.Left = rx;
                 tabs.Width = rw;
-                int picH = rw * 9 / 16;                 // the phone's view is always 16:9, so no black bars at the sides
-                if (pic.Height != picH) pic.Height = picH;
                 maxBtn.Left = rx + rw - maxBtn.Width;
                 lockBtn.Left = maxBtn.Left - 46;
-
                 LayoutRight();
+
                 int rightNeed = tabs.Top + TabsMin + 10;
                 int msgH = notice.Visible ? notice.Height : (warn.Visible ? warn.Height : 0);
                 int leftNeed = list.Top + ListMinH + 12 + copy.Height + (msgH > 0 ? 10 + msgH : 0) + 10;
                 int minH = Math.Max(rightNeed, leftNeed);
-                Size minSize = SizeFromClientSize(new Size(baseClientW - 60, minH));
+                Size minSize = SizeFromClientSize(new Size(3 * Gap + LeftMin + RightMin, minH));
                 minTrack = minSize;       // not MinimumSize: setting that activates the window and pushes it in front of the others
 
                 if (WindowState == FormWindowState.Normal && ClientSize.Height != minH
@@ -4700,11 +4720,7 @@ namespace GuckerlHelper
                 if (tabs.Height != tabsH) tabs.Height = tabsH;
                 int extra = Math.Max(0, ClientSize.Height - minH);
                 int listH = ListMinH + extra + (minH - leftNeed);
-                if (list.Height != listH)
-                {
-                    list.Height = listH;
-                    LayoutRight();
-                }
+                if (list.Height != listH) list.Height = listH;
                 if (copy.Top != list.Bottom + 12)
                 {
                     copy.Top = list.Bottom + 12;
@@ -4717,29 +4733,6 @@ namespace GuckerlHelper
             {
                 inLayout = false;
             }
-        }
-
-        /// <summary>The left column: the setup guide can be hidden, the list sits right below.</summary>
-        void LayoutLeft()
-        {
-            int y = 50;
-            for (int i = 0; i < 4; i++)
-            {
-                badges[i].Visible = stepsVisible;
-                texts[i].Visible = stepsVisible;
-                int h = TextRenderer.MeasureText(texts[i].Text, texts[i].Font, new Size(texts[i].Width, 0),
-                    TextFormatFlags.WordBreak | TextFormatFlags.NoPadding).Height + 4;
-                badges[i].Top = y + 2;
-                texts[i].SetBounds(texts[i].Left, y, texts[i].Width, h);
-                y += Math.Max(h, 34) + 8;
-            }
-            banner.Visible = stepsVisible;
-            int top = stepsVisible ? y : 10;
-            listTitle.Top = top;
-            stepsBtn.Text = stepsVisible ? "Anleitung ausblenden" : "Anleitung anzeigen";
-            stepsBtn.SetBounds(list.Right - 170, stepsVisible ? 8 : top - 4, 170, 30);
-            stepsBtn.BringToFront();
-            list.Top = top + 26;
         }
 
         bool kioskOpen;
@@ -5043,7 +5036,7 @@ namespace GuckerlHelper
         {
             int lines = previewStats.Text.Split((char)10).Length;
             previewStats.Height = Math.Max(lines, 5) * previewStats.Font.Height + 4;   // fixed room, otherwise everything below hops
-            previewStatus.Top = pic.Bottom + 5;
+            previewStatus.Top = 10;
             previewStats.Top = previewStatus.Bottom + 2;
             maxBtn.Top = previewStats.Top;
             lockBtn.Top = previewStats.Top;
@@ -5199,7 +5192,7 @@ namespace GuckerlHelper
             done[1] = copiedOnce;
             done[2] = Hub.Redirects > 0;
             done[3] = done[2];
-            if (Settings.StepsHidden < 0 && done[2]) { Settings.StepsHidden = 1; stepsVisible = false; }   // setup finished: the guide steps aside
+            if (Settings.StepsHidden < 0 && done[2]) { Settings.StepsHidden = 1; topTabs.SelectedIndex = 0; }   // setup finished: the preview comes first
             int cur = -1;
             for (int i = 0; i < 4; i++) { if (!done[i]) { cur = i; break; } }
             for (int i = 0; i < 4; i++)
