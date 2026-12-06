@@ -4011,7 +4011,7 @@ namespace GuckerlHelper
             maxBtn.Paint += delegate(object sender, PaintEventArgs e)
             {
                 // four corner marks: "bigger"
-                int w = maxBtn.Width, h = maxBtn.Height, m = 11, l = 7;
+                int w = maxBtn.Width, h = maxBtn.Height, m = 8, l = 5;
                 using (Pen p = new Pen(Color.FromArgb(50, 50, 50), 2f))
                 {
                     e.Graphics.DrawLines(p, new Point[] { new Point(m, m + l), new Point(m, m), new Point(m + l, m) });
@@ -4679,9 +4679,14 @@ namespace GuckerlHelper
                 int inner = Math.Max(picH, gy) + 4;     // both tabs are equally high, so nothing hops when switching
                 int chrome = topTabs.Height - topTabs.DisplayRectangle.Height;
                 if (topTabs.Height != inner + chrome) topTabs.Height = inner + chrome;
-                listTitle.SetBounds(Gap, topTabs.Bottom + 8, 400, 22);
+                // the two buttons belong to the preview: right above the list, next to its title
+                lockBtn.Size = new Size(38, 28);
+                maxBtn.Size = new Size(38, 28);
+                maxBtn.SetBounds(Gap + leftW - 38, topTabs.Bottom + 6, 38, 28);
+                lockBtn.SetBounds(maxBtn.Left - 44, maxBtn.Top, 38, 28);
+                listTitle.SetBounds(Gap, topTabs.Bottom + 9, 400, 22);
                 list.Left = Gap;
-                list.Top = listTitle.Bottom + 4;
+                list.Top = maxBtn.Bottom + 4;
                 list.Width = leftW;
                 copy.Left = Gap;
                 quit.Left = Gap + leftW - quit.Width;
@@ -4689,13 +4694,11 @@ namespace GuckerlHelper
                 // right: status, numbers, the two buttons, the tabs
                 previewStatus.SetBounds(rx, 10, rw, 22);
                 previewStats.Left = rx;
-                previewStats.Width = rw - 92;
+                previewStats.Width = rw;
                 previewHint.Left = rx;
                 previewHint.Width = rw;
                 tabs.Left = rx;
                 tabs.Width = rw;
-                maxBtn.Left = rx + rw - maxBtn.Width;
-                lockBtn.Left = maxBtn.Left - 46;
                 LayoutRight();
 
                 int rightNeed = tabs.Top + TabsMin + 10;
@@ -5038,8 +5041,6 @@ namespace GuckerlHelper
             previewStats.Height = Math.Max(lines, 5) * previewStats.Font.Height + 4;   // fixed room, otherwise everything below hops
             previewStatus.Top = 10;
             previewStats.Top = previewStatus.Bottom + 2;
-            maxBtn.Top = previewStats.Top;
-            lockBtn.Top = previewStats.Top;
             previewHint.Height = previewHint.Font.Height + 4;                           // the line for the hint is always reserved
             previewHint.Top = previewStats.Bottom;
             tabs.Top = previewHint.Bottom + 6;

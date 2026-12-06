@@ -1,0 +1,1 @@
+PC program: lock and enlarge buttons now sit with the preview, above the list of phones.

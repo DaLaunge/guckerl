@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.2.1] - 2026-12-06
+
+### Changed
+- PC helper: the lock and the enlarge buttons moved to the preview side, right above the list of phones.
+
 ## [2.2.0] - 2026-12-06
 
 ### Changed
