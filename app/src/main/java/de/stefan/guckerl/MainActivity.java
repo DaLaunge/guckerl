@@ -721,6 +721,14 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         previewLp.rightMargin = dp(96);          // the strip for the buttons is always at the right edge of the screen
         previewLp.leftMargin = 0;
         previewLp.bottomMargin = 0;
+        // the numbers go to a corner that neither the buttons nor the menu use in this position
+        if (fpsView != null) {
+            FrameLayout.LayoutParams f = (FrameLayout.LayoutParams) fpsView.getLayoutParams();
+            f.gravity = quarter == 1 ? Gravity.START | Gravity.BOTTOM
+                    : (quarter == 2 ? Gravity.END | Gravity.TOP : Gravity.START | Gravity.TOP);
+            f.leftMargin = f.rightMargin = f.topMargin = f.bottomMargin = dp(12);
+            fpsView.setLayoutParams(f);
+        }
         buttonColumn.setLayoutParams(columnLp);
         previewBox.setLayoutParams(previewLp);
         menuPanel.setLayoutParams(menuLp);

@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.1] - 2026-12-06
+
+### Fixed
+- App: the FPS display no longer covers the menu or the buttons; it moves to a free corner depending on how the phone is turned.
+
 ## [2.3.0] - 2026-12-06
 
 ### Added
