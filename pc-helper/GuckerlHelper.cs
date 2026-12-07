@@ -4716,7 +4716,7 @@ namespace GuckerlHelper
         /// so the list needs no horizontal scroll bar.</summary>
         void FitColumns()
         {
-            string[] widest = { "Schrägsicht 2", "!!! 100 % ⚡", "WLAN 192.168.1.188", null, "00.00.0" };
+            string[] widest = { "Schrägsicht 2", "!!!  100 %", "WLAN 192.168.1.188", null, "00.00.0" };
             int rest = list.ClientSize.Width - 2;
             for (int i = 0; i < widest.Length; i++)
             {
@@ -5236,11 +5236,11 @@ namespace GuckerlHelper
                 if (!int.TryParse(bat.TrimEnd('+'), out percent)) percent = -1;
                 // the same steps as the bar on the phone: green above half, orange below, red from 20 percent; the marks say
                 // it too, because the colour cannot be seen in the selected row
-                string marks = percent < 0 || charging || percent > 50 ? "" : (percent > 20 ? "!" : (percent > 10 ? "!!" : "!!!"));
+                string marks = charging ? "⚡" : (percent > 50 ? "" : (percent > 20 ? "!" : (percent > 10 ? "!!" : "!!!")));
                 string[] texts = new string[]
                 {
                     kv.Value.Name,
-                    percent < 0 ? "–" : (marks.Length > 0 ? marks + "  " : "") + percent + " %" + (charging ? " ⚡" : ""),
+                    percent < 0 ? "–" : (marks.Length > 0 ? marks + "  " : "") + percent + " %",      // % always at the same place
                     Hub.ConnectionText(kv.Value),
                     Hub.UrlFor(kv.Key),
                     kv.Value.Version.Length > 0 ? kv.Value.Version : "älter"

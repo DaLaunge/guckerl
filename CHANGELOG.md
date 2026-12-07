@@ -4,6 +4,14 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.5.3] - 2026-12-07
+
+### Fixed
+- Front camera: the picture of the PC helper was upside down in automatic orientation (the app sent the wrong angle for the front camera).
+
+### Changed
+- PC helper: while charging, the flash stands in the place of the warning marks, so the percentage stays where it is.
+
 ## [2.5.2] - 2026-12-07
 
 ### Changed

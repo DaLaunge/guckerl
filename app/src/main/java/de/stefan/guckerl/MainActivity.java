@@ -1823,7 +1823,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         double sinP = Math.max(-1, Math.min(1, (front ? -z : z) / n));
         tiltPitch = (float) Math.toDegrees(Math.asin(sinP));    // 0 = looks at the horizon, 90 = straight down
         // roll of the picture in the stream: its axes sit in the phone as the sensor orientation says
-        tiltRoll = rollFor(x, y, n, sensorOrientation);
+        // the front camera looks the other way: its sensor counts the other way round, and left and right are swapped
+        tiltRoll = front ? -rollFor(x, y, n, (360 - sensorOrientation) % 360) : rollFor(x, y, n, sensorOrientation);
         // roll on the phone's screen: the preview is turned upright for the display rotation
         int rot = getWindowManager().getDefaultDisplay().getRotation();
         int screenDeg = rot == Surface.ROTATION_90 ? 90 : (rot == Surface.ROTATION_180 ? 180 : (rot == Surface.ROTATION_270 ? 270 : 0));
