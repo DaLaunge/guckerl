@@ -197,7 +197,7 @@ public class MjpegServer {
                 respond(out, "200 OK", "text/plain; charset=utf-8",
                         ("GUCKERL1|" + infoName + "|" + port + "|" + appVersion + "|" + battery).getBytes(StandardCharsets.UTF_8));
             } else if (path.startsWith("/control/")) {
-                handleControl(out, method, path, controlHeader);
+                handleControl(out, method, path, controlHeader, socket.getInetAddress().getHostAddress());
             } else if (path.startsWith("/audio")) {
                 streamAudio(out);
             } else if (path.startsWith("/video")) {
@@ -299,7 +299,7 @@ public class MjpegServer {
      * Remote control. A browser page on another site cannot send the custom header, so a web page cannot switch the
      * camera behind the user's back; the PC helper sends it with every request.
      */
-    private void handleControl(OutputStream out, String method, String path, boolean controlHeader) throws IOException {
+    private void handleControl(OutputStream out, String method, String path, boolean controlHeader, String from) throws IOException {
         if (!controlHeader) {
             respond(out, "403 Forbidden", "text/plain", "header missing".getBytes(StandardCharsets.US_ASCII));
             return;
@@ -315,7 +315,9 @@ public class MjpegServer {
             } else if (!enabled) {
                 respond(out, "403 Forbidden", "text/plain", "remote control is off".getBytes(StandardCharsets.US_ASCII));
             } else {
-                respond(out, "200 OK", "text/plain; charset=utf-8", c.apply(parseQuery(path)).getBytes(StandardCharsets.UTF_8));
+                Map<String, String> q = parseQuery(path);
+                q.put("_from", from);               // the address of the caller, set here so a request cannot fake it
+                respond(out, "200 OK", "text/plain; charset=utf-8", c.apply(q).getBytes(StandardCharsets.UTF_8));
             }
         } else {
             respond(out, "404 Not Found", "text/plain", "unknown".getBytes(StandardCharsets.US_ASCII));

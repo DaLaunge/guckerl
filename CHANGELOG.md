@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] - 2026-12-07
+
+### Added
+- Update the app from the PC: when the PC helper holds a newer APK (next to the program or in "Update") than a phone runs, the tab "Handy" shows "App auf x.y.z aktualisieren". The phone downloads it from the PC, checks it and installs it; on an ordinary phone Android asks for confirmation (and once for the permission to install apps). New permissions: REQUEST_INSTALL_PACKAGES, UPDATE_PACKAGES_WITHOUT_USER_ACTION.
+
 ## [2.4.0] - 2026-12-07
 
 ### Added

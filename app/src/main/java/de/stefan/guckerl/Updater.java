@@ -22,13 +22,17 @@ import java.security.MessageDigest;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Self update for a kiosk phone (device owner). Fetches {@code version.json} from the update service of the PC helper,
+ * Self update. A kiosk phone (device owner) installs by itself; any other phone only when the PC helper asks for it, and
+ * Android then lets the user confirm. Fetches {@code version.json} from the update service of the PC helper,
  * and when the versionCode is higher, downloads the APK, checks its SHA-256 and installs it without any prompt.
- * Does nothing on a phone that is not device owner or that has no update address.
+ * The automatic check does nothing on a phone that is not device owner or that has no update address.
  */
 final class Updater {
     static final String ACTION_RESULT = "de.stefan.guckerl.INSTALL_RESULT";
     private static final AtomicBoolean running = new AtomicBoolean();
+
+    /** What the last run did: false = there was nothing newer. */
+    private static volatile boolean found;
 
     private Updater() {
     }
@@ -69,6 +73,33 @@ final class Updater {
         t.start();
     }
 
+    /**
+     * The update the PC helper asked for, also on an ordinary phone. The callback gets a message for the user
+     * (null: the installation has started, Android takes over).
+     */
+    static void request(Context ctx, String baseUrl, java.util.function.Consumer<String> done) {
+        if (!running.compareAndSet(false, true)) {
+            done.accept("Ein Update läuft schon");
+            return;
+        }
+        final Context app = ctx.getApplicationContext();
+        Thread t = new Thread(() -> {
+            String message;
+            try {
+                found = false;
+                if (!run(app, baseUrl)) message = "Update fehlgeschlagen (Datei fehlerhaft)";
+                else message = found ? null : "Die App ist schon aktuell";
+            } catch (Exception e) {
+                message = "Update nicht möglich: PC nicht erreichbar";
+            } finally {
+                running.set(false);
+            }
+            done.accept(message);
+        }, "updater");
+        t.setDaemon(true);
+        t.start();
+    }
+
     @SuppressWarnings("deprecation")
     private static long installedCode(Context c) throws Exception {
         android.content.pm.PackageInfo pi = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
@@ -100,6 +131,7 @@ final class Updater {
             apk.delete();
             return false;
         }
+        found = true;
         install(c, apk);
         return true;
     }

@@ -332,3 +332,10 @@ AKKU UND HANDYLISTE
 -------------------
 Die Liste zeigt den Akkustand (rot ab 20 %, Blitz beim Laden). Sie enthält nur Handys, die gerade erreichbar sind;
 ein Handy verschwindet nach etwa 12 Sekunden ohne Meldung und erscheint von selbst wieder.
+
+APP VOM PC AUS AKTUALISIEREN
+----------------------------
+Liegt neben dem Programm (oder im Ordner "Update") eine neuere APK als auf dem Handy läuft, erscheint im Reiter "Handy"
+der Knopf "App auf x.y.z aktualisieren". Beim ersten Mal erlaubst du am Handy, dass Guckerl Apps installieren darf, und
+klickst am PC noch einmal. Dann am Handy "Installieren" antippen und Guckerl wieder öffnen. Ab Android 12 können spätere
+Updates ohne Nachfrage laufen. Die Fernsteuerung muss am Handy eingeschaltet sein.

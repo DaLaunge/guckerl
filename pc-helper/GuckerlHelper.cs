@@ -2742,6 +2742,7 @@ namespace GuckerlHelper
         readonly CheckBox chkStream = new CheckBox();
         readonly CheckBox chkLevel = new CheckBox();
         readonly Button reboot = new Button();
+        readonly Button appUpdate = new Button();
         readonly List<Control> inputs = new List<Control>();
         readonly Dictionary<string, DateTime> touched = new Dictionary<string, DateTime>();
         readonly System.Windows.Forms.Timer zoomTimer = new System.Windows.Forms.Timer();
@@ -2817,6 +2818,12 @@ namespace GuckerlHelper
             reboot.Enabled = false;
             reboot.Click += delegate { Reboot(); };
             AddWide(reboot, false);
+            appUpdate.AutoSize = true;
+            appUpdate.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            appUpdate.Padding = new Padding(8, 2, 8, 2);
+            appUpdate.Visible = false;
+            appUpdate.Click += delegate { UpdateApp(); };
+            AddWide(appUpdate, false);
             RowCount = row;
 
             cbCamera.SelectionChangeCommitted += delegate
@@ -2935,6 +2942,7 @@ namespace GuckerlHelper
         {
             foreach (Control c in inputs) c.Enabled = on;
             if (!on) reboot.Enabled = false;
+            if (!on) appUpdate.Visible = false;
         }
 
         void Say(string text, Color color)
@@ -3040,6 +3048,53 @@ namespace GuckerlHelper
             lastPoll = query.Contains("camera=") ? DateTime.Now : DateTime.Now.AddSeconds(-2);
         }
 
+        /// <summary>The button appears when this PC holds a newer APK than the phone runs.</summary>
+        void ShowUpdate(bool able, string version)
+        {
+            int code;
+            string apk = UpdateServer.Dir != null && UpdateServer.Error == null ? UpdateServer.Newest(out code) : null;
+            code = 0;
+            if (apk != null) UpdateServer.Newest(out code);
+            Version v;
+            int has = Version.TryParse(version, out v) ? v.Major * 10000 + v.Minor * 100 + Math.Max(0, v.Build) : int.MaxValue;
+            bool newer = able && apk != null && code > has;
+            if (newer)
+            {
+                string text = "App auf " + code / 10000 + "." + code / 100 % 100 + "." + code % 100 + " aktualisieren";
+                if (appUpdate.Text != text) appUpdate.Text = text;
+                appUpdate.Enabled = true;
+            }
+            if (appUpdate.Visible != newer) appUpdate.Visible = newer;
+        }
+
+        void UpdateApp()
+        {
+            if (cam == null) return;
+            appUpdate.Enabled = false;
+            Say("Sende das Update an das Handy ...", Color.DimGray);
+            Cam c = cam;
+            int gen = generation;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string answer = PhoneControl.Request(c, "POST", "/control/set?update=" + UpdateServer.Port);
+                Post(delegate
+                {
+                    if (IsDisposed || gen != generation) return;
+                    if (answer != null && answer.StartsWith("enabled=1"))
+                    {
+                        settleUntil = DateTime.Now.AddSeconds(20);
+                        lastPoll = DateTime.Now.AddSeconds(17);
+                        Say("Am Handy \"Installieren\" antippen, danach Guckerl wieder öffnen.", Color.DarkGreen);
+                    }
+                    else
+                    {
+                        Say("Das Update konnte nicht gesendet werden.", Color.DarkRed);
+                        lastPoll = DateTime.MinValue;
+                    }
+                });
+            });
+        }
+
         void Reboot()
         {
             if (cam == null) return;
@@ -3123,7 +3178,8 @@ namespace GuckerlHelper
             if (err.Length > 0) Say("Handy meldet: " + err, Color.DarkOrange);
             else Say("Verbunden mit " + who + " (App " + ver + ")", Color.DarkGreen);
             SetInputs(true);
-            reboot.Enabled = IntOf(d, "canreboot", 0) == 1;
+            reboot.Enabled = IntOf(d, "canreboot", 0) == 1; reboot.Visible = reboot.Enabled;        // only a kiosk phone can restart
+            ShowUpdate(IntOf(d, "canupdate", 0) == 1, ver);
             // only what the user has not touched just now is taken over from the phone
             if (!Fresh("camera")) Fill(cbCamera, d.ContainsKey("cameras") ? d["cameras"] : "", IntOf(d, "camera", -1));
             if (!Fresh("size") && !Fresh("camera")) Fill(cbSize, d.ContainsKey("sizes") ? d["sizes"] : "", IntOf(d, "size", -1));

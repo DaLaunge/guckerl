@@ -1940,6 +1940,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         sb.append("screen=").append(screenMode).append('\n');
         sb.append("screens=Bildschirm an, wird abgedunkelt (Standard)|Bildschirm an, bleibt hell")
                 .append(kiosk ? "" : "|Bildschirm darf ausgehen").append('\n');
+        sb.append("canupdate=1\n");
         sb.append("canreboot=").append(Kiosk.isOwner(this) ? 1 : 0).append('\n');
         sb.append("muted=").append(muted ? 1 : 0).append('\n');
         sb.append("streaming=").append(streaming ? 1 : 0).append('\n');
@@ -1956,8 +1957,34 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
+    /** "App aktualisieren" in the PC helper: fetch the newer APK from that PC. */
+    private void updateFromPc(String host, int port) {
+        if (host == null || port <= 0 || port > 65535) return;
+        if (Build.VERSION.SDK_INT >= 26 && !Kiosk.isOwner(this) && !getPackageManager().canRequestPackageInstalls()) {
+            // once per phone: Guckerl has to be allowed to install apps
+            flash("Bitte Guckerl das Installieren erlauben, dann am PC nochmal klicken", 0xFFEF6C00);
+            try {
+                startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        android.net.Uri.parse("package:" + getPackageName())));
+            } catch (RuntimeException ignored) {
+            }
+            return;
+        }
+        if (dimmed) setDimmed(false);
+        lastTouch = android.os.SystemClock.elapsedRealtime();
+        flash("Update wird geladen ...", 0xFF455A64);
+        String url = "http://" + (host.contains(":") ? "[" + host + "]" : host) + ":" + port;
+        Updater.request(this, url, message -> {
+            if (message != null) ui.post(() -> flash(message, 0xFF455A64));
+        });
+    }
+
     private void applyControl(java.util.Map<String, String> q) {
         String v;
+        if ((v = q.get("update")) != null) {
+            updateFromPc(q.get("_from"), intOf(v, 0));
+            return;
+        }
         if ("1".equals(q.get("reboot")) && Kiosk.isOwner(this)) {
             flash("Neustart vom PC", 0xFF455A64);
             // a moment later, so that the answer still reaches the PC
