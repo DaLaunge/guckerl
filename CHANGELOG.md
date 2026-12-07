@@ -4,6 +4,14 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-07
+
+### Added
+- Battery level: in the corner box of the app (also with "FPS" switched off) and in a column of the phone list of the PC helper (red from 20 % unless charging, a flash while charging).
+
+### Changed
+- PC helper: the list shows only phones that are there; one that has not reported for 12 seconds disappears and comes back by itself. The column "Status" is gone.
+
 ## [2.3.5] - 2026-12-07
 
 ### Fixed

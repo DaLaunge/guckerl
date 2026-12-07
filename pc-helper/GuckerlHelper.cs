@@ -294,6 +294,7 @@ namespace GuckerlHelper
         public string Name;
         public string Slug;
         public string Version = "";     // the version the phone's app reports
+        public string Battery = "";     // percent, with "+" while charging; empty: the app does not tell
         public volatile int Lens;       // fisheye correction of the picture for OBS, 0 (off) to 100 (strongest)
         public volatile int Orient;     // 0 follows the phone's position; locks: 1 = 0, 2 = 90, 4 = 180, 3 = 270 degrees
         public readonly Dictionary<string, CamPath> Paths = new Dictionary<string, CamPath>();
@@ -659,6 +660,11 @@ namespace GuckerlHelper
 
         public static void Register(string name, string ip, int port, string version)
         {
+            Register(name, ip, port, version, null);
+        }
+
+        public static void Register(string name, string ip, int port, string version, string battery)
+        {
             string slug = Slug(name);
             lock (Cams)
             {
@@ -673,6 +679,7 @@ namespace GuckerlHelper
                 }
                 c.Name = name;
                 if (!string.IsNullOrEmpty(version)) c.Version = version;
+                if (!string.IsNullOrEmpty(battery)) c.Battery = battery;
                 CamPath p;
                 if (!c.Paths.TryGetValue(ip, out p))
                 {
@@ -807,7 +814,7 @@ namespace GuckerlHelper
                     if (name.Length == 0) continue;
                     int port;
                     if (!int.TryParse(p[2], out port)) port = 8080;
-                    Register(name, ep.Address.ToString(), port, p.Length >= 4 ? p[3].Trim() : null);
+                    Register(name, ep.Address.ToString(), port, p.Length >= 4 ? p[3].Trim() : null, p.Length >= 5 ? p[4].Trim() : null);
                 }
                 catch (SocketException)
                 {
@@ -898,7 +905,7 @@ namespace GuckerlHelper
                     {
                         int port;
                         if (!int.TryParse(p[2].Trim(), out port)) port = 8080;
-                        if (p[1].Trim().Length > 0) Register(p[1].Trim(), ip, port, p.Length >= 4 ? p[3].Trim() : null);
+                        if (p[1].Trim().Length > 0) Register(p[1].Trim(), ip, port, p.Length >= 4 ? p[3].Trim() : null, p.Length >= 5 ? p[4].Trim() : null);
                     }
                 }
             }
@@ -3948,7 +3955,7 @@ namespace GuckerlHelper
             list.Columns.Add("Verbindung", 215);
             list.Columns.Add("Adresse für OBS", 245);
             list.Columns.Add("App", 65);
-            list.Columns.Add("Status", 95);
+            list.Columns.Add("Akku", 65);
             list.SetBounds(14, 328, 772, 140);
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 .SetValue(list, true, null);
@@ -5150,19 +5157,25 @@ namespace GuckerlHelper
             string sel = list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as string : null;
             // update the rows in place: clearing and refilling the list every second made it flicker
             List<KeyValuePair<string, Cam>> snapshot = new List<KeyValuePair<string, Cam>>(Hub.Snapshot());
+            // only phones that are there right now (they report every 2 seconds); one that comes back reappears by itself
+            snapshot.RemoveAll(delegate(KeyValuePair<string, Cam> s) { return (DateTime.Now - s.Value.Seen).TotalSeconds >= 12; });
             for (int i = 0; i < snapshot.Count; i++)
             {
                 KeyValuePair<string, Cam> kv = snapshot[i];
-                bool online = (DateTime.Now - kv.Value.Seen).TotalSeconds < 10;
+                string bat = kv.Value.Battery;
+                bool charging = bat.EndsWith("+");
+                int percent;
+                if (!int.TryParse(bat.TrimEnd('+'), out percent)) percent = -1;
                 string[] texts = new string[]
                 {
                     kv.Value.Name,
                     Hub.ConnectionText(kv.Value),
                     Hub.UrlFor(kv.Key),
                     kv.Value.Version.Length > 0 ? kv.Value.Version : "älter",
-                    online ? "online" : "offline"
+                    percent < 0 ? "–" : percent + " %" + (charging ? " ⚡" : "")
                 };
-                Color baseColor = online ? Color.Black : Color.Gray;
+                Color baseColor = Color.Black;
+                Color batteryColor = percent >= 0 && percent <= 20 && !charging ? Color.Red : baseColor;
                 Color versionColor = Hub.VersionFits(kv.Value.Version) < 0 ? Color.DarkOrange : baseColor;
 
                 ListViewItem it = null;
@@ -5189,7 +5202,7 @@ namespace GuckerlHelper
                 {
                     ListViewItem.ListViewSubItem si = it.SubItems[c];
                     if (si.Text != texts[c]) si.Text = texts[c];
-                    Color want = c == 3 ? versionColor : baseColor;
+                    Color want = c == 3 ? versionColor : (c == 4 ? batteryColor : baseColor);
                     if (si.ForeColor != want) si.ForeColor = want;
                 }
             }

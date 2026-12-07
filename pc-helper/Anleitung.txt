@@ -327,3 +327,8 @@ FENSTER
 Oben links stehen die Reiter "Vorschau" und "Anleitung", darunter die Liste der Handys. Die Anleitung ist zuerst offen und
 schaltet sich selbst auf die Vorschau um, sobald die Einrichtung fertig ist. Das Fenster lässt sich klein ziehen; die Reiter
 rechts bekommen dann einen Rollbalken.
+
+AKKU UND HANDYLISTE
+-------------------
+Die Liste zeigt den Akkustand (rot ab 20 %, Blitz beim Laden). Sie enthält nur Handys, die gerade erreichbar sind;
+ein Handy verschwindet nach etwa 12 Sekunden ohne Meldung und erscheint von selbst wieder.

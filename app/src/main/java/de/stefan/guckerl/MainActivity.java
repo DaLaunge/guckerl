@@ -113,6 +113,28 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private final java.util.concurrent.atomic.AtomicInteger sentFrames = new java.util.concurrent.atomic.AtomicInteger();
     private volatile int lastJpegSize;
     private int prevCam, prevSent;
+    private String fpsStats = "Kamera    -- fps";
+    private volatile String battery = "";       // percent, with "+" while charging
+
+    private void readBattery() {
+        android.content.Intent b = registerReceiver(null,
+                new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+        if (b == null) return;
+        int level = b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+        int scale = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+        if (level < 0 || scale <= 0) return;
+        boolean plugged = b.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0;
+        battery = (level * 100 / scale) + (plugged ? "+" : "");
+    }
+
+    /** The box in the corner: the battery is always there, the numbers only with the switch "FPS". */
+    private void showStatus() {
+        if (fpsView == null) return;
+        String b = battery;
+        boolean charging = b.endsWith("+");
+        String line = b.isEmpty() ? "Akku      --" : "Akku      " + (charging ? b.substring(0, b.length() - 1) + " % l\u00E4dt" : b + " %");
+        fpsView.setText(showFps ? line + "\n" + fpsStats : line);
+    }
     private long prevTime;
     private final Runnable fpsTick = new Runnable() {
         @Override
@@ -130,13 +152,16 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 String addr = addressText();
                 if (!addr.contentEquals(urlView.getText())) urlView.setText(addr);
             }
+            readBattery();
+            if (sv != null) sv.setBattery(battery);
             if (showFps && prevTime > 0 && dt > 0) {
-                fpsView.setText(String.format(java.util.Locale.US,
+                fpsStats = String.format(java.util.Locale.US,
                         "Kamera    %.0f fps%nGesendet  %.0f fps%nBild      %d KB%nQualit\u00E4t  %d%s%nZuschauer %d",
                         (c - prevCam) / dt, (sent - prevSent) / dt, lastJpegSize / 1024,
                         quality.quality(), quality.isAuto() ? " (Auto)" : "",
-                        sv != null ? sv.clientCount() : 0));
+                        sv != null ? sv.clientCount() : 0);
             }
+            showStatus();
             prevCam = c;
             prevSent = sent;
             prevTime = now;
@@ -461,7 +486,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         switchRow.addView(switchItem("FPS", showFps, on -> {
             showFps = on;
             prefs.edit().putBoolean("fps", on).apply();
-            fpsView.setVisibility(on ? View.VISIBLE : View.GONE);
+            showStatus();
         }), swLp);
         switchRow.addView(switchItem("Fadenkreuz", prefs.getBoolean("cross", true), on -> {
             prefs.edit().putBoolean("cross", on).apply();
@@ -606,8 +631,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         fpsView.setTypeface(android.graphics.Typeface.MONOSPACE);
         fpsView.setBackgroundColor(0xAA000000);
         fpsView.setPadding(dp(10), dp(6), dp(10), dp(6));
-        fpsView.setText("Kamera    -- fps");
-        fpsView.setVisibility(showFps ? View.VISIBLE : View.GONE);
+        readBattery();
+        showStatus();
         FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.TOP);
         flp.leftMargin = dp(12);
@@ -872,7 +897,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 sock = new java.net.DatagramSocket();
                 sock.setBroadcast(true);
                 while (announcing) {
-                    byte[] msg = ("WIFICAM1|" + camName + "|" + PORT + "|" + versionName()).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    byte[] msg = ("WIFICAM1|" + camName + "|" + PORT + "|" + versionName() + "|" + battery).getBytes(java.nio.charset.StandardCharsets.UTF_8);
                     sendAnnounce(sock, msg);
                     Thread.sleep(2000);
                 }

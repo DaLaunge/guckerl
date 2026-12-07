@@ -1,0 +1,1 @@
+Akkustand in der App und im PC-Programm; die Handyliste zeigt nur noch erreichbare Handys.

@@ -29,6 +29,12 @@ public class MjpegServer {
     public static final int AUDIO_RATE = 48000;
 
     private volatile String infoName = "Guckerl";
+    private volatile String battery = "";
+
+    /** Charge of the phone in percent, with a "+" while charging; reported by /info. */
+    public void setBattery(String b) {
+        battery = b == null ? "" : b;
+    }
     private volatile String appVersion = "";
 
     /** The app's version, reported by /info so that the PC helper can tell whether both parts fit together. */
@@ -189,7 +195,7 @@ public class MjpegServer {
             OutputStream out = socket.getOutputStream();
             if (path.startsWith("/info")) {
                 respond(out, "200 OK", "text/plain; charset=utf-8",
-                        ("GUCKERL1|" + infoName + "|" + port + "|" + appVersion).getBytes(StandardCharsets.UTF_8));
+                        ("GUCKERL1|" + infoName + "|" + port + "|" + appVersion + "|" + battery).getBytes(StandardCharsets.UTF_8));
             } else if (path.startsWith("/control/")) {
                 handleControl(out, method, path, controlHeader);
             } else if (path.startsWith("/audio")) {
