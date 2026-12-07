@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.5.2] - 2026-12-07
+
+### Changed
+- PC helper: the battery column sits next to the phone name, right-aligned, with warning marks (! up to 50 %, !! up to 20 %, !!! up to 10 %) in the colours of the bar on the phone; the list needs no horizontal scroll bar any more.
+
 ## [2.5.1] - 2026-12-07
 
 ### Changed

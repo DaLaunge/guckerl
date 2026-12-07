@@ -3970,7 +3970,7 @@ namespace GuckerlHelper
         {
             this.startHidden = startHidden;
             Text = "Guckerl Helper " + (Hub.VersionFits("0.0") == 0 ? "(Entwicklung)" : Hub.HelperVersion);
-            ClientSize = new Size(990, 580);
+            ClientSize = new Size(1050, 580);
             FormBorderStyle = FormBorderStyle.Sizable;
             MaximizeBox = true;
             DoubleBuffered = true;
@@ -4008,10 +4008,10 @@ namespace GuckerlHelper
             list.MultiSelect = false;
             list.HideSelection = false;
             list.Columns.Add("Kamera", 110);
+            list.Columns.Add("Akku", 80, HorizontalAlignment.Right);
             list.Columns.Add("Verbindung", 215);
             list.Columns.Add("Adresse für OBS", 245);
             list.Columns.Add("App", 65);
-            list.Columns.Add("Akku", 65);
             list.SetBounds(14, 328, 772, 140);
             typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                 .SetValue(list, true, null);
@@ -4319,11 +4319,6 @@ namespace GuckerlHelper
             }
             topTabs.SelectedIndex = Settings.StepsHidden == 1 ? 0 : 1;      // the guide first, until the setup is done
             Controls.Add(topTabs);
-            list.Columns[0].Width = 100;
-            list.Columns[1].Width = 105;
-            list.Columns[2].Width = 215;
-            list.Columns[3].Width = 55;
-            list.Columns[4].Width = 65;
             tray.Icon = AppIcon();
             this.Icon = tray.Icon;
             tray.Text = "Guckerl Helper";
@@ -4717,7 +4712,23 @@ namespace GuckerlHelper
 
         /// <summary>Everything depends on the window size: the right side (picture) and the camera list take the extra
         /// room, the window never gets smaller than its content needs.</summary>
-        const int LeftMin = 500, RightMin = 400, Gap = 14;
+        /// <summary>The columns are measured from sample texts (right for every Windows scaling); the address gets the rest,
+        /// so the list needs no horizontal scroll bar.</summary>
+        void FitColumns()
+        {
+            string[] widest = { "Schrägsicht 2", "!!! 100 % ⚡", "WLAN 192.168.1.188", null, "00.00.0" };
+            int rest = list.ClientSize.Width - 2;
+            for (int i = 0; i < widest.Length; i++)
+            {
+                if (widest[i] == null) continue;
+                int w = TextRenderer.MeasureText(widest[i], list.Font).Width + 2;
+                if (list.Columns[i].Width != w) list.Columns[i].Width = w;
+                rest -= w;
+            }
+            if (rest > 50 && list.Columns[3].Width != rest) list.Columns[3].Width = rest;
+        }
+
+        const int LeftMin = 560, RightMin = 400, Gap = 14;
 
         void DoLayout()
         {
@@ -4756,6 +4767,7 @@ namespace GuckerlHelper
                 list.Left = Gap;
                 list.Top = maxBtn.Bottom + 4;
                 list.Width = leftW;
+                FitColumns();
                 copy.Left = Gap;
                 quit.Left = Gap + leftW - quit.Width;
 
@@ -4897,7 +4909,7 @@ namespace GuckerlHelper
         void CopySelected()
         {
             if (list.SelectedItems.Count == 0) return;
-            try { Clipboard.SetText(list.SelectedItems[0].SubItems[2].Text); } catch (Exception) { return; }
+            try { Clipboard.SetText(list.SelectedItems[0].SubItems[3].Text); } catch (Exception) { return; }
             copiedOnce = true;
             copiedAt = DateTime.Now;
             copy.Text = "Kopiert!";
@@ -5222,16 +5234,20 @@ namespace GuckerlHelper
                 bool charging = bat.EndsWith("+");
                 int percent;
                 if (!int.TryParse(bat.TrimEnd('+'), out percent)) percent = -1;
+                // the same steps as the bar on the phone: green above half, orange below, red from 20 percent; the marks say
+                // it too, because the colour cannot be seen in the selected row
+                string marks = percent < 0 || charging || percent > 50 ? "" : (percent > 20 ? "!" : (percent > 10 ? "!!" : "!!!"));
                 string[] texts = new string[]
                 {
                     kv.Value.Name,
+                    percent < 0 ? "–" : (marks.Length > 0 ? marks + "  " : "") + percent + " %" + (charging ? " ⚡" : ""),
                     Hub.ConnectionText(kv.Value),
                     Hub.UrlFor(kv.Key),
-                    kv.Value.Version.Length > 0 ? kv.Value.Version : "älter",
-                    percent < 0 ? "–" : percent + " %" + (charging ? " ⚡" : "")
+                    kv.Value.Version.Length > 0 ? kv.Value.Version : "älter"
                 };
                 Color baseColor = Color.Black;
-                Color batteryColor = percent >= 0 && percent <= 20 && !charging ? Color.Red : baseColor;
+                Color batteryColor = percent < 0 ? baseColor
+                    : (charging || percent > 50 ? Color.Green : (percent > 20 ? Color.DarkOrange : Color.Red));
                 Color versionColor = Hub.VersionFits(kv.Value.Version) < 0 ? Color.DarkOrange : baseColor;
 
                 ListViewItem it = null;
@@ -5258,7 +5274,7 @@ namespace GuckerlHelper
                 {
                     ListViewItem.ListViewSubItem si = it.SubItems[c];
                     if (si.Text != texts[c]) si.Text = texts[c];
-                    Color want = c == 3 ? versionColor : (c == 4 ? batteryColor : baseColor);
+                    Color want = c == 4 ? versionColor : (c == 1 ? batteryColor : baseColor);
                     if (si.ForeColor != want) si.ForeColor = want;
                 }
             }
