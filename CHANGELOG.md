@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.5] - 2026-12-07
+
+### Fixed
+- App: entering the camera name (and the kiosk update address) works the way the phone is held: the screen turns with the dialog and the keyboard and goes back to landscape afterwards.
+
 ## [2.3.4] - 2026-12-06
 
 ### Changed

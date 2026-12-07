@@ -763,7 +763,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         et.setText(camName);
         et.setSingleLine(true);
         et.setSelection(et.getText().length());
-        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
                 .setTitle("Kameraname")
                 .setView(et)
                 .setPositiveButton("OK", (d, w) -> {
@@ -777,7 +777,43 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                     updateInfo();
                 })
                 .setNegativeButton("Abbrechen", null)
-                .show();
+                .create();
+        showUpright(dialog);
+    }
+
+    private boolean typing;     // a dialog with a text field is open and the screen is turned for it
+
+    /**
+     * Shows a dialog with a text field the way the menu is turned right now. The keyboard belongs to the system and only
+     * turns together with the screen, so the screen turns for as long as the dialog is open; the app's own layer is
+     * hidden meanwhile, and everything goes back to landscape afterwards.
+     */
+    private void showUpright(android.app.AlertDialog dialog) {
+        if (uiQuarter != 0) {
+            int rot = getWindowManager().getDefaultDisplay().getRotation();
+            int screenDeg = rot == Surface.ROTATION_90 ? 90 : (rot == Surface.ROTATION_180 ? 180 : (rot == Surface.ROTATION_270 ? 270 : 0));
+            int device = (uiQuarter * 90 + screenDeg) % 360;        // how the phone stands for this position of the menu
+            typing = true;
+            rotLayer.setVisibility(View.INVISIBLE);
+            previewBox.setAlpha(0f);
+            setRequestedOrientation(device == 0 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    : device == 90 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    : device == 180 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE);
+            dialog.setOnDismissListener(d -> {
+                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+                // give the screen a moment to turn back before the layer is shown again
+                ui.postDelayed(() -> {
+                    typing = false;
+                    arrangeUi(uiQuarter, false);
+                    rotLayer.setVisibility(View.VISIBLE);
+                    previewBox.setAlpha(1f);
+                    hideSystemBars();
+                }, 450);
+            });
+        }
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        dialog.show();
     }
 
     /** Announce the camera name as a DNS-SD service (_http._tcp) so a PC helper can find it by name. */
@@ -1472,7 +1508,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         et.setText(prefs.getString("updateurl", ""));
         et.setHint("z. B. 192.168.1.20");
         et.setSingleLine(true);
-        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
                 .setTitle("Adresse des Update-Dienstes (PC mit Guckerl Helper)")
                 .setView(et)
                 .setPositiveButton("OK", (d, w) -> {
@@ -1482,7 +1518,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                     ui.post(updateTick);
                 })
                 .setNegativeButton("Abbrechen", null)
-                .show();
+                .create();
+        showUpright(dialog);
     }
 
     private void showKioskExit() {
@@ -1724,7 +1761,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         int screenDeg = rot == Surface.ROTATION_90 ? 90 : (rot == Surface.ROTATION_180 ? 180 : (rot == Surface.ROTATION_270 ? 270 : 0));
         screenRoll = rollFor(x, y, n, screenDeg);
         // held upright: turn the buttons and the menu so that they read upright (a dead zone keeps them from fluttering)
-        if (!uiLocked && !Float.isNaN(screenRoll)) {
+        if (!uiLocked && !typing && !Float.isNaN(screenRoll)) {
             double want = screenRoll / 90.0;      // the screen has its own sign: the other way round than for the picture in the stream
             int near = (int) Math.round(want);
             if (Math.abs(want - near) < 0.39) {
