@@ -1,0 +1,1 @@
+Akkustand am Handy als Balken.

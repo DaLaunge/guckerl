@@ -127,13 +127,56 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         battery = (level * 100 / scale) + (plugged ? "+" : "");
     }
 
+    /** The charge drawn as a battery inside the text: green, orange below half, red from 20 percent. */
+    private class BatteryBar extends android.text.style.ReplacementSpan {
+        private final int percent;
+        private final boolean charging;
+
+        BatteryBar(int percent, boolean charging) {
+            this.percent = Math.max(0, Math.min(100, percent));
+            this.charging = charging;
+        }
+
+        @Override
+        public int getSize(android.graphics.Paint paint, CharSequence text, int start, int end, android.graphics.Paint.FontMetricsInt fm) {
+            if (fm != null) paint.getFontMetricsInt(fm);
+            return dp(78);
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas c, CharSequence text, int start, int end, float x, int top, int y, int bottom,
+                         android.graphics.Paint paint) {
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            float h = dp(12), t = y - h + dp(1), w = dp(72);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(dp(1));
+            p.setColor(0xFFFFFFFF);
+            c.drawRoundRect(new android.graphics.RectF(x, t, x + w, t + h), dp(3), dp(3), p);
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            c.drawRect(x + w + dp(1), t + h * .28f, x + w + dp(4), t + h * .72f, p);      // the nose of the battery
+            p.setColor(charging || percent > 50 ? 0xFF66BB6A : (percent > 20 ? 0xFFFFA726 : 0xFFEF5350));
+            float in = dp(2);
+            c.drawRect(x + in, t + in, x + in + (w - 2 * in) * percent / 100f, t + h - in, p);
+        }
+    }
+
     /** The box in the corner: the battery is always there, the numbers only with the switch "FPS". */
     private void showStatus() {
         if (fpsView == null) return;
         String b = battery;
         boolean charging = b.endsWith("+");
-        String line = b.isEmpty() ? "Akku      --" : "Akku      " + (charging ? b.substring(0, b.length() - 1) + " % l\u00E4dt" : b + " %");
-        fpsView.setText(showFps ? line + "\n" + fpsStats : line);
+        int percent = intOf(charging ? b.substring(0, b.length() - 1) : b, -1);
+        android.text.SpannableStringBuilder t = new android.text.SpannableStringBuilder("Akku      ");
+        if (percent < 0) {
+            t.append("--");
+        } else {
+            int start = t.length();
+            t.append(" ");                    // the place of the bar
+            t.setSpan(new BatteryBar(percent, charging), start, t.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            t.append(" " + percent + " %" + (charging ? " ⚡" : ""));
+        }
+        if (showFps) t.append("\n").append(fpsStats);
+        fpsView.setText(t);
     }
     private long prevTime;
     private final Runnable fpsTick = new Runnable() {

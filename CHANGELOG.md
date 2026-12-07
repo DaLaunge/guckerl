@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.5.1] - 2026-12-07
+
+### Changed
+- App: the battery level in the corner box is drawn as a bar (green, orange below half, red from 20 %).
+
 ## [2.5.0] - 2026-12-07
 
 ### Added
