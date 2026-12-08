@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.6.1] - 2026-12-08
+
+### Changed
+- The PC helper's message after a successful firewall check is shorter.
+
 ## [2.6.0] - 2026-12-08
 
 ### Added

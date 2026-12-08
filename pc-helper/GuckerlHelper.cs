@@ -5262,7 +5262,7 @@ namespace GuckerlHelper
                         if (problem == null)
                         {
                             if (!automatic)
-                                MessageBox.Show(this, "Die Windows-Firewall lässt Guckerl Helper durch. Daran liegt es nicht.",
+                                MessageBox.Show(this, "Die Windows-Firewall lässt Guckerl Helper durch.",
                                     "Firewall", MessageBoxButtons.OK, MessageBoxIcon.Information);
                             return;
                         }
