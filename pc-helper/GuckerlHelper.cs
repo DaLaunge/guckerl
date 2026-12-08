@@ -698,6 +698,18 @@ namespace GuckerlHelper
             }
         }
 
+        /// <summary>A phone got a new name: the old entry leaves the list at once.</summary>
+        public static void Rename(string oldSlug, string slug, int lens, int orient)
+        {
+            lock (Cams)
+            {
+                Cam c;
+                if (Cams.TryGetValue(slug, out c)) { c.Lens = lens; c.Orient = orient; }
+                if (Cams.TryGetValue(oldSlug, out c))
+                    foreach (CamPath p in c.Paths.Values) p.Seen = DateTime.MinValue;
+            }
+        }
+
         public static CamPath LastKnown(Cam c)
         {
             lock (Cams)
@@ -2743,6 +2755,11 @@ namespace GuckerlHelper
         readonly CheckBox chkLevel = new CheckBox();
         readonly Button reboot = new Button();
         readonly Button appUpdate = new Button();
+        readonly TextBox nameBox = new TextBox();
+        readonly Button rename = new Button();
+        string phoneName = "";                  // the name the phone reported last
+        bool canRename;
+        public Action<string> Renamed;          // the new address name, so the window can keep the phone selected
         readonly List<Control> inputs = new List<Control>();
         readonly Dictionary<string, DateTime> touched = new Dictionary<string, DateTime>();
         readonly System.Windows.Forms.Timer zoomTimer = new System.Windows.Forms.Timer();
@@ -2769,6 +2786,29 @@ namespace GuckerlHelper
             status.Text = "Wähle links in der Liste eine Kamera aus.";
             status.ForeColor = Color.Gray;
             AddWide(status, false);
+
+            TableLayoutPanel np = new TableLayoutPanel();
+            np.ColumnCount = 2;
+            np.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            np.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            np.RowCount = 1;
+            np.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            np.AutoSize = true;
+            np.Margin = new Padding(0);
+            nameBox.MaxLength = 40;
+            nameBox.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+            rename.Text = "Ändern";
+            rename.AutoSize = true;
+            rename.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+            rename.Anchor = AnchorStyles.Left;
+            np.Controls.Add(nameBox, 0, 0);
+            np.Controls.Add(rename, 1, 0);
+            AddRow("Name", np);
+            rename.Click += delegate { Rename(); };
+            nameBox.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; Rename(); }
+            };
 
             AddRow("Kamera", cbCamera);
             AddRow("Auflösung", cbSize);
@@ -2943,6 +2983,8 @@ namespace GuckerlHelper
             foreach (Control c in inputs) c.Enabled = on;
             if (!on) reboot.Enabled = false;
             if (!on) appUpdate.Visible = false;
+            nameBox.Enabled = on && canRename;
+            rename.Enabled = on && canRename;
         }
 
         void Say(string text, Color color)
@@ -2965,6 +3007,8 @@ namespace GuckerlHelper
             settleUntil = DateTime.MinValue;
             foreach (ComboBox b in new ComboBox[] { cbCamera, cbSize, cbQuality, cbScreen }) { b.Items.Clear(); b.SelectedIndex = -1; }
             cbFps.SelectedIndex = -1;
+            phoneName = nameBox.Text = "";
+            canRename = false;
             SetInputs(false);
             if (c == null) Say("Wähle links in der Liste eine Kamera aus.", Color.Gray);
             else Say("Verbinde mit dem Handy ...", Color.DimGray);
@@ -3095,6 +3139,59 @@ namespace GuckerlHelper
             });
         }
 
+        void Rename()
+        {
+            if (cam == null || !canRename) return;
+            string n = nameBox.Text.Replace('|', ' ').Trim();
+            if (n.Length == 0 || n == cam.Name) return;
+            Cam c = cam;
+            string oldSlug = c.Slug, slug = Hub.Slug(n);
+            Form owner = FindForm();
+            if (slug != oldSlug)
+            {
+                foreach (KeyValuePair<string, Cam> kv in Hub.Snapshot())
+                {
+                    if (kv.Key == slug && (DateTime.Now - kv.Value.Seen).TotalSeconds < 12)
+                    {
+                        MessageBox.Show(owner, "So heißt schon ein anderes Handy.", "Handy umbenennen",
+                            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        return;
+                    }
+                }
+                if (MessageBox.Show(owner, "\"" + c.Name + "\" in \"" + n + "\" umbenennen?\n\n"
+                    + "Dabei ändert sich die Adresse für OBS auf\n" + Hub.UrlFor(slug)
+                    + "\n\nTrage sie danach in der Browser-Quelle neu ein.",
+                    "Handy umbenennen", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            }
+            Say("Sende den neuen Namen an das Handy ...", Color.DimGray);
+            int gen = generation;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                if (slug != oldSlug)
+                {
+                    // fisheye correction and orientation go with the phone to its new name
+                    Settings.SetLens(slug, c.Lens);
+                    Settings.SetOrient(slug, c.Orient);
+                }
+                string answer = PhoneControl.Request(c, "POST", "/control/set?name=" + Uri.EscapeDataString(n));
+                Post(delegate
+                {
+                    if (IsDisposed || gen != generation) return;
+                    if (answer == null || !answer.StartsWith("enabled=1"))
+                    {
+                        Say("Der Name konnte nicht geändert werden.", Color.DarkRed);
+                        return;
+                    }
+                    if (slug != oldSlug)
+                    {
+                        Hub.Rename(oldSlug, slug, c.Lens, c.Orient);
+                        if (Renamed != null) Renamed(slug);
+                    }
+                    lastPoll = DateTime.MinValue;
+                });
+            });
+        }
+
         void Reboot()
         {
             if (cam == null) return;
@@ -3177,7 +3274,14 @@ namespace GuckerlHelper
             string err = d.ContainsKey("error") ? d["error"] : "";
             if (err.Length > 0) Say("Handy meldet: " + err, Color.DarkOrange);
             else Say("Verbunden mit " + who + " (App " + ver + ")", Color.DarkGreen);
+            canRename = IntOf(d, "canrename", 0) == 1;
             SetInputs(true);
+            if (d.ContainsKey("name"))
+            {
+                // what the user is typing stays
+                if (nameBox.Text == phoneName && !nameBox.Focused) nameBox.Text = d["name"];
+                phoneName = d["name"];
+            }
             reboot.Enabled = IntOf(d, "canreboot", 0) == 1; reboot.Visible = reboot.Enabled;        // only a kiosk phone can restart
             ShowUpdate(IntOf(d, "canupdate", 0) == 1, ver);
             // only what the user has not touched just now is taken over from the phone
@@ -3914,6 +4018,7 @@ namespace GuckerlHelper
         Button lockBtn = new Button();
         TabControl tabs = new TabControl();
         PhonePanel phone = new PhonePanel();
+        string wantSelect;                  // select this phone as soon as it appears (after renaming it)
         TabPage pageHandy, pageImage, pageView, pageProg;
         TrackBar lensSlider = new TrackBar();
         Label lensValue = new Label();
@@ -4461,6 +4566,7 @@ namespace GuckerlHelper
             Controls.Add(tabs);
 
             // Handy: all settings of the phone, sent at once
+            phone.Renamed = delegate(string slug) { wantSelect = slug; };
             phone.Post = delegate(Action a) { try { BeginInvoke(a); } catch (Exception) { } };
             pageHandy.Controls.Add(phone);
 
@@ -5286,7 +5392,12 @@ namespace GuckerlHelper
                 foreach (KeyValuePair<string, Cam> kv in snapshot) if (kv.Key == key) { known = true; break; }
                 if (!known) list.Items.RemoveAt(j);
             }
-            if (sel == null && list.Items.Count == 1) list.Items[0].Selected = true;
+            if (wantSelect != null)
+            {
+                foreach (ListViewItem item in list.Items)
+                    if ((string)item.Tag == wantSelect) { item.Selected = true; wantSelect = null; break; }
+            }
+            else if (sel == null && list.Items.Count == 1) list.Items[0].Selected = true;
 
             if (copy.Text == "Kopiert!" && (DateTime.Now - copiedAt).TotalSeconds > 3) copy.Text = "Adresse kopieren";
 

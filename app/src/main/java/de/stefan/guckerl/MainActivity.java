@@ -837,16 +837,20 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 .setPositiveButton("OK", (d, w) -> {
                     String n = et.getText().toString().trim();
                     if (n.isEmpty()) return;
-                    camName = n;
-                    if (server != null) server.setInfoName(n);
-                    prefs.edit().putString("name", n).apply();
-                    nameButton.setText("Name: " + camName + "  \u270E");
-                    registerNsd();
-                    updateInfo();
+                    rename(n);
                 })
                 .setNegativeButton("Abbrechen", null)
                 .create();
         showUpright(dialog);
+    }
+
+    private void rename(String n) {
+        camName = n;
+        if (server != null) server.setInfoName(n);
+        prefs.edit().putString("name", n).apply();
+        nameButton.setText("Name: " + camName + "  \u270E");
+        registerNsd();
+        updateInfo();
     }
 
     private boolean typing;     // a dialog with a text field is open and the screen is turned for it
@@ -1985,6 +1989,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         sb.append("screens=Bildschirm an, wird abgedunkelt (Standard)|Bildschirm an, bleibt hell")
                 .append(kiosk ? "" : "|Bildschirm darf ausgehen").append('\n');
         sb.append("canupdate=1\n");
+        sb.append("canrename=1\n");
         sb.append("canreboot=").append(Kiosk.isOwner(this) ? 1 : 0).append('\n');
         sb.append("muted=").append(muted ? 1 : 0).append('\n');
         sb.append("streaming=").append(streaming ? 1 : 0).append('\n');
@@ -2025,6 +2030,15 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
     private void applyControl(java.util.Map<String, String> q) {
         String v;
+        if ((v = q.get("name")) != null) {
+            String n = v.replace('|', ' ').replace('\n', ' ').replace('\r', ' ').trim();
+            if (n.length() > 40) n = n.substring(0, 40).trim();
+            if (!n.isEmpty() && !n.equals(camName)) {
+                rename(n);
+                flash("Name vom PC ge\u00E4ndert: " + n, 0xFF455A64);
+            }
+            return;
+        }
         if ((v = q.get("update")) != null) {
             updateFromPc(q.get("_from"), intOf(v, 0));
             return;

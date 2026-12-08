@@ -339,3 +339,8 @@ Liegt neben dem Programm (oder im Ordner "Update") eine neuere APK als auf dem H
 der Knopf "App auf x.y.z aktualisieren". Beim ersten Mal erlaubst du am Handy, dass Guckerl Apps installieren darf, und
 klickst am PC noch einmal. Dann am Handy "Installieren" antippen und Guckerl wieder öffnen. Ab Android 12 können spätere
 Updates ohne Nachfrage laufen. Die Fernsteuerung muss am Handy eingeschaltet sein.
+
+HANDY UMBENENNEN
+----------------
+Im Reiter "Handy" den Namen ändern und "Ändern" (oder Enter) drücken. Dabei ändert sich auch die Adresse für OBS;
+trage sie danach in der Browser-Quelle neu ein.

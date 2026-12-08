@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.6.0] - 2026-12-08
+
+### Added
+- The name of a phone can be changed in the PC helper (tab "Handy"). The OBS address follows the name, so the helper asks first and shows the new address; fisheye correction and orientation go with the phone.
+
 ## [2.5.3] - 2026-12-07
 
 ### Fixed
