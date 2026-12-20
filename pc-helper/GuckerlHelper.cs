@@ -3092,23 +3092,34 @@ namespace GuckerlHelper
             lastPoll = query.Contains("camera=") ? DateTime.Now : DateTime.Now.AddSeconds(-2);
         }
 
-        /// <summary>The button appears when this PC holds a newer APK than the phone runs.</summary>
+        /// <summary>
+        /// The update button is always there for a phone that can be updated from the PC. It is active when this PC holds
+        /// a newer APK than the phone runs; otherwise it says why there is nothing to do.
+        /// </summary>
         void ShowUpdate(bool able, string version)
         {
-            int code;
-            string apk = UpdateServer.Dir != null && UpdateServer.Error == null ? UpdateServer.Newest(out code) : null;
-            code = 0;
-            if (apk != null) UpdateServer.Newest(out code);
+            if (!able)
+            {
+                if (appUpdate.Visible) appUpdate.Visible = false;
+                return;
+            }
+            int code = 0;
+            string apk = UpdateServer.Dir != null ? UpdateServer.Newest(out code) : null;
             Version v;
             int has = Version.TryParse(version, out v) ? v.Major * 10000 + v.Minor * 100 + Math.Max(0, v.Build) : int.MaxValue;
-            bool newer = able && apk != null && code > has;
-            if (newer)
+            string text;
+            bool active = false;
+            if (UpdateServer.Error != null) text = "App-Update nicht möglich (Port " + UpdateServer.Port + " belegt)";
+            else if (apk == null) text = "App-Update: keine APK im Update-Ordner";
+            else if (code > has)
             {
-                string text = "App auf " + code / 10000 + "." + code / 100 % 100 + "." + code % 100 + " aktualisieren";
-                if (appUpdate.Text != text) appUpdate.Text = text;
-                appUpdate.Enabled = true;
+                text = "App auf " + code / 10000 + "." + code / 100 % 100 + "." + code % 100 + " aktualisieren";
+                active = true;
             }
-            if (appUpdate.Visible != newer) appUpdate.Visible = newer;
+            else text = "App ist aktuell (" + version + ")";
+            if (appUpdate.Text != text) appUpdate.Text = text;
+            if (appUpdate.Enabled != active) appUpdate.Enabled = active;
+            if (!appUpdate.Visible) appUpdate.Visible = true;
         }
 
         void UpdateApp()
@@ -4019,7 +4030,7 @@ namespace GuckerlHelper
         TabControl tabs = new TabControl();
         PhonePanel phone = new PhonePanel();
         string wantSelect;                  // select this phone as soon as it appears (after renaming it)
-        TabPage pageHandy, pageImage, pageView, pageProg;
+        TabPage pageHandy, pageImage, pageProg;
         TrackBar lensSlider = new TrackBar();
         Label lensValue = new Label();
         Button firewallBtn = new Button();
@@ -4460,7 +4471,7 @@ namespace GuckerlHelper
             return SystemIcons.Application;
         }
 
-        // ---------- the tabs on the right: Handy, Bild, OBS, Programm ----------
+        // ---------- the tabs on the right: Handy, Bild & Vorschau, Programm ----------
 
         static TabPage NewPage(string title)
         {
@@ -4559,10 +4570,9 @@ namespace GuckerlHelper
             tabs.Font = new Font("Segoe UI", 10f);
             tabs.SetBounds(814, 300, 400, TabsH);
             pageHandy = NewPage("Handy");
-            pageImage = NewPage("Bild");
-            pageView = NewPage("Vorschau");
-                        pageProg = NewPage("Programm");
-            tabs.TabPages.AddRange(new TabPage[] { pageHandy, pageImage, pageView, pageProg });
+            pageImage = NewPage("Bild & Vorschau");
+            pageProg = NewPage("Programm");
+            tabs.TabPages.AddRange(new TabPage[] { pageHandy, pageImage, pageProg });
             Controls.Add(tabs);
 
             // Handy: all settings of the phone, sent at once
@@ -4570,7 +4580,7 @@ namespace GuckerlHelper
             phone.Post = delegate(Action a) { try { BeginInvoke(a); } catch (Exception) { } };
             pageHandy.Controls.Add(phone);
 
-            // Bild: what is done to the picture on the PC
+            // Bild & Vorschau: what is done to the picture on the PC, then the picture in this window
             TableLayoutPanel b = Column();
             pageImage.Controls.Add(b);
             AddTo(b, Head("Bild für OBS", true), false);
@@ -4599,7 +4609,7 @@ namespace GuckerlHelper
             ShowLens();
             AddTo(b, Pair(lensSlider, lensValue), true);
             AddTo(b, Note("Biegt die tonnenförmige Verzerrung einer Weitwinkelkamera gerade, im Bild für OBS und in der Vorschau. "
-                + "0 = aus. Wirkt sofort und nur mit der automatischen USB/WLAN-Umschaltung (Reiter Vorschau)."), false);
+                + "0 = aus. Wirkt sofort und nur mit der automatischen USB/WLAN-Umschaltung (weiter unten)."), false);
             tips.SetToolTip(lensSlider, "Bei leichter Verzerrung meist 20 bis 40 %. Die Ecken werden dabei ein wenig abgeschnitten.");
 
             Label ot = new Label();
@@ -4633,10 +4643,10 @@ namespace GuckerlHelper
             AddTo(b, levelCheck, false);
             AddTo(b, Note("Nur im Hilfsprogramm, nicht im Bild für OBS."), false);
 
-            // Vorschau: the picture in this window
-            TableLayoutPanel v = Column();
-            pageView.Controls.Add(v);
-                        Ui.FitCheck(previewCheck, 360);
+            // Vorschau: the picture in this window (same page, below the picture settings)
+            TableLayoutPanel v = b;
+            AddTo(v, Head("Vorschau in diesem Fenster", false), false);
+            Ui.FitCheck(previewCheck, 360);
             AddTo(v, previewCheck, false);
             fpsLabel.AutoSize = true;
             fpsLabel.Margin = new Padding(0, 6, 0, 0);
@@ -4689,7 +4699,8 @@ namespace GuckerlHelper
             };
             AddTo(p, updateBtn, false);
             AddTo(p, Note("Kiosk: ein Handy, das nur als Webcam dient. Firewall: falls die Handys das Programm nicht finden. "
-                + "Update-Ordner: von dort aktualisieren sich Kiosk-Handys selbst."), false);
+                + "Update-Ordner: Neue Guckerl-x.y.z.apk hier hineinlegen. Kiosk-Handys aktualisieren sich selbst, "
+                + "andere Handys im Reiter Handy mit \"App auf x.y.z aktualisieren\"."), false);
 
             tabs.SelectedIndexChanged += delegate { SyncTabs(); };
         }

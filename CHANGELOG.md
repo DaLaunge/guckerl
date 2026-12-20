@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.6.2] - 2026-12-20
+
+### Changed
+- PC helper: the tabs "Bild" and "Vorschau" are one tab "Bild & Vorschau" (picture for OBS first, then the preview in the window).
+- PC helper: the button to update the app on a phone (tab "Handy") is always shown for a phone that supports it. It is active when the PC holds a newer APK and otherwise says why there is nothing to do (app up to date, no APK in the update folder, port in use), instead of being hidden.
+
 ## [2.6.1] - 2026-12-08
 
 ### Changed

@@ -1,0 +1,1 @@
+PC helper: the tabs "Bild" and "Vorschau" are now one tab "Bild & Vorschau". The button to update the app in the tab "Handy" is always visible; when no update is possible, it is grey and says why.
