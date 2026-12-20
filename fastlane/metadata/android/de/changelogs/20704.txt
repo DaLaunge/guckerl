@@ -1,0 +1,1 @@
+PC-Helper: Die Knöpfe „Ausrichtung sperren“ und „Vorschau in eigenem Fenster“ sind jetzt schlichte Symbol-Knöpfe im Windows-Stil.

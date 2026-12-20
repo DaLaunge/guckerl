@@ -1,0 +1,1 @@
+PC helper: the buttons for orientation lock and the large preview window are now flat Windows-style icon buttons.

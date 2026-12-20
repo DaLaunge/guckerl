@@ -2672,6 +2672,94 @@ namespace GuckerlHelper
         }
     }
 
+    /// <summary>
+    /// A small flat tool button with a Windows icon (Segoe Fluent Icons / Segoe MDL2 Assets): no frame, a soft rounded
+    /// background on hover and when pressed, and an accent colour while it is switched on.
+    /// </summary>
+    class IconButton : Control
+    {
+        static readonly string iconFont = FindIconFont();
+        string glyph = "", fallback = "";
+        bool on, hover, down;
+
+        public IconButton()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            SetStyle(ControlStyles.Selectable, false);
+            BackColor = Color.Transparent;
+            Cursor = Cursors.Hand;
+        }
+
+        static string FindIconFont()
+        {
+            foreach (string name in new string[] { "Segoe Fluent Icons", "Segoe MDL2 Assets" })
+                using (Font f = new Font(name, 10f))
+                    if (f.Name == name) return name;
+            return null;        // older Windows: plain symbols of Segoe UI Symbol instead
+        }
+
+        /// <summary>The icon: a code point of the Windows icon font, and a plain symbol for older Windows.</summary>
+        public void SetIcon(string iconGlyph, string fallbackSymbol)
+        {
+            if (glyph == iconGlyph && fallback == fallbackSymbol) return;
+            glyph = iconGlyph;
+            fallback = fallbackSymbol;
+            Invalidate();
+        }
+
+        /// <summary>Switched on: drawn in the accent colour.</summary>
+        public bool On
+        {
+            get { return on; }
+            set { if (on != value) { on = value; Invalidate(); } }
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { down = true; Invalidate(); } base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnEnabledChanged(EventArgs e) { hover = down = false; Invalidate(); base.OnEnabledChanged(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            Color fill = Color.Empty, edge = Color.Empty;
+            if (Enabled && on)
+            {
+                fill = down ? Color.FromArgb(253, 214, 170) : hover ? Color.FromArgb(254, 226, 194) : Color.FromArgb(255, 238, 219);
+                edge = Color.FromArgb(244, 170, 100);
+            }
+            else if (Enabled && down) fill = Color.FromArgb(214, 214, 214);
+            else if (Enabled && hover) fill = Color.FromArgb(230, 230, 230);
+            if (!fill.IsEmpty)
+                using (System.Drawing.Drawing2D.GraphicsPath p = Rounded(r, 5))
+                {
+                    using (Brush b = new SolidBrush(fill)) g.FillPath(b, p);
+                    if (!edge.IsEmpty) using (Pen pen = new Pen(edge)) g.DrawPath(pen, p);
+                }
+            Color ink = !Enabled ? Color.FromArgb(175, 175, 175) : on ? Color.FromArgb(205, 95, 0) : Color.FromArgb(45, 45, 45);
+            string text = iconFont != null ? glyph : fallback;
+            using (Font f = iconFont != null ? new Font(iconFont, 11f) : new Font("Segoe UI Symbol", 11f))
+                TextRenderer.DrawText(g, text, f, ClientRectangle, ink,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+        }
+
+        static System.Drawing.Drawing2D.GraphicsPath Rounded(Rectangle r, int radius)
+        {
+            int d = radius * 2;
+            System.Drawing.Drawing2D.GraphicsPath p = new System.Drawing.Drawing2D.GraphicsPath();
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+    }
+
     static class Ui
     {
         /// <summary>A check box whose text wraps inside the given width (an automatic size would cut the text off).</summary>
@@ -4057,8 +4145,8 @@ namespace GuckerlHelper
         string previewUrl;
         Cam previewCam;
         CheckBox autoSwitch = new CheckBox();
-        Button maxBtn = new Button();
-        Button lockBtn = new Button();
+        IconButton maxBtn = new IconButton();
+        IconButton lockBtn = new IconButton();
         TabControl tabs = new QuietTabs();
         PhonePanel phone = new PhonePanel();
         string wantSelect;                  // select this phone as soon as it appears (after renaming it)
@@ -4222,43 +4310,11 @@ namespace GuckerlHelper
             };
             Controls.Add(pic);
 
-            maxBtn.SetBounds(1074, 234, 40, 40);
-            maxBtn.TabStop = false;
-            maxBtn.Cursor = Cursors.Hand;
-            maxBtn.Paint += delegate(object sender, PaintEventArgs e)
-            {
-                // four corner marks: "bigger"
-                int w = maxBtn.Width, h = maxBtn.Height, m = 8, l = 5;
-                using (Pen p = new Pen(Color.FromArgb(50, 50, 50), 2f))
-                {
-                    e.Graphics.DrawLines(p, new Point[] { new Point(m, m + l), new Point(m, m), new Point(m + l, m) });
-                    e.Graphics.DrawLines(p, new Point[] { new Point(w - m - l, m), new Point(w - m, m), new Point(w - m, m + l) });
-                    e.Graphics.DrawLines(p, new Point[] { new Point(m, h - m - l), new Point(m, h - m), new Point(m + l, h - m) });
-                    e.Graphics.DrawLines(p, new Point[] { new Point(w - m - l, h - m), new Point(w - m, h - m), new Point(w - m, h - m - l) });
-                }
-            };
+            maxBtn.SetBounds(1082, 234, 32, 28);
+            maxBtn.SetIcon("\uE740", "\u26F6");         // Full screen
             maxBtn.Click += delegate { OpenSelectedViewer(); };
-            lockBtn.SetBounds(1028, 234, 40, 40);
-            lockBtn.TabStop = false;
-            lockBtn.Cursor = Cursors.Hand;
-            lockBtn.Paint += delegate(object sender, PaintEventArgs e)
-            {
-                Cam lc = SelectedCam();
-                bool on = lc != null && lc.Orient != 0;
-                Graphics g = e.Graphics;
-                g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-                int w = lockBtn.Width, h = lockBtn.Height;
-                Color col = on ? Color.FromArgb(230, 100, 0) : Color.FromArgb(50, 50, 50);
-                using (Pen p = new Pen(col, 2.2f))
-                using (Brush br = new SolidBrush(col))
-                {
-                    g.FillRectangle(br, w / 2 - 8, h / 2 - 1, 16, 12);
-                    // shackle: closed when locked, lifted on one side when open
-                    g.DrawArc(p, w / 2 - 6, h / 2 - 10, 12, 14, 180, 180);
-                    g.DrawLine(p, w / 2 + 6, h / 2 - 3, w / 2 + 6, h / 2);
-                    g.DrawLine(p, w / 2 - 6, h / 2 - 3, w / 2 - 6, on ? h / 2 : h / 2 - 7);
-                }
-            };
+            lockBtn.SetBounds(1046, 234, 32, 28);
+            lockBtn.SetIcon("\uE785", "\uD83D\uDD13");   // Unlock; ShowOrient switches it to Lock
             lockBtn.Click += delegate
             {
                 Cam c = SelectedCam();
@@ -4747,7 +4803,7 @@ namespace GuckerlHelper
             AddTo(p, updateBtn, false);
             AddTo(p, Note("Kiosk: ein Handy, das nur als Webcam dient. Firewall: falls die Handys das Programm nicht finden. "
                 + "Update-Ordner: Neue Guckerl-x.y.z.apk hier hineinlegen. Kiosk-Handys aktualisieren sich selbst, "
-                + "andere Handys im Reiter Handy mit \"App auf x.y.z aktualisieren\"."), false);
+                + "andere Handys mit \"App auf x.y.z aktualisieren\" unter der Kameraliste."), false);
 
             tabs.SelectedIndexChanged += delegate { SyncTabs(); };
         }
@@ -4767,7 +4823,11 @@ namespace GuckerlHelper
             if (look != lockLook)
             {
                 lockLook = look;
-                lockBtn.Invalidate();       // only when the picture of the button changes, not every second
+                // only when the picture of the button changes, not every second
+                bool locked = cm != null && cm.Orient != 0;
+                lockBtn.On = locked;
+                if (locked) lockBtn.SetIcon("\uE72E", "\uD83D\uDD12");     // Lock
+                else lockBtn.SetIcon("\uE785", "\uD83D\uDD13");            // Unlock
             }
         }
 
@@ -4930,10 +4990,8 @@ namespace GuckerlHelper
                 int chrome = topTabs.Height - topTabs.DisplayRectangle.Height;
                 if (topTabs.Height != inner + chrome) topTabs.Height = inner + chrome;
                 // the two buttons belong to the preview: right above the list, next to its title
-                lockBtn.Size = new Size(38, 28);
-                maxBtn.Size = new Size(38, 28);
-                maxBtn.SetBounds(Gap + leftW - 38, topTabs.Bottom + 6, 38, 28);
-                lockBtn.SetBounds(maxBtn.Left - 44, maxBtn.Top, 38, 28);
+                maxBtn.SetBounds(Gap + leftW - 32, topTabs.Bottom + 6, 32, 28);
+                lockBtn.SetBounds(maxBtn.Left - 36, maxBtn.Top, 32, 28);
                 listTitle.SetBounds(Gap, topTabs.Bottom + 9, 400, 22);
                 list.Left = Gap;
                 list.Top = maxBtn.Bottom + 4;

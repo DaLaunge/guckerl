@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.7.4] - 2026-12-20
+
+### Changed
+- PC helper: the buttons "Ausrichtung sperren" and "Vorschau in eigenem Fenster" above the camera list are flat icon buttons with Windows icons now (Segoe Fluent Icons / MDL2), with a hover effect; a locked orientation is shown in orange.
+
 ## [2.7.3] - 2026-12-20
 
 ### Changed
