@@ -8,7 +8,8 @@ import android.content.Intent;
 import android.content.pm.PackageInstaller;
 
 /**
- * After a self update the new version opens the app again (as home app it would start anyway; this is the second way),
+ * After a self update the new version opens the app again (as home app it would start anyway; this is the second way;
+ * on an ordinary phone after an update from the PC helper),
  * and the downloaded file is removed. Also receives the result of the install session; a failure changes nothing, the
  * app simply tries again at the next check.
  */
@@ -33,7 +34,13 @@ public class UpdateReceiver extends BroadcastReceiver {
             }
         } else if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) {
             new java.io.File(c.getCacheDir(), "update.apk").delete();
-            if (Kiosk.isOwner(c)) {
+            // reopen as kiosk, or when the PC helper started this update in the last 15 minutes (an ordinary phone needs
+            // "display over other apps" for that, Android blocks the start otherwise)
+            android.content.SharedPreferences p = c.getSharedPreferences("guckerl", Context.MODE_PRIVATE);
+            long asked = p.getLong(Updater.PREF_REOPEN, 0);
+            p.edit().remove(Updater.PREF_REOPEN).apply();
+            long age = System.currentTimeMillis() - asked;
+            if (Kiosk.isOwner(c) || (age >= 0 && age < 15 * 60 * 1000L)) {
                 try {
                     c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 } catch (RuntimeException ignored) {

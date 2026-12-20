@@ -29,6 +29,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 final class Updater {
     static final String ACTION_RESULT = "de.stefan.guckerl.INSTALL_RESULT";
+    /** Time of the last update the PC helper asked for; UpdateReceiver reopens the app after such an update. */
+    static final String PREF_REOPEN = "reopenAfterUpdate";
     private static final AtomicBoolean running = new AtomicBoolean();
 
     /** What the last run did: false = there was nothing newer. */

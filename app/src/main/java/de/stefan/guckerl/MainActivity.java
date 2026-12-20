@@ -2019,8 +2019,22 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             }
             return;
         }
+        if (Build.VERSION.SDK_INT >= 29 && !Kiosk.isOwner(this) && !android.provider.Settings.canDrawOverlays(this)
+                && !prefs.getBoolean("overlayAsked", false)) {
+            // once per phone: without "display over other apps" Android does not let Guckerl open itself again after the
+            // update. Asked only once; if the user says no, the update still works, the app just stays closed.
+            prefs.edit().putBoolean("overlayAsked", true).apply();
+            flash("Bitte \u201E\u00DCber anderen Apps einblenden\u201C erlauben, damit Guckerl nach dem Update wieder aufgeht. Dann am PC nochmal klicken", 0xFFEF6C00);
+            try {
+                startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:" + getPackageName())));
+            } catch (RuntimeException ignored) {
+            }
+            return;
+        }
         if (dimmed) setDimmed(false);
         lastTouch = android.os.SystemClock.elapsedRealtime();
+        prefs.edit().putLong(Updater.PREF_REOPEN, System.currentTimeMillis()).commit();
         flash("Update wird geladen ...", 0xFF455A64);
         String url = "http://" + (host.contains(":") ? "[" + host + "]" : host) + ":" + port;
         Updater.request(this, url, message -> {

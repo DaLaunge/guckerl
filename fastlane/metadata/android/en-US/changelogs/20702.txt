@@ -1,0 +1,1 @@
+App: after an update from the PC helper, Guckerl opens itself again. The first time it asks once for "display over other apps".

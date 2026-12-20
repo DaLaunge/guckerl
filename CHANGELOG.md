@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.7.2] - 2026-12-20
+
+### Changed
+- App: after an update from the PC helper, Guckerl opens itself again. On an ordinary phone Android needs "Über anderen Apps einblenden" for that; the first update from the PC helper asks for it once.
+
 ## [2.7.1] - 2026-12-20
 
 ### Changed

@@ -9,6 +9,8 @@
     <!-- "App aktualisieren" in the PC helper: install a newer Guckerl; later updates may run without a question -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <!-- "Über anderen Apps einblenden": lets Guckerl open itself again right after an update from the PC helper -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-feature android:name="android.hardware.camera.any" />
 
     <application
