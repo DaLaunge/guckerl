@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.6.4] - 2026-12-20
+
+### Fixed
+- App: the camera no longer keeps searching for focus (the picture seemed to grow and shrink). It uses the continuous video autofocus, which moves smoothly, and always focuses on the middle of the picture.
+
 ## [2.6.3] - 2026-12-20
 
 ### Fixed

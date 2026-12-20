@@ -2419,7 +2419,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             requestBuilder = rb;
             rb.addTarget(preview);
             rb.addTarget(reader.getSurface());
-            rb.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            applyFocus(rb);
             if (fpsRange != null) rb.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange);
             applyZoom(rb);
 
@@ -2552,6 +2552,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         Integer so = chars.get(CameraCharacteristics.SENSOR_ORIENTATION);
         if (so != null) sensorOrientation = so;
         sensorRect = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+        afModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+        Integer mr = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
+        maxAfRegions = mr != null ? mr : 0;
         minZoom = 1f;
         maxZoom = 1f;
         if (Build.VERSION.SDK_INT >= 30) {
@@ -2574,6 +2577,36 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             zoomBar.setEnabled(maxZoom > minZoom);
             updateZoomUi();
         });
+    }
+
+    private int[] afModes;
+    private int maxAfRegions;
+
+    private boolean hasAfMode(int mode) {
+        if (afModes == null) return false;
+        for (int m : afModes) if (m == mode) return true;
+        return false;
+    }
+
+    /**
+     * Focus for a webcam: continuous video autofocus (it moves slowly and does not hunt like the photo mode, whose
+     * pumping makes the picture look as if it grew and shrank) and always measured on the middle of the picture.
+     */
+    private void applyFocus(CaptureRequest.Builder rb) {
+        if (hasAfMode(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)) {
+            rb.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+        } else if (hasAfMode(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)) {
+            rb.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+        } else {
+            return;                         // fixed focus: nothing to set
+        }
+        if (maxAfRegions > 0 && sensorRect != null) {
+            // the middle fifth in both directions (the region is given in the active array, which is centred like the picture)
+            int w = sensorRect.width(), h = sensorRect.height();
+            rb.set(CaptureRequest.CONTROL_AF_REGIONS, new android.hardware.camera2.params.MeteringRectangle[]{
+                    new android.hardware.camera2.params.MeteringRectangle(w * 2 / 5, h * 2 / 5, w / 5, h / 5,
+                            android.hardware.camera2.params.MeteringRectangle.METERING_WEIGHT_MAX)});
+        }
     }
 
     private void applyZoom(CaptureRequest.Builder rb) {

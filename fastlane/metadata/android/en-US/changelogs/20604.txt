@@ -1,0 +1,1 @@
+App: the camera no longer keeps searching for focus (the picture seemed to grow and shrink). It focuses smoothly and always on the middle of the picture.

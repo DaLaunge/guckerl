@@ -1,0 +1,1 @@
+App: Die Kamera sucht nicht mehr ständig den Fokus (das Bild wurde dabei scheinbar kleiner und größer). Sie stellt ruhig und immer auf die Bildmitte scharf.
