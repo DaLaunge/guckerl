@@ -1,0 +1,1 @@
+Menu: the dimming switch and the "screen stays on" button are merged into one button with three steps: on and dimmed, always bright, may switch off.

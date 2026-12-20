@@ -1,0 +1,1 @@
+Kiosk-Handys lassen sich vom PC aus neu starten (Fenster Handy fernsteuern).

@@ -1,0 +1,1 @@
+Automatische Bildqualität: Bei knapper Verbindung senkt die App die JPEG-Qualität und liefert so deutlich mehr Bilder pro Sekunde. Dazu feste Stufen Hoch, Mittel, Niedrig im Menü. Umwandlung und Kompression laufen jetzt auf zwei eigenen Threads, der Sendepuffer ist kleiner.

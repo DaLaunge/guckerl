@@ -1,0 +1,1 @@
+Portrait: the menu is no longer cut off, the buttons stay in place and turn with a short animation.

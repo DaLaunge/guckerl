@@ -1,0 +1,1 @@
+Menü: Der Schalter zum Abdunkeln und der Button "Bildschirm bleibt an" sind zu einem Button mit drei Stufen zusammengefasst: an und abgedunkelt, dauerhaft hell, darf ausgehen.

@@ -1,0 +1,1 @@
+Windows-Programm: Ausrichtung (Auto, Quer sperren, Hochkant sperren) immer sichtbar unter der Vorschau.

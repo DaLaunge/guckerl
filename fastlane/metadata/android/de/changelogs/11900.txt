@@ -1,0 +1,1 @@
+Neu: waagerechte Linie (Wasserwaage) mit Neigung und Verdrehung als Zahl, zum geraden Ausrichten der Kamera. Ein- und ausschaltbar am Handy und im Hilfsprogramm. Im Strom für OBS ist sie nicht zu sehen.

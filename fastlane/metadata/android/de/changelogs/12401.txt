@@ -1,0 +1,1 @@
+Ton in OBS kommt nicht mehr Sekunden zu spät: eigener Player mit kleinem Puffer, Bild wird passend gehalten.

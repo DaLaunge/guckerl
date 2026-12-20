@@ -1,0 +1,1 @@
+Windows helper: orientation switch (auto, lock landscape, lock portrait) always visible under the preview.

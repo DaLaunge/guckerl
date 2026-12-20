@@ -1,0 +1,1 @@
+Neuer Schalter im Menü: "Beim Hochfahren automatisch starten". Guckerl öffnet sich nach dem Einschalten des Handys von selbst und beginnt zu senden (braucht einmalig die Erlaubnis "Über anderen Apps einblenden" und keine Bildschirmsperre).

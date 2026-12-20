@@ -1,0 +1,1 @@
+Das Hilfsprogramm trägt die Versionsnummer jetzt in den Dateieigenschaften der exe (Details), passend zur App.

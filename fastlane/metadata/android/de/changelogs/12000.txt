@@ -1,0 +1,1 @@
+Optional für ein reines Webcam-Handy: Guckerl kann als Device Owner Kiosk und Startprogramm sein (startet nach dem Einschalten von selbst). Ohne diese Einrichtung läuft die App wie bisher.

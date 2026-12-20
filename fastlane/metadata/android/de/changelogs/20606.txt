@@ -1,0 +1,1 @@
+PC-Helper: Kürzere Beschriftung bei der automatischen USB/WLAN-Umschaltung.

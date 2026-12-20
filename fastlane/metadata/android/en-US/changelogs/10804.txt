@@ -1,0 +1,1 @@
+Windows helper: with larger Windows scaling the slider no longer covers the explanation, and the input field is centred on the slider.

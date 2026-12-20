@@ -1,0 +1,1 @@
+Kiosk-Handy: Die Bildschirmsperre auf die App und das Sperren der Statusleiste sind vorerst ausgeschaltet, weil auf einem Gerät die Knöpfe nicht reagierten.

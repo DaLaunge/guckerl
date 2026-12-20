@@ -1,0 +1,1 @@
+Windows helper: preview and OBS in one tab, the preview has no black side bars any more.

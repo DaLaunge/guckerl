@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Hinweise wie "Der PC zeigt weniger an, als ankommt" stehen als eigene orange Zeile unter den Messwerten. Die Messwerte bleiben unverändert schwarz.

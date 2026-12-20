@@ -1,0 +1,1 @@
+PC-Helper: Die Reiter rechts flackern nicht mehr, während die Werte des Handys alle paar Sekunden neu gelesen werden.

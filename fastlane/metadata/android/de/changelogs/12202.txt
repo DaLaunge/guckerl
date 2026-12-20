@@ -1,0 +1,1 @@
+Kiosk-Handy: Nach dem Einschalten startet Guckerl mit geschlossenem Menü (der Knopf mit den drei Strichen öffnet es).

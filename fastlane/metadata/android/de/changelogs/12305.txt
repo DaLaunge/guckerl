@@ -1,0 +1,1 @@
+Kiosk-Handy: Der Sperrmodus beginnt erst, wenn sich der Bildschirm gedreht hat. Behebt, dass nach einem Update nur ein Teil des Bildschirms reagierte.

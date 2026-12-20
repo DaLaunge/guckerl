@@ -1,0 +1,1 @@
+Windows helper: the preview frame rate can be set with a slider (0 to 60 or unlimited) and an input field. Counters show received and displayed frames, data rate and the longest pause, so you can find the cause of stutter. The stream's frame rate limit is more accurate.

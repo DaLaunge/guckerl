@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Das Raster ist gestrichelt und besteht aus Quadraten vom Bildmittelpunkt aus (acht Quadrate über die Breite, passend für ein Billardfeld 4 x 8). Der Mittelpunkt ist mit einem Ring markiert.

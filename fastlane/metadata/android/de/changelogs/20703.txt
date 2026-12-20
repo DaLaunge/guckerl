@@ -1,0 +1,1 @@
+PC-Helper: Der Knopf „App auf x.y.z aktualisieren“ sitzt jetzt unten zwischen „Adresse kopieren“ und „Programm beenden“.

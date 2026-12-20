@@ -1,0 +1,1 @@
+Windows helper: hints such as "the PC shows less than arrives" are their own orange line below the numbers, which stay black.

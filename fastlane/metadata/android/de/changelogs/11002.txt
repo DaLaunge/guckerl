@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Der Bildraten-Regler gilt für alle Vorschaufenster gemeinsam. Bei "max" liefern sie alles, was das Handy hergibt.

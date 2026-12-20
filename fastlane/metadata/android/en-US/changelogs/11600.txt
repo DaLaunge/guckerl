@@ -1,0 +1,1 @@
+The PC helper can now remote-control the phone: camera, resolution, frame rate, quality, zoom and sound can be changed from the PC. The app has a switch "allow remote control from the PC".

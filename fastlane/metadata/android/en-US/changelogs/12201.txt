@@ -1,0 +1,1 @@
+Windows helper: the APK next to the program is used automatically for kiosk setup and updates, the Update folder is no longer required.

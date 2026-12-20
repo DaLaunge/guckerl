@@ -1,0 +1,1 @@
+PC-Helper: Die Reiter „Bild“ und „Vorschau“ sind jetzt ein Reiter „Bild & Vorschau“. Der Knopf zum Aktualisieren der App im Reiter „Handy“ ist immer sichtbar; ist kein Update möglich, ist er grau und nennt den Grund.

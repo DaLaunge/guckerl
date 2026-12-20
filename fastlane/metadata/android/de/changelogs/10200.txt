@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Die Bildrate der Vorschau lässt sich per Regler (0 bis 60 oder unbegrenzt) und Eingabefeld einstellen. Zähler zeigen empfangene und angezeigte Bilder, Datenrate und die längste Pause, so findest du die Ursache für Ruckeln. Die Bildratenbegrenzung des Streams ist genauer.

@@ -1,0 +1,1 @@
+Windows helper: the frame rate reads like one sentence, with the input field directly behind the label on the same line.

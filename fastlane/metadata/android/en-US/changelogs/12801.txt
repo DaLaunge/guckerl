@@ -1,0 +1,1 @@
+Portrait: the buttons and the menu were upside down, now upright.

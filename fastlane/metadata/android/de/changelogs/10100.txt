@@ -1,0 +1,1 @@
+Das Windows-Hilfsprogramm zeigt jetzt ein Livebild der Kamera mit Statusanzeige, auch ohne OBS. OBS empfängt den Stream weiterhin gleichzeitig.

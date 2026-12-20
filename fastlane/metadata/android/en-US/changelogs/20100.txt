@@ -1,0 +1,1 @@
+PC program: more compact window (setup guide can be hidden, smaller list, window can be made smaller).

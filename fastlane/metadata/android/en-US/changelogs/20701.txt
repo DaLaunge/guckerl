@@ -1,0 +1,1 @@
+PC helper: the tab "Bild & Vorschau" is now called "Videoeinstellungen" (video settings).

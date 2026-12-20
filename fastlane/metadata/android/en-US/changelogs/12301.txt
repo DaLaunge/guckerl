@@ -1,0 +1,1 @@
+Kiosk phone: pinning the app and disabling the status bar are switched off for now, because buttons did not react on one device.

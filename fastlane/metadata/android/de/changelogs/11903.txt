@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Die Programmdatei trägt die Versionsnummer im Namen (GuckerlHelper-1.x.y.exe). Der Autostart-Eintrag folgt der neuen Datei.

@@ -1,0 +1,1 @@
+PC helper: the tab "Bild & Vorschau" is more compact, without headings. Explanations appear as tool tips.

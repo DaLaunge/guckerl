@@ -1,0 +1,1 @@
+Windows helper: the program file carries the version in its name (GuckerlHelper-1.x.y.exe). The autostart entry follows the new file.

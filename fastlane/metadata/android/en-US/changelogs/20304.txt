@@ -1,0 +1,1 @@
+Selection lists without a close button.

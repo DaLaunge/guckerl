@@ -1,0 +1,1 @@
+The Windows helper now shows its version and the version of the phone app and says whether both fit together. The phone reports its version. Start.bat rebuilds the helper by itself after an update.

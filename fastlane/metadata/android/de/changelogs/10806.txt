@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Die Bildrate liest sich wie ein Satz ("Bildrate der Vorschau: 53 FPS"), das Eingabefeld sitzt direkt dahinter auf einer Linie.

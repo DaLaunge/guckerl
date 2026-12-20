@@ -1,5 +1,5 @@
 # Draft build recipe for F-Droid (goes to fdroiddata/metadata/de.stefan.guckerl.yml).
-# Source repository: https://github.com/DaLaunge/guckerl (release tag v1.0).
+# Source repository: https://github.com/DaLaunge/guckerl (release tags vMAJOR.MINOR.PATCH).
 
 Categories:
   - Multimedia
@@ -15,14 +15,14 @@ RepoType: git
 Repo: https://github.com/DaLaunge/guckerl.git
 
 Builds:
-  - versionName: '1.0'
-    versionCode: 1
-    commit: v1.0
+  - versionName: '2.7.3'
+    versionCode: 20703
+    commit: v2.7.3
     subdir: app
     gradle:
       - yes
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: '1.0'
-CurrentVersionCode: 1
+CurrentVersion: '2.7.3'
+CurrentVersionCode: 20703

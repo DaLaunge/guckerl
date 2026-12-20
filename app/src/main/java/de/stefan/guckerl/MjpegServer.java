@@ -9,7 +9,9 @@ import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -26,7 +28,47 @@ public class MjpegServer {
 
     public static final int AUDIO_RATE = 48000;
 
+    private volatile String infoName = "Guckerl";
+    private volatile String battery = "";
+
+    /** Charge of the phone in percent, with a "+" while charging; reported by /info. */
+    public void setBattery(String b) {
+        battery = b == null ? "" : b;
+    }
+    private volatile String appVersion = "";
+
+    /** The app's version, reported by /info so that the PC helper can tell whether both parts fit together. */
+    public void setVersion(String version) {
+        appVersion = version == null ? "" : version.trim();
+    }
+
+    /** The camera name that /info reports; the PC helper uses it to find the phone over any connection. */
+    public void setInfoName(String name) {
+        infoName = name == null || name.trim().isEmpty() ? "Guckerl" : name.trim();
+    }
+
     private final List<BlockingQueue<byte[]>> audioClients = new CopyOnWriteArrayList<>();
+    private final List<BlockingQueue<byte[]>> aacClients = new CopyOnWriteArrayList<>();
+    /** What the PC helper may ask for and change on the phone (implemented by the activity). */
+    public interface Control {
+        boolean enabled();
+
+        /** Text lines "key=value" describing the current settings. */
+        String state();
+
+        /** Applies the given settings and returns the new state. */
+        String apply(Map<String, String> query);
+    }
+
+    private volatile Control control;
+
+    public void setControl(Control c) {
+        control = c;
+    }
+
+    private volatile boolean audioCompressed;   // /audio delivers AAC instead of WAV (new connections)
+    private volatile boolean aacFailed;         // the phone has no usable AAC encoder: stay with WAV
+    private AacEncoder aacEncoder;              // only touched by the audio thread (publishAudio)
     private final int port;
     private final Object lock = new Object();
     private final AtomicInteger clients = new AtomicInteger();
@@ -82,11 +124,38 @@ public class MjpegServer {
         return clients.get();
     }
 
+    /** true: /audio delivers compressed AAC (about 64 kbit/s), false: uncompressed WAV (768 kbit/s). */
+    public void setAudioCompressed(boolean compressed) {
+        audioCompressed = compressed;
+    }
+
     public void publishAudio(byte[] pcm) {
-        for (BlockingQueue<byte[]> q : audioClients) {
-            if (!q.offer(pcm)) {
+        offerAll(audioClients, pcm);
+        if (!aacClients.isEmpty() && !aacFailed) {
+            try {
+                if (aacEncoder == null) aacEncoder = new AacEncoder(AUDIO_RATE, 64000);
+                for (byte[] frame : aacEncoder.encode(pcm)) offerAll(aacClients, frame);
+            } catch (Exception e) {
+                aacFailed = true;                // viewers get WAV from now on (they reconnect)
+                releaseEncoder();
+            }
+        } else if (aacClients.isEmpty()) {
+            releaseEncoder();
+        }
+    }
+
+    private void releaseEncoder() {
+        if (aacEncoder != null) {
+            aacEncoder.release();
+            aacEncoder = null;
+        }
+    }
+
+    private static void offerAll(List<BlockingQueue<byte[]>> clients, byte[] data) {
+        for (BlockingQueue<byte[]> q : clients) {
+            if (!q.offer(data)) {
                 q.poll();
-                q.offer(pcm);
+                q.offer(data);
             }
         }
     }
@@ -103,16 +172,36 @@ public class MjpegServer {
         clients.incrementAndGet();
         try (Socket socket = s) {
             socket.setTcpNoDelay(true);
+            // a small send buffer keeps the delay low and makes a slow viewer noticeable at once
+            try {
+                socket.setSendBufferSize(96 * 1024);
+            } catch (Exception ignored) {
+            }
             BufferedReader in = new BufferedReader(
                     new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+            socket.setSoTimeout(5000);
             String line = in.readLine();
             if (line == null) return;
-            String path = line.split(" ").length > 1 ? line.split(" ")[1] : "/";
+            String[] parts = line.split(" ");
+            String method = parts.length > 0 ? parts[0] : "GET";
+            String path = parts.length > 1 ? parts[1] : "/";
+            // the header lines: only the one that proves the request comes from the helper matters
+            boolean controlHeader = false;
+            String header;
+            while ((header = in.readLine()) != null && !header.isEmpty()) {
+                if (header.regionMatches(true, 0, "X-Guckerl-Control:", 0, 18)) controlHeader = true;
+            }
+            socket.setSoTimeout(0);
             OutputStream out = socket.getOutputStream();
-            if (path.startsWith("/audio")) {
+            if (path.startsWith("/info")) {
+                respond(out, "200 OK", "text/plain; charset=utf-8",
+                        ("GUCKERL1|" + infoName + "|" + port + "|" + appVersion + "|" + battery).getBytes(StandardCharsets.UTF_8));
+            } else if (path.startsWith("/control/")) {
+                handleControl(out, method, path, controlHeader, socket.getInetAddress().getHostAddress());
+            } else if (path.startsWith("/audio")) {
                 streamAudio(out);
             } else if (path.startsWith("/video")) {
-                stream(out);
+                stream(out, fpsLimit(path));
             } else if (path.startsWith("/snapshot")) {
                 byte[] f;
                 synchronized (lock) {
@@ -133,6 +222,10 @@ public class MjpegServer {
     }
 
     private void streamAudio(OutputStream out) throws IOException {
+        if (audioCompressed && !aacFailed) {
+            streamAac(out);
+            return;
+        }
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nCache-Control: no-cache\r\n"
                 + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
         // WAV header with unknown (maximum) length for endless streaming.
@@ -169,6 +262,28 @@ public class MjpegServer {
         }
     }
 
+    private void streamAac(OutputStream out) throws IOException {
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: audio/aac\r\nCache-Control: no-cache\r\n"
+                + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        BlockingQueue<byte[]> q = new LinkedBlockingQueue<>(200);
+        aacClients.add(q);
+        try {
+            while (running && !aacFailed && audioCompressed) {
+                byte[] chunk;
+                try {
+                    chunk = q.poll(2, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (chunk == null) continue;
+                out.write(chunk);
+                out.flush();
+            }
+        } finally {
+            aacClients.remove(q);
+        }
+    }
+
     private static void put(byte[] b, int off, String s) {
         for (int i = 0; i < s.length(); i++) b[off + i] = (byte) s.charAt(i);
     }
@@ -180,6 +295,51 @@ public class MjpegServer {
         b[off + 3] = (byte) (v >> 24);
     }
 
+    /**
+     * Remote control. A browser page on another site cannot send the custom header, so a web page cannot switch the
+     * camera behind the user's back; the PC helper sends it with every request.
+     */
+    private void handleControl(OutputStream out, String method, String path, boolean controlHeader, String from) throws IOException {
+        if (!controlHeader) {
+            respond(out, "403 Forbidden", "text/plain", "header missing".getBytes(StandardCharsets.US_ASCII));
+            return;
+        }
+        Control c = control;
+        boolean enabled = c != null && c.enabled();
+        if (path.startsWith("/control/state")) {
+            String body = enabled ? c.state() : "enabled=0\n";
+            respond(out, "200 OK", "text/plain; charset=utf-8", body.getBytes(StandardCharsets.UTF_8));
+        } else if (path.startsWith("/control/set")) {
+            if (!"POST".equals(method)) {
+                respond(out, "405 Method Not Allowed", "text/plain", "POST needed".getBytes(StandardCharsets.US_ASCII));
+            } else if (!enabled) {
+                respond(out, "403 Forbidden", "text/plain", "remote control is off".getBytes(StandardCharsets.US_ASCII));
+            } else {
+                Map<String, String> q = parseQuery(path);
+                q.put("_from", from);               // the address of the caller, set here so a request cannot fake it
+                respond(out, "200 OK", "text/plain; charset=utf-8", c.apply(q).getBytes(StandardCharsets.UTF_8));
+            }
+        } else {
+            respond(out, "404 Not Found", "text/plain", "unknown".getBytes(StandardCharsets.US_ASCII));
+        }
+    }
+
+    static Map<String, String> parseQuery(String path) {
+        Map<String, String> q = new HashMap<>();
+        int i = path.indexOf('?');
+        if (i < 0) return q;
+        for (String pair : path.substring(i + 1).split("&")) {
+            int e = pair.indexOf('=');
+            if (e <= 0) continue;
+            try {
+                q.put(java.net.URLDecoder.decode(pair.substring(0, e), "UTF-8"),
+                        java.net.URLDecoder.decode(pair.substring(e + 1), "UTF-8"));
+            } catch (java.io.UnsupportedEncodingException ignored) {
+            }
+        }
+        return q;
+    }
+
     private void respond(OutputStream out, String status, String type, byte[] body) throws IOException {
         out.write(("HTTP/1.1 " + status + "\r\nContent-Type: " + type + "\r\nContent-Length: "
                 + body.length + "\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n")
@@ -188,14 +348,53 @@ public class MjpegServer {
         out.flush();
     }
 
-    private void stream(OutputStream out) throws IOException {
+    /** Optional "fps=N" query parameter: limits the frame rate of one viewer (for previews), 0 = unlimited. */
+    private static int fpsLimit(String path) {
+        int i = path.indexOf("fps=");
+        if (i < 0) return 0;
+        int j = i + 4, n = 0;
+        while (j < path.length() && Character.isDigit(path.charAt(j)) && n < 1000) {
+            n = n * 10 + (path.charAt(j) - '0');
+            j++;
+        }
+        return n;
+    }
+
+    private final Object statLock = new Object();
+    private float minRatio = -1f;
+
+    private void reportRatio(float ratio) {
+        synchronized (statLock) {
+            if (minRatio < 0f || ratio < minRatio) minRatio = ratio;
+        }
+    }
+
+    /**
+     * Lowest share of the produced frames that a full-rate viewer received since the last call (0..1),
+     * or -1 if no full-rate viewer reported anything. Preview viewers with a frame rate limit are not counted.
+     */
+    public float takeMinRatio() {
+        synchronized (statLock) {
+            float r = minRatio;
+            minRatio = -1f;
+            return r;
+        }
+    }
+
+    private void stream(OutputStream out, int fps) throws IOException {
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=frame\r\n"
                 + "Cache-Control: no-cache\r\nConnection: close\r\n\r\n")
                 .getBytes(StandardCharsets.US_ASCII));
         long last = -1;
+        long minGap = fps > 0 ? 1000L / fps : 0;
+        long nextDue = 0;
+        int delivered = 0, skipped = 0;
+        long windowStart = System.currentTimeMillis();
         while (running) {
             byte[] f;
+            long prevSeq;
             synchronized (lock) {
+                prevSeq = last;
                 while (running && seq == last) {
                     try {
                         lock.wait(2000);
@@ -208,11 +407,28 @@ public class MjpegServer {
                 last = seq;
             }
             if (f == null) continue;
+            if (minGap > 0) {
+                // running schedule: sends close to the requested rate, skips frames that come too early
+                long now = System.currentTimeMillis();
+                if (now < nextDue) continue;
+                nextDue = Math.max(nextDue, now - minGap) + minGap;
+            } else if (prevSeq >= 0 && last != prevSeq) {
+                // full-rate viewer: count frames that were produced while this viewer was still busy
+                skipped += (int) Math.max(0, last - prevSeq - 1);
+                delivered++;
+            }
             out.write(("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + f.length + "\r\n\r\n")
                     .getBytes(StandardCharsets.US_ASCII));
             out.write(f);
             out.write("\r\n".getBytes(StandardCharsets.US_ASCII));
             out.flush();
+            long now = System.currentTimeMillis();
+            if (minGap == 0 && now - windowStart >= 1000) {
+                if (delivered + skipped >= 5) reportRatio(delivered / (float) (delivered + skipped));
+                delivered = 0;
+                skipped = 0;
+                windowStart = now;
+            }
         }
     }
 }

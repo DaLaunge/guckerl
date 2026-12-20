@@ -1,0 +1,1 @@
+Hochformat: Menü nicht mehr abgeschnitten, Tasten bleiben am Platz und drehen sich mit kurzer Animation.

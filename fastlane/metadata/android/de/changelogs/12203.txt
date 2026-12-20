@@ -1,0 +1,1 @@
+Die App startet mit geschlossenem Menü, nur das Bild ist zu sehen. Der Knopf mit den drei Strichen öffnet das Menü.

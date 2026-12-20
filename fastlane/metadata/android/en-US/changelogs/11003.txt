@@ -1,0 +1,1 @@
+Windows helper: the window no longer hops. The statistics block has a fixed height, so everything below it and the window size stay still.

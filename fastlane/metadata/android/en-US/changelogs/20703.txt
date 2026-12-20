@@ -1,0 +1,1 @@
+PC helper: the button "App auf x.y.z aktualisieren" now sits in the bottom row, between "Adresse kopieren" and "Programm beenden".

@@ -1,0 +1,1 @@
+PC helper: shorter label for the automatic USB/WLAN switching.

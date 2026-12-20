@@ -1,0 +1,1 @@
+Neuer Schalter: "Ton komprimiert (AAC)" sendet den Ton mit etwa 64 statt 768 kbit/s (zum Testen in OBS). Der Schalter für den Start beim Hochfahren ist wieder entfernt.

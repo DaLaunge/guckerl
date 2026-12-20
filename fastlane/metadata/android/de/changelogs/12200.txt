@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: "Handy als Kiosk einrichten" installiert Guckerl, setzt es als Geräteverwalter und richtet den Update-Dienst ein, mit einem Klick.

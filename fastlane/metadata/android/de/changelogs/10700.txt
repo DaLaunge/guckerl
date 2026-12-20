@@ -1,0 +1,1 @@
+Display abdunkeln: Sobald jemand zuschaut, wird der Bildschirm nach 10 Sekunden schwarz und so dunkel wie möglich. Antippen weckt ihn, der Stream läuft weiter. Ein Schalter im Menü entscheidet, ob das Display abgedunkelt wird oder dauerhaft hell bleibt.

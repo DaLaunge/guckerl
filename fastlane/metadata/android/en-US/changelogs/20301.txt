@@ -1,0 +1,1 @@
+The FPS display no longer covers the menu or the buttons in any position.

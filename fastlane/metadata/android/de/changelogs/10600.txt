@@ -1,0 +1,1 @@
+Neuer Knopf "Beenden" im Menü: Nach einer Rückfrage stoppt er den Stream, gibt Kamera und Mikrofon frei und beendet die App vollständig.

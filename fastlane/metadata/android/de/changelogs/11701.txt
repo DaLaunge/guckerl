@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Die Kameraliste flackert nicht mehr. Die Zeilen werden an Ort und Stelle aktualisiert, die Auswahl bleibt erhalten.

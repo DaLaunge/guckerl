@@ -1,0 +1,1 @@
+Windows helper: a grid can be shown over the preview (check box in the settings, key G in the preview windows) to make it easier to align the phone.

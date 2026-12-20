@@ -1,0 +1,1 @@
+Fix: the preview laid itself out without end. New: the kiosk can be given up from the PC over USB (helper). Pinning is on again.

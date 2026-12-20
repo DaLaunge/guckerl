@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Raster über der Vorschau ein- und ausblendbar (Häkchen rechts bei den Einstellungen, in den Vorschaufenstern Taste G), damit sich das Handy leichter ausrichten lässt.

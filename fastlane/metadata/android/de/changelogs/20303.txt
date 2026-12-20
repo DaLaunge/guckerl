@@ -1,0 +1,1 @@
+Auswahllisten sehen aus wie Android-Dialoge und verdunkeln nicht mehr den ganzen Bildschirm.

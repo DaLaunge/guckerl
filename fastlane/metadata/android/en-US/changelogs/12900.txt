@@ -1,0 +1,1 @@
+New lock button: locks the orientation the way it is shown right now (on the phone and in the PC program).

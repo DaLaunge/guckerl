@@ -1,0 +1,1 @@
+Windows helper: the frame rate slider sits directly below the preview, the input field is centred next to the slider, and the three check boxes are stacked. The preview sits at the top, and the window is only as tall as needed.

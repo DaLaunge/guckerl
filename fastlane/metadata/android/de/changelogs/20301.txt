@@ -1,0 +1,1 @@
+Die FPS-Anzeige überdeckt in keiner Drehung mehr Menü oder Tasten.

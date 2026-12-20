@@ -1,0 +1,1 @@
+App: Nach einem Update über den PC-Helper geht Guckerl von selbst wieder auf. Dafür fragt die App beim ersten Mal einmalig nach „Über anderen Apps einblenden“.

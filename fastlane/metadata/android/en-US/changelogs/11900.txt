@@ -1,0 +1,1 @@
+New: horizontal line (spirit level) with tilt and rotation as numbers, to align the camera. Can be switched on and off on the phone and in the PC helper. It does not appear in the stream to OBS.

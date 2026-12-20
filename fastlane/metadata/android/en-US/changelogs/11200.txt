@@ -1,0 +1,1 @@
+New switch: "compressed audio (AAC)" sends the sound at about 64 instead of 768 kbit/s (to try in OBS). The switch for starting after boot has been removed again.

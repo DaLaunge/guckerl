@@ -1,0 +1,1 @@
+PC helper: tab "Programm" lets you choose what happens when it is started while it runs already: one instance only, several instances, or close the running ones.

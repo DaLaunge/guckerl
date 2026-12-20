@@ -88,6 +88,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private TextView urlView, connectTop, connectBottom, micLabel;
     private MicView micView;
     private PlayView playView;
+    private LockView lockView;
+    private boolean uiLocked;       // the orientation of the buttons and the menu is locked
+    private int uiLockedQuarter;
     private LinearLayout buttonsRow;
     private ScrollView sideScroll;
     private Button helpButton, collapseButton;
@@ -97,12 +100,84 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private volatile String camName;
     private TextView fpsView;
     private CrosshairView crossView;
+    private LevelView levelView;
+    private volatile boolean levelOn;
+    // tilt from the gravity sensor: for the picture in the stream (sensor orientation) and for the phone's own screen
+    private volatile float tiltRoll = Float.NaN, tiltPitch = Float.NaN, screenRoll = Float.NaN;
+    private volatile int sensorOrientation = 90;
+    private android.hardware.SensorManager sensors;
+    private android.hardware.SensorEventListener tiltListener;
     private boolean showFps = true;
     private final android.os.Handler ui = new android.os.Handler(android.os.Looper.getMainLooper());
     private final java.util.concurrent.atomic.AtomicInteger camFrames = new java.util.concurrent.atomic.AtomicInteger();
     private final java.util.concurrent.atomic.AtomicInteger sentFrames = new java.util.concurrent.atomic.AtomicInteger();
     private volatile int lastJpegSize;
     private int prevCam, prevSent;
+    private String fpsStats = "Kamera    -- fps";
+    private volatile String battery = "";       // percent, with "+" while charging
+
+    private void readBattery() {
+        android.content.Intent b = registerReceiver(null,
+                new android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED));
+        if (b == null) return;
+        int level = b.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1);
+        int scale = b.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100);
+        if (level < 0 || scale <= 0) return;
+        boolean plugged = b.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) != 0;
+        battery = (level * 100 / scale) + (plugged ? "+" : "");
+    }
+
+    /** The charge drawn as a battery inside the text: green, orange below half, red from 20 percent. */
+    private class BatteryBar extends android.text.style.ReplacementSpan {
+        private final int percent;
+        private final boolean charging;
+
+        BatteryBar(int percent, boolean charging) {
+            this.percent = Math.max(0, Math.min(100, percent));
+            this.charging = charging;
+        }
+
+        @Override
+        public int getSize(android.graphics.Paint paint, CharSequence text, int start, int end, android.graphics.Paint.FontMetricsInt fm) {
+            if (fm != null) paint.getFontMetricsInt(fm);
+            return dp(78);
+        }
+
+        @Override
+        public void draw(android.graphics.Canvas c, CharSequence text, int start, int end, float x, int top, int y, int bottom,
+                         android.graphics.Paint paint) {
+            android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            float h = dp(12), t = y - h + dp(1), w = dp(72);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(dp(1));
+            p.setColor(0xFFFFFFFF);
+            c.drawRoundRect(new android.graphics.RectF(x, t, x + w, t + h), dp(3), dp(3), p);
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            c.drawRect(x + w + dp(1), t + h * .28f, x + w + dp(4), t + h * .72f, p);      // the nose of the battery
+            p.setColor(charging || percent > 50 ? 0xFF66BB6A : (percent > 20 ? 0xFFFFA726 : 0xFFEF5350));
+            float in = dp(2);
+            c.drawRect(x + in, t + in, x + in + (w - 2 * in) * percent / 100f, t + h - in, p);
+        }
+    }
+
+    /** The box in the corner: the battery is always there, the numbers only with the switch "FPS". */
+    private void showStatus() {
+        if (fpsView == null) return;
+        String b = battery;
+        boolean charging = b.endsWith("+");
+        int percent = intOf(charging ? b.substring(0, b.length() - 1) : b, -1);
+        android.text.SpannableStringBuilder t = new android.text.SpannableStringBuilder("Akku      ");
+        if (percent < 0) {
+            t.append("--");
+        } else {
+            int start = t.length();
+            t.append(" ");                    // the place of the bar
+            t.setSpan(new BatteryBar(percent, charging), start, t.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            t.append(" " + percent + " %" + (charging ? " ⚡" : ""));
+        }
+        if (showFps) t.append("\n").append(fpsStats);
+        fpsView.setText(t);
+    }
     private long prevTime;
     private final Runnable fpsTick = new Runnable() {
         @Override
@@ -110,13 +185,26 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             long now = android.os.SystemClock.elapsedRealtime();
             int c = camFrames.get(), sent = sentFrames.get();
             float dt = (now - prevTime) / 1000f;
-            if (showFps && prevTime > 0 && dt > 0) {
-                MjpegServer sv = server;
-                fpsView.setText(String.format(java.util.Locale.US,
-                        "Kamera    %.0f fps%nGesendet  %.0f fps%nBild      %d KB%nZuschauer %d",
-                        (c - prevCam) / dt, (sent - prevSent) / dt, lastJpegSize / 1024,
-                        sv != null ? sv.clientCount() : 0));
+            MjpegServer sv = server;
+            if (sv != null) quality.update(sv.takeMinRatio());
+            boolean watched = sv != null && sv.clientCount() > 0;
+            int delay = dimEnabled ? DIM_AFTER_SECONDS : 0;
+            if (!dimmed && delay > 0 && watched && now - lastTouch > delay * 1000L) setDimmed(true);
+            else if (dimmed && (!watched || delay == 0)) setDimmed(false);
+            if (streaming && urlView != null) {
+                String addr = addressText();
+                if (!addr.contentEquals(urlView.getText())) urlView.setText(addr);
             }
+            readBattery();
+            if (sv != null) sv.setBattery(battery);
+            if (showFps && prevTime > 0 && dt > 0) {
+                fpsStats = String.format(java.util.Locale.US,
+                        "Kamera    %.0f fps%nGesendet  %.0f fps%nBild      %d KB%nQualit\u00E4t  %d%s%nZuschauer %d",
+                        (c - prevCam) / dt, (sent - prevSent) / dt, lastJpegSize / 1024,
+                        quality.quality(), quality.isAuto() ? " (Auto)" : "",
+                        sv != null ? sv.clientCount() : 0);
+            }
+            showStatus();
             prevCam = c;
             prevSent = sent;
             prevTime = now;
@@ -137,12 +225,33 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private TextView playLabel;
     private long lastIdleFrame;
     private android.util.Range<Integer> fpsRange;
-    private final java.util.concurrent.atomic.AtomicBoolean encoding = new java.util.concurrent.atomic.AtomicBoolean();
-    private final java.util.concurrent.ExecutorService encoder = java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+    private static final int ENCODERS = 3;
+    private int camFpsCap = 60;
+    private Button camFpsButton;
+    private FrameLayout.LayoutParams previewLp, menuLp, columnLp;
+    private LinearLayout buttonColumn;
+    private FrameLayout rotLayer;   // buttons, menu and messages: turned upright when the phone is held upright (the screen stays landscape)
+    private FrameLayout rootView;
+    private int menuSlideX, menuSlideY;
+    private int uiQuarter;          // clockwise quarter turns of rotLayer
+    private int uiWanted;           // what the phone's position asks for
+    private final java.util.concurrent.atomic.AtomicInteger inflight = new java.util.concurrent.atomic.AtomicInteger();
+    private final java.util.concurrent.ExecutorService encoder = java.util.concurrent.Executors.newFixedThreadPool(ENCODERS, r -> {
         Thread t = new Thread(r, "jpeg-encoder");
         t.setDaemon(true);
         return t;
     });
+    private final ThreadLocal<Nv21.Scratch> scratch = new ThreadLocal<Nv21.Scratch>() {
+        @Override
+        protected Nv21.Scratch initialValue() {
+            return new Nv21.Scratch();
+        }
+    };
+    private final Object publishLock = new Object();
+    private long lastPublishedTs;
+    private final QualityController quality = new QualityController();
+    private static final int[] QUALITY_MODES = {0, 90, 75, 55};
+    private Button qualityButton;
     private Thread audioThread;
     private volatile boolean audioRunning;
     private volatile boolean muted;
@@ -207,8 +316,24 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                     : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(wlp);
         }
+        quality.setMode(prefs.getInt("quality", 0));
+        camFpsCap = prefs.getInt("camfps", 60);
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);   // the screen always stays landscape: the whole picture is visible
+        // screen mode: 0 = stays on and is dimmed when somebody watches, 1 = stays on and bright, 2 = may switch off
+        // standard: on and dimmed
+        screenMode = prefs.getInt("screenmode", 0);
+        kiosk = Kiosk.isOwner(this);
+        // the setup program hands over the update address: adb shell am start -n de.stefan.guckerl/.MainActivity --es updateurl http://pc:9001
+        String giv = getIntent() != null ? getIntent().getStringExtra("updateurl") : null;
+        if (giv != null) prefs.edit().putString("updateurl", Updater.normalize(giv)).apply();
+        if (kiosk && screenMode == 2) screenMode = 0;   // a kiosk phone never switches its screen off
+        screenOn = screenMode != 2;
+        dimEnabled = screenMode == 0;
         buildCamList();
         buildUi();
+        // start with the menu closed, so that only the picture is shown (the button with the three bars opens it)
+        menuOpen = false;
+        menuPanel.setVisibility(View.GONE);
         hideSystemBars();
     }
 
@@ -270,6 +395,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                     }
                 });
         previewBox.setOnTouchListener((v, e) -> {
+            if (kiosk) cornerTaps(e);
             pinch.onTouchEvent(e);
             tap.onTouchEvent(e);
             return true;
@@ -280,12 +406,21 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         crossView.setVisibility(prefs.getBoolean("cross", true) ? View.VISIBLE : View.GONE);
         previewBox.addView(crossView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        levelOn = prefs.getBoolean("level", false);
+        levelView = new LevelView(this);
+        levelView.setVisibility(levelOn ? View.VISIBLE : View.GONE);
+        previewBox.addView(levelView, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
         previewBox.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> fitPreview());
         previewBox.setBackgroundColor(0xFF000000);
         FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT);
         plp.rightMargin = dp(96);
+        previewLp = plp;
         root.addView(previewBox, plp);
+        rotLayer = new FrameLayout(this);
+        root.addView(rotLayer, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         // zoom is controlled by the gesture only; keep the state views detached
         zoomLabel = new TextView(this);
@@ -311,10 +446,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         info.setTypeface(null, android.graphics.Typeface.BOLD);
         content.addView(info);
 
-        urlView = text("", 17, 0xFF80D8FF);
+        urlView = text("", 14, 0xFF80D8FF);
         urlView.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
         urlView.setTextIsSelectable(true);
-        urlView.setSingleLine(true);
+        urlView.setSingleLine(false);
         content.addView(urlView);
 
         nameView = text("", 15, 0xFF80D8FF);
@@ -323,17 +458,18 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         nameView.setSingleLine(true);
         content.addView(nameView);
 
+        nameButton = dropButton();
+        nameButton.setText("Name: " + camName + "  ✎");
+        nameButton.setOnClickListener(v -> askName());
+        content.addView(nameButton, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
         LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         spLp.topMargin = dp(8);
-        sizeButton = dropButton();
-        sizeButton.setOnClickListener(v -> pick("Auflösung", sizeLabels, sizeIndex, i -> {
-            if (i != sizeIndex) {
-                sizeIndex = i;
-                restartCamera();
-            }
-        }));
-        content.addView(sizeButton, spLp);
+        keepButton = dropButton();
+        keepButton.setOnClickListener(v -> setScreenMode((screenMode + 1) % 3, null));
+        content.addView(keepButton, spLp);
 
         camButton = dropButton();
         camButton.setOnClickListener(v -> {
@@ -343,6 +479,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 if (i != camIndex) {
                     camIndex = i;
                     sizeIndex = -1;
+                    saveCamChoice();
                     updateCamButton();
                     restartCamera();
                 }
@@ -351,50 +488,97 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         updateCamButton();
         content.addView(camButton, spLp);
 
-        nameButton = dropButton();
-        nameButton.setText("Name: " + camName + "  \u270E");
-        nameButton.setOnClickListener(v -> askName());
-        content.addView(nameButton, spLp);
+        sizeButton = dropButton();
+        sizeButton.setOnClickListener(v -> pick("Auflösung", sizeLabels, sizeIndex, i -> {
+            if (i != sizeIndex) {
+                sizeIndex = i;
+                saveSizeChoice();
+                restartCamera();
+            }
+        }));
+        content.addView(sizeButton, spLp);
 
-        keepButton = dropButton();
-        keepButton.setOnClickListener(v -> {
-            screenOn = !screenOn;
-            applyScreenOn();
-            flash(screenOn ? "Bildschirm bleibt an" : "Bildschirm darf ausgehen",
-                    screenOn ? 0xFF2E7D32 : 0xFFC62828);
-        });
-        content.addView(keepButton, spLp);
+        qualityButton = dropButton();
+        qualityButton.setOnClickListener(v -> pick("Bildqualit\u00E4t",
+                java.util.Arrays.asList("Auto (empfohlen)", "Hoch (90)", "Mittel (75)", "Niedrig (55)"),
+                qualityIndex(), i -> setQualityMode(QUALITY_MODES[i])));
+        updateQualityButton();
+        content.addView(qualityButton, spLp);
+
+        camFpsButton = dropButton();
+        camFpsButton.setOnClickListener(v -> pick("Kamera-Bildrate",
+                java.util.Arrays.asList("Bis 60 FPS (fl\u00FCssiger, braucht Licht)", "30 FPS (ruhig, auch bei wenig Licht)"),
+                camFpsCap >= 60 ? 0 : 1, i -> setCamFps(i == 0 ? 60 : 30)));
+        updateCamFpsButton();
+        content.addView(camFpsButton, spLp);
+
+        if (kiosk) {
+            updateButton = dropButton();
+            updateButton.setOnClickListener(v -> askUpdateUrl());
+            updateButtonText();
+            content.addView(updateButton, spLp);
+        }
 
         LinearLayout switchRow = new LinearLayout(this);
         switchRow.setOrientation(LinearLayout.HORIZONTAL);
         switchRow.setGravity(Gravity.CENTER_VERTICAL);
         showFps = prefs.getBoolean("fps", true);
         LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        swLp.rightMargin = dp(6);
+        LinearLayout.LayoutParams swLp2 = new LinearLayout.LayoutParams(0, dp(46), 1f);
         switchRow.addView(switchItem("FPS", showFps, on -> {
             showFps = on;
             prefs.edit().putBoolean("fps", on).apply();
-            fpsView.setVisibility(on ? View.VISIBLE : View.GONE);
+            showStatus();
         }), swLp);
         switchRow.addView(switchItem("Fadenkreuz", prefs.getBoolean("cross", true), on -> {
             prefs.edit().putBoolean("cross", on).apply();
             crossView.setVisibility(on ? View.VISIBLE : View.GONE);
-        }), swLp);
+        }), swLp2);
         content.addView(switchRow, spLp);
+
+        LinearLayout switchRow2 = new LinearLayout(this);
+        switchRow2.setOrientation(LinearLayout.HORIZONTAL);
+        switchRow2.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams swLp3 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        swLp3.rightMargin = dp(6);
+        switchRow2.addView(switchItem("Wasserwaage", levelOn, on -> setLevel(on)), swLp3);
+        switchRow2.addView(switchItem("Ton komprimieren", prefs.getBoolean("aac", false), on -> {
+            prefs.edit().putBoolean("aac", on).apply();
+            MjpegServer sv = server;
+            if (sv != null) sv.setAudioCompressed(on);
+            flash(on ? "Ton komprimiert (ca. 64 kbit/s). Quelle in OBS neu laden"
+                    : "Ton unkomprimiert (768 kbit/s). Quelle in OBS neu laden", on ? 0xFF2E7D32 : 0xFF455A64);
+        }), new LinearLayout.LayoutParams(0, dp(46), 1f));
+        content.addView(switchRow2, spLp);
+
+        LinearLayout.LayoutParams remoteLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
+        remoteLp.topMargin = dp(8);
+        remoteAllowed = prefs.getBoolean("remote", true);
+        content.addView(switchItem("Fernsteuern", remoteAllowed, on -> {
+            remoteAllowed = on;
+            prefs.edit().putBoolean("remote", on).apply();
+            flash(on ? "Der PC darf Kamera, Aufl\u00F6sung und mehr \u00E4ndern" : "Fernsteuerung aus", on ? 0xFF2E7D32 : 0xFF455A64);
+        }), remoteLp);
 
         LinearLayout helpRow = new LinearLayout(this);
         helpRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button helpMenu = dropButton();
-        helpMenu.setText("Hilfe");
-        helpMenu.setGravity(Gravity.CENTER);
+        helpRow.setBaselineAligned(false);
+        Button helpMenu = rowButton("Hilfe");
         helpMenu.setOnClickListener(v -> showHelp());
-        Button sendPc = dropButton();
-        sendPc.setText("PC-Programm senden");
-        sendPc.setGravity(Gravity.CENTER);
+        Button sendPc = rowButton("PC-Programm\nsenden");
         sendPc.setOnClickListener(v -> sendHelper());
-        LinearLayout.LayoutParams halfLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        halfLp.rightMargin = dp(6);
-        helpRow.addView(helpMenu, halfLp);
-        helpRow.addView(sendPc, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button quitButton = rowButton("Beenden");
+        quitButton.setBackgroundColor(0xFF8C2B2B);
+        quitButton.setOnClickListener(v -> quitApp());
+        LinearLayout.LayoutParams gapLp = new LinearLayout.LayoutParams(0, dp(60), 1f);
+        gapLp.rightMargin = dp(6);
+        helpRow.addView(helpMenu, gapLp);
+        LinearLayout.LayoutParams gapLp2 = new LinearLayout.LayoutParams(0, dp(60), 1f);
+        gapLp2.rightMargin = dp(6);
+        helpRow.addView(sendPc, gapLp2);
+        helpRow.addView(quitButton, new LinearLayout.LayoutParams(0, dp(60), 1f));
         content.addView(helpRow, spLp);
 
 
@@ -407,7 +591,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 Math.min(dp(340), Math.round(getResources().getDisplayMetrics().widthPixels * 0.5f)),
                 FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
         mlp.rightMargin = dp(100);
-        root.addView(menuPanel, mlp);
+        menuLp = mlp;
+        rotLayer.addView(menuPanel, mlp);
 
         // the four always-visible buttons on the right
         LinearLayout column = new LinearLayout(this);
@@ -426,8 +611,11 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                     streaming ? 0xFF2E7D32 : 0xFFC62828);
         });
         micView = new MicView(this);
+        muted = prefs.getBoolean("muted", false);
+        micView.muted = muted;
         micView.setOnClickListener(v -> {
             muted = !muted;
+            prefs.edit().putBoolean("muted", muted).apply();
             micView.muted = muted;
             micView.invalidate();
             pulse(micView);
@@ -438,7 +626,25 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         collapseButton = roundButton("\u2261");
         collapseButton.setOnClickListener(v -> setMenu(!menuOpen));
 
-        for (View v : new View[]{playView, micView, collapseButton}) {
+        lockView = new LockView(this);
+        uiLocked = prefs.getInt("uilock", -1) >= 0;
+        uiLockedQuarter = Math.max(0, prefs.getInt("uilock", 0)) % 4;
+        lockView.locked = uiLocked;
+        lockView.setOnClickListener(v -> {
+            uiLocked = !uiLocked;
+            if (uiLocked) {
+                uiLockedQuarter = uiQuarter;
+                flash(uiQuarter % 2 == 1 ? "Ausrichtung gesperrt: Hochformat" : "Ausrichtung gesperrt: Querformat", 0xFFEF6C00);
+            } else {
+                uiWanted = -1;                 // the next position of the phone is taken at once
+                flash("Ausrichtung frei", 0xFF455A64);
+            }
+            prefs.edit().putInt("uilock", uiLocked ? uiLockedQuarter : -1).apply();
+            lockView.locked = uiLocked;
+            lockView.invalidate();
+            pulse(lockView);
+        });
+        for (View v : new View[]{playView, micView, lockView, collapseButton}) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(60), dp(60));
             lp.topMargin = dp(5);
             lp.bottomMargin = dp(5);
@@ -448,7 +654,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.END | Gravity.CENTER_VERTICAL);
         clp.rightMargin = dp(12);
-        root.addView(column, clp);
+        columnLp = clp;
+        buttonColumn = column;
+        rotLayer.addView(column, clp);
 
         flashView = new TextView(this);
         flashView.setTextSize(26);
@@ -457,7 +665,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         flashView.setGravity(Gravity.CENTER);
         flashView.setPadding(dp(28), dp(16), dp(28), dp(16));
         flashView.setVisibility(View.GONE);
-        root.addView(flashView, new FrameLayout.LayoutParams(
+        rotLayer.addView(flashView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
 
         fpsView = new TextView(this);
@@ -466,16 +674,148 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         fpsView.setTypeface(android.graphics.Typeface.MONOSPACE);
         fpsView.setBackgroundColor(0xAA000000);
         fpsView.setPadding(dp(10), dp(6), dp(10), dp(6));
-        fpsView.setText("Kamera    -- fps");
-        fpsView.setVisibility(showFps ? View.VISIBLE : View.GONE);
+        readBattery();
+        showStatus();
         FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.START | Gravity.TOP);
         flp.leftMargin = dp(12);
         flp.topMargin = dp(12);
-        root.addView(fpsView, flp);
+        rotLayer.addView(fpsView, flp);
+
+        dimOverlay = new FrameLayout(this);
+        dimOverlay.setBackgroundColor(0xFF000000);
+        dimOverlay.setClickable(true);
+        dimOverlay.setVisibility(View.GONE);
+        TextView dimHint = text("Antippen zum Aufwecken", 14, 0xFF2A2A2A);
+        dimHint.setGravity(Gravity.CENTER);
+        dimOverlay.addView(dimHint, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        dimOverlay.setOnClickListener(v -> {
+            setDimmed(false);
+            lastTouch = android.os.SystemClock.elapsedRealtime();
+        });
+        root.addView(dimOverlay, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         applyScreenOn();
         setContentView(root);
+        rootView = root;
+        arrangeUi(uiLocked ? uiLockedQuarter : 0, false);
+        root.addOnLayoutChangeListener((v, l, t, r, bt, ol, ot, or, ob) -> {
+            if (r - l != or - ol || bt - t != ob - ot) root.post(() -> arrangeUi(uiQuarter, false));
+        });
+    }
+
+    private static float rotationFor(int quarter) {
+        return quarter == 1 ? 90f : (quarter == 2 ? 180f : (quarter == 3 ? -90f : 0f));
+    }
+
+    /**
+     * The screen always stays landscape, so the whole picture is seen. Held upright, the buttons and the menu are turned
+     * by a quarter turn (quarter = clockwise quarter turns of rotLayer) so that they read upright. They stay at the same
+     * place on the screen (the column of buttons at its right edge, in the same order from top to bottom), they only
+     * turn on the spot. In the turned layer the order and the side of the column are chosen so that this holds.
+     */
+    private void arrangeUi(int quarter, boolean animate) {
+        if (buttonColumn == null || previewLp == null || rotLayer == null || rootView == null) return;
+        int old = uiQuarter;
+        uiQuarter = quarter;
+        boolean portrait = quarter % 2 == 1;
+        // the free area of the screen (without the display cut-outs the root keeps free)
+        int aw = rootView.getWidth() - rootView.getPaddingLeft() - rootView.getPaddingRight();
+        int ah = rootView.getHeight() - rootView.getPaddingTop() - rootView.getPaddingBottom();
+        if (aw <= 0 || ah <= 0) {
+            android.util.DisplayMetrics dm = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(dm);
+            aw = Math.max(dm.widthPixels, dm.heightPixels) - 2 * dp(6);
+            ah = Math.min(dm.widthPixels, dm.heightPixels) - 2 * dp(6);
+        }
+        int lw = portrait ? ah : aw, lh = portrait ? aw : ah;     // size of the layer in its own (turned) directions
+        rotLayer.setLayoutParams(new FrameLayout.LayoutParams(lw, lh, Gravity.CENTER));
+
+        // order of the buttons: from top to bottom on the screen stop, microphone, menu
+        boolean reversed = quarter == 2 || quarter == 3;
+        buttonColumn.removeAllViews();
+        View[] order = reversed ? new View[]{collapseButton, lockView, micView, playView}
+                : new View[]{playView, micView, lockView, collapseButton};
+        for (View v : order) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(60), dp(60));
+            lp.topMargin = lp.bottomMargin = portrait ? 0 : dp(5);
+            lp.leftMargin = lp.rightMargin = portrait ? dp(8) : 0;
+            buttonColumn.addView(v, lp);
+        }
+        buttonColumn.setOrientation(portrait ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+
+        // where the column sits in the layer so that it is at the right screen edge, and where the menu opens
+        columnLp.leftMargin = columnLp.rightMargin = columnLp.topMargin = columnLp.bottomMargin = 0;
+        menuLp.leftMargin = menuLp.rightMargin = menuLp.topMargin = menuLp.bottomMargin = 0;
+        int slide = dp(140);
+        menuSlideX = menuSlideY = 0;
+        if (quarter == 0) {
+            columnLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+            columnLp.rightMargin = dp(12);
+            menuLp.width = Math.min(dp(340), Math.round(lw * 0.5f));
+            menuLp.height = FrameLayout.LayoutParams.WRAP_CONTENT;
+            menuLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
+            menuLp.rightMargin = dp(100);
+            menuSlideX = slide;
+        } else if (quarter == 2) {
+            columnLp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+            columnLp.leftMargin = dp(12);
+            menuLp.width = Math.min(dp(340), Math.round(lw * 0.5f));
+            menuLp.height = FrameLayout.LayoutParams.WRAP_CONTENT;
+            menuLp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
+            menuLp.leftMargin = dp(100);
+            menuSlideX = -slide;
+        } else if (quarter == 3) {
+            columnLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            columnLp.bottomMargin = dp(12);
+            menuLp.width = FrameLayout.LayoutParams.MATCH_PARENT;
+            menuLp.height = Math.min(Math.round(lh * 0.6f), lh - dp(112));
+            menuLp.gravity = Gravity.BOTTOM;
+            menuLp.leftMargin = menuLp.rightMargin = dp(8);
+            menuLp.bottomMargin = dp(100);
+            menuSlideY = slide;
+        } else {
+            columnLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+            columnLp.topMargin = dp(12);
+            menuLp.width = FrameLayout.LayoutParams.MATCH_PARENT;
+            menuLp.height = Math.min(Math.round(lh * 0.6f), lh - dp(112));
+            menuLp.gravity = Gravity.TOP;
+            menuLp.leftMargin = menuLp.rightMargin = dp(8);
+            menuLp.topMargin = dp(100);
+            menuSlideY = -slide;
+        }
+        previewLp.rightMargin = dp(96);          // the strip for the buttons is always at the right edge of the screen
+        previewLp.leftMargin = 0;
+        previewLp.bottomMargin = 0;
+        // the numbers go to a corner that neither the buttons nor the menu use in this position
+        if (fpsView != null) {
+            FrameLayout.LayoutParams f = (FrameLayout.LayoutParams) fpsView.getLayoutParams();
+            f.gravity = quarter == 1 ? Gravity.START | Gravity.BOTTOM
+                    : (quarter == 2 ? Gravity.END | Gravity.TOP : Gravity.START | Gravity.TOP);
+            f.leftMargin = f.rightMargin = f.topMargin = f.bottomMargin = dp(12);
+            fpsView.setLayoutParams(f);
+        }
+        buttonColumn.setLayoutParams(columnLp);
+        previewBox.setLayoutParams(previewLp);
+        menuPanel.setLayoutParams(menuLp);
+
+        float target = rotationFor(quarter);
+        rotLayer.animate().cancel();
+        if (animate && quarter != old) {
+            // short turn: the layer starts at the old angle and turns into the new one
+            float start = rotationFor(old);
+            float d = target - start;
+            while (d > 180f) d -= 360f;
+            while (d <= -180f) d += 360f;
+            rotLayer.setRotation(target - d);
+            rotLayer.setAlpha(0.2f);
+            rotLayer.animate().rotation(target).alpha(1f).setDuration(280).start();
+        } else {
+            rotLayer.setRotation(target);
+            rotLayer.setAlpha(1f);
+        }
     }
 
     private static String hostOf(String name) {
@@ -491,20 +831,61 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         et.setText(camName);
         et.setSingleLine(true);
         et.setSelection(et.getText().length());
-        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
                 .setTitle("Kameraname")
                 .setView(et)
                 .setPositiveButton("OK", (d, w) -> {
                     String n = et.getText().toString().trim();
                     if (n.isEmpty()) return;
-                    camName = n;
-                    prefs.edit().putString("name", n).apply();
-                    nameButton.setText("Name: " + camName + "  \u270E");
-                    registerNsd();
-                    updateInfo();
+                    rename(n);
                 })
                 .setNegativeButton("Abbrechen", null)
-                .show();
+                .create();
+        showUpright(dialog);
+    }
+
+    private void rename(String n) {
+        camName = n;
+        if (server != null) server.setInfoName(n);
+        prefs.edit().putString("name", n).apply();
+        nameButton.setText("Name: " + camName + "  \u270E");
+        registerNsd();
+        updateInfo();
+    }
+
+    private boolean typing;     // a dialog with a text field is open and the screen is turned for it
+
+    /**
+     * Shows a dialog with a text field the way the menu is turned right now. The keyboard belongs to the system and only
+     * turns together with the screen, so the screen turns for as long as the dialog is open; the app's own layer is
+     * hidden meanwhile, and everything goes back to landscape afterwards.
+     */
+    private void showUpright(android.app.AlertDialog dialog) {
+        if (uiQuarter != 0) {
+            int rot = getWindowManager().getDefaultDisplay().getRotation();
+            int screenDeg = rot == Surface.ROTATION_90 ? 90 : (rot == Surface.ROTATION_180 ? 180 : (rot == Surface.ROTATION_270 ? 270 : 0));
+            int device = (uiQuarter * 90 + screenDeg) % 360;        // how the phone stands for this position of the menu
+            typing = true;
+            rotLayer.setVisibility(View.INVISIBLE);
+            previewBox.setAlpha(0f);
+            setRequestedOrientation(device == 0 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    : device == 90 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                    : device == 180 ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT
+                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE);
+            dialog.setOnDismissListener(d -> {
+                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+                // give the screen a moment to turn back before the layer is shown again
+                ui.postDelayed(() -> {
+                    typing = false;
+                    arrangeUi(uiQuarter, false);
+                    rotLayer.setVisibility(View.VISIBLE);
+                    previewBox.setAlpha(1f);
+                    hideSystemBars();
+                }, 450);
+            });
+        }
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        dialog.show();
     }
 
     /** Announce the camera name as a DNS-SD service (_http._tcp) so a PC helper can find it by name. */
@@ -563,7 +944,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 sock = new java.net.DatagramSocket();
                 sock.setBroadcast(true);
                 while (announcing) {
-                    byte[] msg = ("WIFICAM1|" + camName + "|" + PORT).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    byte[] msg = ("WIFICAM1|" + camName + "|" + PORT + "|" + versionName() + "|" + battery).getBytes(java.nio.charset.StandardCharsets.UTF_8);
                     sendAnnounce(sock, msg);
                     Thread.sleep(2000);
                 }
@@ -632,13 +1013,29 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
+    /** Screen setting: 0 on + dimmed (standard), 1 on + bright, 2 may switch off (not on a kiosk phone). */
+    private void setScreenMode(int mode, String origin) {
+        screenMode = mode;
+        if (kiosk && screenMode == 2) screenMode = 0;
+        screenOn = screenMode != 2;
+        dimEnabled = screenMode == 0;
+        prefs.edit().putInt("screenmode", screenMode).apply();
+        setDimmed(false);
+        lastTouch = android.os.SystemClock.elapsedRealtime();
+        applyScreenOn();
+        String text = screenMode == 0 ? "Bildschirm bleibt an und wird abgedunkelt"
+                : (screenMode == 1 ? "Bildschirm bleibt hell an" : "Bildschirm darf ausgehen");
+        flash(origin != null ? text + " (" + origin + ")" : text, screenMode == 2 ? 0xFFC62828 : 0xFF2E7D32);
+    }
+
     private void applyScreenOn() {
         if (screenOn) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
-        keepButton.setText(screenOn ? "Bildschirm bleibt an: Ja" : "Bildschirm bleibt an: Nein");
+        keepButton.setText(screenMode == 0 ? "Bildschirm: an, wird abgedunkelt"
+                : (screenMode == 1 ? "Bildschirm: bleibt hell an" : "Bildschirm: darf ausgehen"));
         keepButton.setBackgroundColor(screenOn ? 0xFF2E7D32 : 0xFF37474F);
     }
 
@@ -725,28 +1122,102 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         if (open) {
             menuPanel.setVisibility(View.VISIBLE);
             menuPanel.setAlpha(0f);
-            menuPanel.setTranslationX(dp(140));
-            menuPanel.animate().alpha(1f).translationX(0f).setDuration(250).start();
+            menuPanel.setTranslationX(menuSlideX);
+            menuPanel.setTranslationY(menuSlideY);
+            menuPanel.animate().alpha(1f).translationX(0f).translationY(0f).setDuration(250).start();
         } else {
-            menuPanel.animate().alpha(0f).translationX(dp(140)).setDuration(220)
+            menuPanel.animate().alpha(0f).translationX(menuSlideX).translationY(menuSlideY).setDuration(220)
                     .withEndAction(() -> menuPanel.setVisibility(View.GONE)).start();
         }
     }
 
     private View switchItem(String label, boolean checked, java.util.function.Consumer<Boolean> onChange) {
-        LinearLayout row = new LinearLayout(this);
+        final LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(text(label, 15, 0xFFFFFFFF), new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        android.widget.Switch sw = new android.widget.Switch(this);
+        row.setPadding(dp(10), 0, dp(10), 0);
+        row.addView(text(label, 14, 0xFFFFFFFF), new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final android.widget.Switch sw = new android.widget.Switch(this);
+        styleSwitch(sw);
         sw.setChecked(checked);
-        sw.setOnCheckedChangeListener((b, on) -> onChange.accept(on));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = dp(8);
-        row.addView(sw, lp);
+        row.setBackground(switchPlate(checked));
+        sw.setOnCheckedChangeListener((b, on) -> {
+            row.setBackground(switchPlate(on));
+            onChange.accept(on);
+        });
+        row.addView(sw, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        row.setOnClickListener(v -> sw.toggle());
         return row;
+    }
+
+    // ---- switch colours: taken from the phone's system accent colour, always with enough contrast ----
+
+    private int blend(int color, int with, float amount) {
+        int r = Math.round(android.graphics.Color.red(color) * (1 - amount) + android.graphics.Color.red(with) * amount);
+        int g = Math.round(android.graphics.Color.green(color) * (1 - amount) + android.graphics.Color.green(with) * amount);
+        int b = Math.round(android.graphics.Color.blue(color) * (1 - amount) + android.graphics.Color.blue(with) * amount);
+        return android.graphics.Color.rgb(r, g, b);
+    }
+
+    /** The system accent colour (Material You on Android 12+, otherwise the theme's accent). */
+    private int systemAccent(boolean light) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                return getColor(light ? android.R.color.system_accent1_200 : android.R.color.system_accent1_700);
+            } catch (Exception ignored) {
+            }
+        }
+        android.util.TypedValue tv = new android.util.TypedValue();
+        int base = getTheme().resolveAttribute(android.R.attr.colorAccent, tv, true) ? tv.data : 0xFF4CAF50;
+        base = 0xFF000000 | base;
+        for (int i = 0; i < 12; i++) {
+            float lum = android.graphics.Color.luminance(base);
+            if (light && lum < 0.35f) base = blend(base, 0xFFFFFFFF, 0.15f);
+            else if (!light && lum > 0.12f) base = blend(base, 0xFF000000, 0.15f);
+            else break;
+        }
+        return base;
+    }
+
+    private android.graphics.drawable.Drawable switchPlate(boolean on) {
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setCornerRadius(dp(8));
+        d.setColor(on ? systemAccent(false) : 0xFF37474F);
+        d.setStroke(dp(1), on ? systemAccent(true) : 0xFF607D8B);
+        return d;
+    }
+
+    private void styleSwitch(android.widget.Switch sw) {
+        android.graphics.drawable.GradientDrawable trackOn = new android.graphics.drawable.GradientDrawable();
+        trackOn.setCornerRadius(dp(7));
+        trackOn.setColor(systemAccent(true));
+        trackOn.setSize(dp(36), dp(14));
+        android.graphics.drawable.GradientDrawable trackOff = new android.graphics.drawable.GradientDrawable();
+        trackOff.setCornerRadius(dp(7));
+        trackOff.setColor(0xFF7D858C);
+        trackOff.setSize(dp(36), dp(14));
+        android.graphics.drawable.StateListDrawable track = new android.graphics.drawable.StateListDrawable();
+        track.addState(new int[]{android.R.attr.state_checked}, trackOn);
+        track.addState(new int[]{}, trackOff);
+
+        android.graphics.drawable.GradientDrawable thumbOn = new android.graphics.drawable.GradientDrawable();
+        thumbOn.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        thumbOn.setColor(0xFFFFFFFF);
+        thumbOn.setSize(dp(22), dp(22));
+        android.graphics.drawable.GradientDrawable thumbOff = new android.graphics.drawable.GradientDrawable();
+        thumbOff.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+        thumbOff.setColor(0xFFE3E6EA);
+        thumbOff.setStroke(dp(1), 0xFF5E666C);
+        thumbOff.setSize(dp(22), dp(22));
+        android.graphics.drawable.StateListDrawable thumb = new android.graphics.drawable.StateListDrawable();
+        thumb.addState(new int[]{android.R.attr.state_checked}, thumbOn);
+        thumb.addState(new int[]{}, thumbOff);
+
+        sw.setTrackDrawable(track);
+        sw.setThumbDrawable(thumb);
+        sw.setSwitchMinWidth(0);
     }
 
     private Button roundButton(String label) {
@@ -762,6 +1233,24 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         return b;
     }
 
+    private int qualityIndex() {
+        for (int i = 0; i < QUALITY_MODES.length; i++) {
+            if (QUALITY_MODES[i] == quality.mode()) return i;
+        }
+        return 0;
+    }
+
+    private void setQualityMode(int mode) {
+        quality.setMode(mode);
+        prefs.edit().putInt("quality", mode).apply();
+        updateQualityButton();
+    }
+
+    private void updateQualityButton() {
+        String[] names = {"Auto", "Hoch", "Mittel", "Niedrig"};
+        qualityButton.setText("Qualit\u00E4t: " + names[qualityIndex()] + "  \u25BE");
+    }
+
     private Button dropButton() {
         Button b = new Button(this);
         b.setAllCaps(false);
@@ -770,20 +1259,123 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         b.setBackgroundColor(0xFF37474F);
         b.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
         b.setMinHeight(dp(46));
-        b.setPadding(dp(12), 0, dp(12), 0);
+        b.setPadding(dp(12), dp(6), dp(12), dp(6));
         b.setSingleLine(false);
         b.setMaxLines(3);
         return b;
     }
 
+    /** Centered button for a row of equally wide buttons; two lines of text fit without clipping. */
+    private Button rowButton(String text) {
+        Button b = dropButton();
+        b.setText(text);
+        b.setTextSize(13);
+        b.setGravity(Gravity.CENTER);
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setPadding(dp(4), dp(6), dp(4), dp(6));
+        b.setMaxLines(2);
+        return b;
+    }
+
     private void pick(String title, List<String> items, int checked, java.util.function.IntConsumer onPick) {
-        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
-                .setTitle(title)
-                .setSingleChoiceItems(items.toArray(new String[0]), checked, (d, which) -> {
-                    d.dismiss();
-                    onPick.accept(which);
-                })
-                .show();
+        LinearLayout rows = new LinearLayout(this);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        for (int n = 0; n < items.size(); n++) {
+            final int which = n;
+            // the system's own radio buttons, so the list looks like an Android selection dialog
+            android.widget.RadioButton row = new android.widget.RadioButton(dialogTheme());
+            row.setText(items.get(n));
+            row.setChecked(n == checked);
+            row.setTextSize(16);
+            row.setTextColor(0xFFF2F2F2);
+            row.setMinHeight(dp(48));
+            row.setPadding(dp(14), dp(4), dp(8), dp(4));
+            row.setBackgroundResource(themeResource(android.R.attr.selectableItemBackground));
+            row.setOnClickListener(v -> {
+                closeSheet();
+                onPick.accept(which);
+            });
+            rows.addView(row, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
+        showSheet(title, rows, null, null);
+    }
+
+    private Context dialogTheme() {
+        return new android.view.ContextThemeWrapper(this, android.R.style.Theme_DeviceDefault_Dialog);
+    }
+
+    private int themeResource(int attr) {
+        android.util.TypedValue v = new android.util.TypedValue();
+        dialogTheme().getTheme().resolveAttribute(attr, v, true);
+        return v.resourceId;
+    }
+
+    private View sheet;     // the open list or help text; it lives in the turned layer, so it reads like the menu
+
+    /** A window inside the app's own layer (a system dialog would always appear in landscape). */
+    private void showSheet(String title, View body, String extra, Runnable onExtra) {
+        closeSheet();
+        FrameLayout shade = new FrameLayout(this);
+        shade.setOnClickListener(v -> closeSheet());                    // a tap beside the window closes it
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        android.graphics.drawable.GradientDrawable shape = new android.graphics.drawable.GradientDrawable();
+        shape.setColor(0xFF2A2A2E);
+        shape.setCornerRadius(dp(26));
+        box.setBackground(shape);
+        box.setElevation(dp(16));                   // a shadow instead of greying out the whole screen
+        box.setPadding(dp(22), dp(18), dp(22), dp(8));
+        box.setClickable(true);
+        TextView head = text(title, 20, 0xFFFFFFFF);
+        head.setTypeface(null, android.graphics.Typeface.BOLD);
+        head.setPadding(0, 0, 0, dp(8));
+        box.addView(head);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(body);
+        box.addView(scroll, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setGravity(Gravity.END);
+        if (extra != null) {
+            Button more = new Button(dialogTheme(), null, android.R.attr.buttonBarButtonStyle);
+            more.setText(extra);
+            more.setOnClickListener(v -> onExtra.run());
+            buttons.addView(more);
+        }
+        Button close = new Button(dialogTheme(), null, android.R.attr.buttonBarButtonStyle);
+        close.setText("Schließen");
+        close.setOnClickListener(v -> closeSheet());
+        buttons.addView(close);
+        // a selection list closes by choosing (or tapping beside it) and needs no buttons; the help texts keep theirs
+        if (body instanceof TextView) box.addView(buttons);
+        else box.setPadding(dp(22), dp(18), dp(22), dp(14));
+
+        // narrow enough for the short side of the screen, so it fits held upright as well
+        int side = Math.min(rootView.getWidth(), rootView.getHeight());
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(dp(360), side - dp(32)),
+                FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);     // only as big as its content
+        lp.topMargin = lp.bottomMargin = dp(16);
+        shade.addView(box, lp);
+        rotLayer.addView(shade, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        sheet = shade;
+    }
+
+    private boolean closeSheet() {
+        if (sheet == null) return false;
+        rotLayer.removeView(sheet);
+        sheet = null;
+        return true;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (!closeSheet()) super.onBackPressed();
     }
 
     private void updateCamButton() {
@@ -898,11 +1490,152 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
+    /** Lock for the orientation of the buttons and the menu: open lock = follows the phone, closed lock = stays as it is. */
+    private static class LockView extends View {
+        boolean locked;
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+
+        LockView(Context c) {
+            super(c);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            float w = getWidth(), h = getHeight();
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(locked ? 0xFFEF6C00 : 0xFF546E7A);
+            c.drawCircle(w / 2, h / 2, Math.min(w, h) / 2, p);
+            p.setColor(0xFFFFFFFF);
+            c.drawRoundRect(new android.graphics.RectF(w * .3f, h * .46f, w * .7f, h * .76f), w * .06f, w * .06f, p);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(w * .07f);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            if (locked) {
+                c.drawArc(new android.graphics.RectF(w * .36f, h * .2f, w * .64f, h * .6f), 180, 180, false, p);
+                c.drawLine(w * .36f, h * .4f, w * .36f, h * .48f, p);
+                c.drawLine(w * .64f, h * .4f, w * .64f, h * .48f, p);
+            } else {
+                c.drawArc(new android.graphics.RectF(w * .36f, h * .2f, w * .64f, h * .6f), 180, 180, false, p);
+                c.drawLine(w * .36f, h * .4f, w * .36f, h * .3f, p);
+                c.drawLine(w * .64f, h * .4f, w * .64f, h * .3f, p);
+            }
+        }
+    }
+
     // ---- lifecycle ----
+
+    // ---- kiosk mode (only when Guckerl is device owner, see Kiosk) ----
+    private boolean kiosk;
+    private boolean exitPending;      // emergency exit taken: the settings are open, the kiosk returns afterwards
+    private boolean exitLeft;
+    private int cornerCount;
+    private long cornerFirst;
+
+    /** Emergency exit: five taps in the top left corner within four seconds. */
+    private void cornerTaps(android.view.MotionEvent e) {
+        if (e.getActionMasked() != android.view.MotionEvent.ACTION_DOWN) return;
+        if (e.getX() > dp(110) || e.getY() > dp(110)) {
+            cornerCount = 0;
+            return;
+        }
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (cornerCount == 0 || now - cornerFirst > 4000) {
+            cornerCount = 0;
+            cornerFirst = now;
+        }
+        if (++cornerCount >= 5) {
+            cornerCount = 0;
+            showKioskExit();
+        }
+    }
+
+    /** Time the screen gets to finish turning before the app is pinned, see Kiosk.lock(). */
+    private static final long PIN_DELAY_MS = 4000;
+
+    private final Runnable lockTick = () -> {
+        if (kiosk && !exitPending) Kiosk.lock(MainActivity.this);
+    };
+
+    private android.widget.Button updateButton;
+    private static final long UPDATE_EVERY_MS = 24L * 60 * 60 * 1000;
+    private static final long UPDATE_RETRY_MS = 15L * 60 * 1000;
+
+    /** Checks the update service now and then once a day; when it is not reachable, again after 15 minutes. */
+    private final Runnable updateTick = new Runnable() {
+        @Override
+        public void run() {
+            Updater.check(MainActivity.this, prefs.getString("updateurl", ""),
+                    ok -> ui.postDelayed(updateTick, ok ? UPDATE_EVERY_MS : UPDATE_RETRY_MS));
+        }
+    };
+
+    private void updateButtonText() {
+        if (updateButton == null) return;
+        String u = prefs.getString("updateurl", "");
+        updateButton.setText(u.isEmpty() ? "Update-Adresse: nicht gesetzt  ✎" : "Update: " + u + "  ✎");
+    }
+
+    private void askUpdateUrl() {
+        final android.widget.EditText et = new android.widget.EditText(this);
+        et.setText(prefs.getString("updateurl", ""));
+        et.setHint("z. B. 192.168.1.20");
+        et.setSingleLine(true);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Adresse des Update-Dienstes (PC mit Guckerl Helper)")
+                .setView(et)
+                .setPositiveButton("OK", (d, w) -> {
+                    prefs.edit().putString("updateurl", Updater.normalize(et.getText().toString())).apply();
+                    updateButtonText();
+                    ui.removeCallbacks(updateTick);
+                    ui.post(updateTick);
+                })
+                .setNegativeButton("Abbrechen", null)
+                .create();
+        showUpright(dialog);
+    }
+
+    private void showKioskExit() {
+        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Kiosk")
+                .setMessage("Einstellungen öffnen: Der Kiosk kommt zurück, sobald du wieder zu Guckerl wechselst."
+                        + "\n\nKiosk aufheben: Guckerl gibt die Geräteverwaltung ab, das Handy ist wieder ein normales Handy.")
+                .setPositiveButton("Einstellungen", (dlg, which) -> {
+                    exitPending = true;
+                    exitLeft = false;
+                    Kiosk.leave(this);
+                })
+                .setNeutralButton("Kiosk aufheben", (dlg, which) -> new android.app.AlertDialog.Builder(this,
+                        android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                        .setTitle("Kiosk wirklich aufheben?")
+                        .setMessage("Guckerl startet danach nicht mehr von selbst und aktualisiert sich nicht mehr automatisch.")
+                        .setPositiveButton("Aufheben", (d2, w2) -> {
+                            if (Kiosk.release(this)) {
+                                kiosk = false;
+                                flash("Kiosk aufgehoben", 0xFF2E7D32);
+                            } else {
+                                flash("Kiosk konnte nicht aufgehoben werden", 0xFFC62828);
+                            }
+                        })
+                        .setNegativeButton("Abbrechen", null)
+                        .show())
+                .setNegativeButton("Abbrechen", null)
+                .show();
+    }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (exitPending && exitLeft) exitPending = exitLeft = false;
+        if (kiosk && !exitPending) {
+            Kiosk.apply(this);
+            ui.removeCallbacks(lockTick);
+            ui.postDelayed(lockTick, PIN_DELAY_MS);
+        }
+        if (kiosk) {
+            ui.removeCallbacks(updateTick);
+            ui.post(updateTick);   // at every start of the app, then once a day
+        }
+        startTilt();
         thread = new HandlerThread("camera");
         thread.start();
         handler = new Handler(thread.getLooper());
@@ -910,15 +1643,61 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         registerNsd();
         startAnnounce();
         prevTime = 0;
+        setDimmed(false);
+        lastTouch = android.os.SystemClock.elapsedRealtime();
         ui.post(fpsTick);
         startAudio();
+        acquireWifiLock();
         if (textureView.isAvailable()) openCamera();
         updateInfo();
     }
 
+    private boolean quitting;
+
+    // ---- dimming: once somebody watches, the screen turns black and as dark as possible ----
+    private static final int DIM_AFTER_SECONDS = 10;
+    private int screenMode;                  // see onCreate: 0 on + dimmed, 1 on + bright, 2 may switch off
+    private boolean dimEnabled = true;       // the switch in the menu: dim when somebody watches, or stay bright
+    private boolean dimmed;
+    private long lastTouch = android.os.SystemClock.elapsedRealtime();
+    private FrameLayout dimOverlay;
+
+    private void setDimmed(boolean on) {
+        if (dimmed == on || dimOverlay == null) return;
+        dimmed = on;
+        dimOverlay.setVisibility(on ? View.VISIBLE : View.GONE);
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        lp.screenBrightness = on ? 0.01f : WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
+        getWindow().setAttributes(lp);
+    }
+
+    @Override
+    public void onUserInteraction() {
+        super.onUserInteraction();
+        lastTouch = android.os.SystemClock.elapsedRealtime();
+    }
+
+    /** Closes the app completely: onPause stops the stream, camera and microphone; the process ends in onDestroy. */
+    private void quitApp() {
+        quitting = true;
+        finishAndRemoveTask();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        ui.removeCallbacks(updateTick);
+        encoder.shutdownNow();
+        if (quitting) android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
     @Override
     protected void onPause() {
+        if (exitPending) exitLeft = true;
+        ui.removeCallbacks(lockTick);
         ui.removeCallbacks(fpsTick);
+        stopTilt();
+        releaseWifiLock();
         unregisterNsd();
         stopAnnounce();
         stopAudio();
@@ -956,6 +1735,391 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             openCamera();
         } else {
             info.setText("Kamera-Berechtigung fehlt.");
+        }
+    }
+
+    // ---- WiFi: no power saving while streaming (it causes pauses of 100 to 300 ms) ----
+
+    private android.net.wifi.WifiManager.WifiLock wifiLock;
+
+    private void acquireWifiLock() {
+        try {
+            if (wifiLock == null) {
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager)
+                        getApplicationContext().getSystemService(WIFI_SERVICE);
+                if (wm == null) return;
+                int mode = Build.VERSION.SDK_INT >= 29 ? android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                        : android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+                wifiLock = wm.createWifiLock(mode, "guckerl");
+                wifiLock.setReferenceCounted(false);
+            }
+            if (!wifiLock.isHeld()) wifiLock.acquire();
+        } catch (Exception ignored) {
+            // not available on this phone: streaming works without it
+        }
+    }
+
+    private void releaseWifiLock() {
+        try {
+            if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
+        } catch (Exception ignored) {
+        }
+    }
+
+    // ---- tilt: horizontal line ----
+
+    private void setLevel(boolean on) {
+        levelOn = on;
+        prefs.edit().putBoolean("level", on).apply();
+        if (levelView != null) levelView.setVisibility(on ? View.VISIBLE : View.GONE);
+    }
+
+    private void startTilt() {
+        if (tiltListener != null) return;
+        sensors = (android.hardware.SensorManager) getSystemService(SENSOR_SERVICE);
+        if (sensors == null) return;
+        android.hardware.Sensor g = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY);
+        final boolean smooth = g == null;
+        if (g == null) g = sensors.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER);
+        if (g == null) return;
+        final float[] sm = new float[3];
+        tiltListener = new android.hardware.SensorEventListener() {
+            private boolean init;
+
+            @Override
+            public void onSensorChanged(android.hardware.SensorEvent e) {
+                float x = e.values[0], y = e.values[1], z = e.values[2];
+                if (smooth) {      // without a gravity sensor the accelerometer is smoothed
+                    if (!init) {
+                        sm[0] = x;
+                        sm[1] = y;
+                        sm[2] = z;
+                        init = true;
+                    } else {
+                        sm[0] += 0.15f * (x - sm[0]);
+                        sm[1] += 0.15f * (y - sm[1]);
+                        sm[2] += 0.15f * (z - sm[2]);
+                    }
+                    x = sm[0];
+                    y = sm[1];
+                    z = sm[2];
+                }
+                updateTilt(x, y, z);
+            }
+
+            @Override
+            public void onAccuracyChanged(android.hardware.Sensor sensor, int accuracy) {
+            }
+        };
+        sensors.registerListener(tiltListener, g, android.hardware.SensorManager.SENSOR_DELAY_UI);
+    }
+
+    private void stopTilt() {
+        if (sensors != null && tiltListener != null) sensors.unregisterListener(tiltListener);
+        tiltListener = null;
+    }
+
+    /** x, y, z: the direction "up" in the phone's coordinates (about 9.8 along the axis that points up). */
+    private void updateTilt(float x, float y, float z) {
+        double n = Math.sqrt((double) x * x + (double) y * y + (double) z * z);
+        if (n < 1) return;
+        boolean front = !cams.isEmpty() && camIndex < cams.size() && cams.get(camIndex).front;
+        double sinP = Math.max(-1, Math.min(1, (front ? -z : z) / n));
+        tiltPitch = (float) Math.toDegrees(Math.asin(sinP));    // 0 = looks at the horizon, 90 = straight down
+        // roll of the picture in the stream: its axes sit in the phone as the sensor orientation says
+        // the front camera looks the other way: its sensor counts the other way round, and left and right are swapped
+        tiltRoll = front ? -rollFor(x, y, n, (360 - sensorOrientation) % 360) : rollFor(x, y, n, sensorOrientation);
+        // roll on the phone's screen: the preview is turned upright for the display rotation
+        int rot = getWindowManager().getDefaultDisplay().getRotation();
+        int screenDeg = rot == Surface.ROTATION_90 ? 90 : (rot == Surface.ROTATION_180 ? 180 : (rot == Surface.ROTATION_270 ? 270 : 0));
+        screenRoll = rollFor(x, y, n, screenDeg);
+        // held upright: turn the buttons and the menu so that they read upright (a dead zone keeps them from fluttering)
+        if (!uiLocked && !typing && !Float.isNaN(screenRoll)) {
+            double want = screenRoll / 90.0;      // the screen has its own sign: the other way round than for the picture in the stream
+            int near = (int) Math.round(want);
+            if (Math.abs(want - near) < 0.39) {
+                final int q = ((near % 4) + 4) % 4;
+                if (q != uiWanted) {
+                    uiWanted = q;
+                    ui.post(() -> arrangeUi(q, true));
+                }
+            }
+        }
+        LevelView lv = levelView;
+        if (lv != null && levelOn) lv.postInvalidateOnAnimation();
+    }
+
+    /** Angle of the horizon against the picture's horizontal, in degrees (NaN when the phone points almost straight up or down). */
+    private static float rollFor(float x, float y, double n, int orientation) {
+        float sx, sy;
+        switch (orientation) {
+            case 90:
+                sx = -y;
+                sy = x;
+                break;
+            case 180:
+                sx = -x;
+                sy = -y;
+                break;
+            case 270:
+                sx = y;
+                sy = -x;
+                break;
+            default:
+                sx = x;
+                sy = y;
+        }
+        if (Math.hypot(sx, sy) / n < 0.25) return Float.NaN;
+        return (float) Math.toDegrees(Math.atan2(sx, sy));
+    }
+
+    /** A line that stays level whatever the phone does, with the numbers (tilt and rotation) above it. */
+    private class LevelView extends View {
+        private final android.graphics.Paint outline = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint line = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint text = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final float d;
+
+        LevelView(Context c) {
+            super(c);
+            d = c.getResources().getDisplayMetrics().density;
+            outline.setColor(0x99000000);
+            outline.setStrokeWidth(4f * d);
+            outline.setStyle(android.graphics.Paint.Style.STROKE);
+            line.setStrokeWidth(2f * d);
+            line.setStyle(android.graphics.Paint.Style.STROKE);
+            text.setTextSize(15f * d);
+            text.setTextAlign(android.graphics.Paint.Align.CENTER);
+            text.setShadowLayer(3f * d, 0, 0, 0xFF000000);
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas c) {
+            float roll = screenRoll;
+            float w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2;
+            boolean level = !Float.isNaN(roll) && Math.abs(roll) <= 0.5f;
+            int color = level ? 0xFF7CFC00 : 0xFFFFD54F;
+            line.setColor(color);
+            text.setColor(color);
+            if (!Float.isNaN(roll)) {
+                double r = Math.toRadians(roll);
+                float dx = (float) Math.cos(r) * (w + h), dy = (float) Math.sin(r) * (w + h);
+                for (android.graphics.Paint p : new android.graphics.Paint[]{outline, line}) {
+                    c.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, p);
+                }
+            }
+            String pitch = Float.isNaN(tiltPitch) ? "-" : String.format(java.util.Locale.US, "%.0f\u00B0", tiltPitch);
+            String rollText = Float.isNaN(roll) ? "-" : String.format(java.util.Locale.US, "%+.1f\u00B0", roll);
+            c.drawText("Neigung " + pitch + "   Verdrehung " + rollText, cx, h - 14 * d, text);
+        }
+    }
+
+    // ---- remote control from the PC helper ----
+
+    private volatile boolean remoteAllowed = true;
+
+    private final MjpegServer.Control control = new MjpegServer.Control() {
+        @Override
+        public boolean enabled() {
+            return remoteAllowed;
+        }
+
+        @Override
+        public String state() {
+            return onUi(() -> controlState());
+        }
+
+        @Override
+        public String apply(java.util.Map<String, String> query) {
+            return onUi(() -> {
+                applyControl(query);
+                return controlState();
+            });
+        }
+    };
+
+    /** Runs on the UI thread (all the settings live there) and waits for the answer. */
+    private String onUi(java.util.concurrent.Callable<String> job) {
+        final java.util.concurrent.atomic.AtomicReference<String> result =
+                new java.util.concurrent.atomic.AtomicReference<>("enabled=1\nerror=busy\n");
+        final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        runOnUiThread(() -> {
+            try {
+                result.set(job.call());
+            } catch (Exception e) {
+                result.set("enabled=1\nerror=" + clean(String.valueOf(e.getMessage())) + "\n");
+            }
+            done.countDown();
+        });
+        try {
+            done.await(3, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException ignored) {
+        }
+        return result.get();
+    }
+
+    private static String clean(String s) {
+        return s.replace('|', '/').replace('\n', ' ').replace('\r', ' ');
+    }
+
+    private static String join(List<String> items) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < items.size(); i++) {
+            if (i > 0) sb.append('|');
+            sb.append(clean(items.get(i)));
+        }
+        return sb.toString();
+    }
+
+    private String controlState() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("enabled=1\n");
+        sb.append("version=").append(versionName()).append('\n');
+        sb.append("name=").append(clean(camName)).append('\n');
+        List<String> camLabels = new ArrayList<>();
+        for (Cam c : cams) camLabels.add(c.label);
+        sb.append("camera=").append(camIndex).append('\n');
+        sb.append("cameras=").append(join(camLabels)).append('\n');
+        sb.append("size=").append(sizeIndex).append('\n');
+        sb.append("sizes=").append(join(sizeLabels)).append('\n');
+        sb.append("camfps=").append(camFpsCap >= 60 ? 60 : 30).append('\n');
+        sb.append("quality=").append(qualityIndex()).append('\n');
+        sb.append("qualities=Auto (empfohlen)|Hoch (90)|Mittel (75)|Niedrig (55)\n");
+        sb.append("screen=").append(screenMode).append('\n');
+        sb.append("screens=Bildschirm an, wird abgedunkelt (Standard)|Bildschirm an, bleibt hell")
+                .append(kiosk ? "" : "|Bildschirm darf ausgehen").append('\n');
+        sb.append("canupdate=1\n");
+        sb.append("canrename=1\n");
+        sb.append("canreboot=").append(Kiosk.isOwner(this) ? 1 : 0).append('\n');
+        sb.append("muted=").append(muted ? 1 : 0).append('\n');
+        sb.append("streaming=").append(streaming ? 1 : 0).append('\n');
+        sb.append("level=").append(levelOn ? 1 : 0).append('\n');
+        sb.append(String.format(java.util.Locale.US, "zoom=%.2f\nminzoom=%.2f\nmaxzoom=%.2f\n", zoom, minZoom, maxZoom));
+        return sb.toString();
+    }
+
+    private static int intOf(String v, int def) {
+        try {
+            return Integer.parseInt(v.trim());
+        } catch (Exception e) {
+            return def;
+        }
+    }
+
+    /** "App aktualisieren" in the PC helper: fetch the newer APK from that PC. */
+    private void updateFromPc(String host, int port) {
+        if (host == null || port <= 0 || port > 65535) return;
+        if (Build.VERSION.SDK_INT >= 26 && !Kiosk.isOwner(this) && !getPackageManager().canRequestPackageInstalls()) {
+            // once per phone: Guckerl has to be allowed to install apps
+            flash("Bitte Guckerl das Installieren erlauben, dann am PC nochmal klicken", 0xFFEF6C00);
+            try {
+                startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        android.net.Uri.parse("package:" + getPackageName())));
+            } catch (RuntimeException ignored) {
+            }
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 29 && !Kiosk.isOwner(this) && !android.provider.Settings.canDrawOverlays(this)
+                && !prefs.getBoolean("overlayAsked", false)) {
+            // once per phone: without "display over other apps" Android does not let Guckerl open itself again after the
+            // update. Asked only once; if the user says no, the update still works, the app just stays closed.
+            prefs.edit().putBoolean("overlayAsked", true).apply();
+            flash("Bitte \u201E\u00DCber anderen Apps einblenden\u201C erlauben, damit Guckerl nach dem Update wieder aufgeht. Dann am PC nochmal klicken", 0xFFEF6C00);
+            try {
+                startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:" + getPackageName())));
+            } catch (RuntimeException ignored) {
+            }
+            return;
+        }
+        if (dimmed) setDimmed(false);
+        lastTouch = android.os.SystemClock.elapsedRealtime();
+        prefs.edit().putLong(Updater.PREF_REOPEN, System.currentTimeMillis()).commit();
+        flash("Update wird geladen ...", 0xFF455A64);
+        String url = "http://" + (host.contains(":") ? "[" + host + "]" : host) + ":" + port;
+        Updater.request(this, url, message -> {
+            if (message != null) ui.post(() -> flash(message, 0xFF455A64));
+        });
+    }
+
+    private void applyControl(java.util.Map<String, String> q) {
+        String v;
+        if ((v = q.get("name")) != null) {
+            String n = v.replace('|', ' ').replace('\n', ' ').replace('\r', ' ').trim();
+            if (n.length() > 40) n = n.substring(0, 40).trim();
+            if (!n.isEmpty() && !n.equals(camName)) {
+                rename(n);
+                flash("Name vom PC ge\u00E4ndert: " + n, 0xFF455A64);
+            }
+            return;
+        }
+        if ((v = q.get("update")) != null) {
+            updateFromPc(q.get("_from"), intOf(v, 0));
+            return;
+        }
+        if ("1".equals(q.get("reboot")) && Kiosk.isOwner(this)) {
+            flash("Neustart vom PC", 0xFF455A64);
+            // a moment later, so that the answer still reaches the PC
+            ui.postDelayed(() -> {
+                if (!Kiosk.reboot(MainActivity.this)) flash("Neustart nicht möglich", 0xFFC62828);
+            }, 2000);
+            return;
+        }
+        boolean cameraChanged = false;
+        if ((v = q.get("camera")) != null) {
+            int i = intOf(v, -1);
+            if (i >= 0 && i < cams.size() && i != camIndex) {
+                switchCam(i);
+                cameraChanged = true;
+                flash("Kamera vom PC gewechselt", 0xFF455A64);
+            }
+        }
+        if (!cameraChanged && (v = q.get("size")) != null) {
+            int i = intOf(v, -1);
+            if (i >= 0 && i < sizes.size() && i != sizeIndex) {
+                sizeIndex = i;
+                saveSizeChoice();
+                restartCamera();
+            }
+        }
+        if ((v = q.get("camfps")) != null) {
+            int cap = intOf(v, 0) >= 60 ? 60 : 30;
+            if ((cap >= 60) != (camFpsCap >= 60)) setCamFps(cap);
+        }
+        if ((v = q.get("quality")) != null) {
+            int i = intOf(v, -1);
+            if (i >= 0 && i < QUALITY_MODES.length) setQualityMode(QUALITY_MODES[i]);
+        }
+        if ((v = q.get("screen")) != null) {
+            int i = intOf(v, -1);
+            if (i >= 0 && i <= (kiosk ? 1 : 2) && i != screenMode) setScreenMode(i, "vom PC");
+        }
+        if ((v = q.get("zoom")) != null) {
+            try {
+                setZoom(Float.parseFloat(v.trim()));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        if ((v = q.get("mute")) != null) {
+            boolean m = intOf(v, 0) != 0;
+            if (m != muted) {
+                muted = m;
+                micView.muted = muted;
+                micView.invalidate();
+                flash(muted ? "Mikrofon aus (vom PC)" : "Mikrofon an (vom PC)", muted ? 0xFFC62828 : 0xFF2E7D32);
+            }
+        }
+        if ((v = q.get("level")) != null) {
+            boolean on = intOf(v, 0) != 0;
+            if (on != levelOn) setLevel(on);
+        }
+        if ((v = q.get("stream")) != null) {
+            boolean on = intOf(v, 1) != 0;
+            if (on != streaming) {
+                streaming = on;
+                applyStreamState();
+                updateInfo();
+            }
         }
     }
 
@@ -1038,6 +2202,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         if (server != null) return;
         try {
             server = new MjpegServer(PORT);
+            server.setInfoName(camName);
+            server.setVersion(versionName());
+            server.setAudioCompressed(prefs.getBoolean("aac", false));
+            server.setControl(control);
             server.start();
         } catch (Exception e) {
             server = null;
@@ -1091,6 +2259,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             }
         } catch (CameraAccessException ignored) {
         }
+        String savedCam = prefs.getString("cam", null);
+        if (savedCam != null) {
+            for (int i = 0; i < cams.size(); i++) if (cams.get(i).label.equals(savedCam)) camIndex = i;
+        }
     }
 
     private static String kindOf(int eq) {
@@ -1120,8 +2292,21 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         lastSwitch = System.currentTimeMillis();
         camIndex = i;
         sizeIndex = -1;
+        saveCamChoice();
         updateCamButton();
         restartCamera();
+    }
+
+    /** Remembers the chosen camera (and, per camera, the resolution) for the next start. */
+    private void saveCamChoice() {
+        if (camIndex < 0 || camIndex >= cams.size()) return;
+        prefs.edit().putString("cam", cams.get(camIndex).label).apply();
+    }
+
+    private void saveSizeChoice() {
+        if (camIndex < 0 || camIndex >= cams.size() || sizeIndex < 0 || sizeIndex >= sizes.size()) return;
+        prefs.edit().putString("size_" + cams.get(camIndex).label,
+                sizes.get(sizeIndex).getWidth() + "x" + sizes.get(sizeIndex).getHeight()).apply();
     }
 
     private static String describe(CameraCharacteristics ch) {
@@ -1159,6 +2344,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             readZoomLimits(chars, cam.physical != null);
             loadSizes(map);
             current = sizes.get(sizeIndex);
+            fpsRange = chooseFpsRange(chars, map, current);
             fitPreview();
             cameraManager.openCamera(id, new CameraDevice.StateCallback() {
                 @Override
@@ -1203,7 +2389,15 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             labels.add(sizes.get(i).getWidth() + " x " + sizes.get(i).getHeight());
             if (sizes.get(i).getWidth() == 1280 && sizes.get(i).getHeight() == 720) def = i;
         }
-        if (sizeIndex < 0 || sizeIndex >= sizes.size()) sizeIndex = def;
+        if (sizeIndex < 0 || sizeIndex >= sizes.size()) {
+            sizeIndex = def;
+            String savedSize = prefs.getString("size_" + cams.get(camIndex).label, null);
+            if (savedSize != null) {
+                for (int i = 0; i < sizes.size(); i++) {
+                    if ((sizes.get(i).getWidth() + "x" + sizes.get(i).getHeight()).equals(savedSize)) sizeIndex = i;
+                }
+            }
+        }
         runOnUiThread(this::rebuildSizeButtons);
     }
 
@@ -1212,37 +2406,26 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             SurfaceTexture st = textureView.getSurfaceTexture();
             st.setDefaultBufferSize(current.getWidth(), current.getHeight());
             Surface preview = new Surface(st);
-            reader = ImageReader.newInstance(current.getWidth(), current.getHeight(), ImageFormat.YUV_420_888, 3);
+            reader = ImageReader.newInstance(current.getWidth(), current.getHeight(), ImageFormat.YUV_420_888, ENCODERS + 2);
             reader.setOnImageAvailableListener(r -> {
                 Image img = r.acquireLatestImage();
                 if (img == null) return;
                 camFrames.incrementAndGet();
-                try {
-                    MjpegServer sv = server;
-                    long now = System.currentTimeMillis();
-                    boolean wanted = sv != null && !sv.isPaused() && (sv.clientCount() > 0 || now - lastIdleFrame > 1000);
-                    if (!wanted || !encoding.compareAndSet(false, true)) return;
-                    lastIdleFrame = now;
-                    final int w = img.getWidth(), h = img.getHeight();
-                    final byte[] nv21 = toNv21(img);
-                    encoder.execute(() -> {
-                        try {
-                            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream(w * h / 4);
-                            new android.graphics.YuvImage(nv21, ImageFormat.NV21, w, h, null)
-                                    .compressToJpeg(new Rect(0, 0, w, h), 80, bos);
-                            MjpegServer cur = server;
-                            if (cur != null) {
-                                byte[] jpg = bos.toByteArray();
-                                cur.publish(jpg);
-                                lastJpegSize = jpg.length;
-                                sentFrames.incrementAndGet();
-                            }
-                        } finally {
-                            encoding.set(false);
-                        }
-                    });
-                } finally {
+                MjpegServer sv = server;
+                long now = System.currentTimeMillis();
+                boolean wanted = sv != null && !sv.isPaused() && (sv.clientCount() > 0 || now - lastIdleFrame > 1000);
+                if (!wanted || inflight.get() >= ENCODERS) {
                     img.close();
+                    return;
+                }
+                inflight.incrementAndGet();
+                lastIdleFrame = now;
+                final Image frame = img;
+                try {
+                    encoder.execute(() -> encode(frame));
+                } catch (RuntimeException e) {
+                    inflight.decrementAndGet();
+                    frame.close();
                 }
             }, handler);
 
@@ -1250,7 +2433,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             requestBuilder = rb;
             rb.addTarget(preview);
             rb.addTarget(reader.getSurface());
-            rb.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            applyFocus(rb);
             if (fpsRange != null) rb.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fpsRange);
             applyZoom(rb);
 
@@ -1289,30 +2472,44 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
-    private static byte[] toNv21(Image img) {
-        int w = img.getWidth(), h = img.getHeight();
-        byte[] out = new byte[w * h * 3 / 2];
-        Image.Plane yp = img.getPlanes()[0], up = img.getPlanes()[1], vp = img.getPlanes()[2];
-        ByteBuffer yb = yp.getBuffer(), ub = up.getBuffer(), vb = vp.getBuffer();
-        int ys = yp.getRowStride();
-        if (ys == w) {
-            yb.get(out, 0, w * h);
-        } else {
-            for (int row = 0; row < h; row++) {
-                yb.position(row * ys);
-                yb.get(out, row * w, w);
+    /** Runs on an encoder thread: converts one camera image to JPEG and hands it to the server. */
+    private void encode(Image image) {
+        Image img = image;
+        try {
+            final int w = img.getWidth(), h = img.getHeight();
+            final long ts = img.getTimestamp();
+            Image.Plane[] p = img.getPlanes();
+            byte[] nv21 = Nv21.convert(w, h,
+                    p[0].getBuffer(), p[0].getRowStride(),
+                    p[1].getBuffer(), p[1].getRowStride(), p[1].getPixelStride(),
+                    p[2].getBuffer(), p[2].getRowStride(), p[2].getPixelStride(),
+                    scratch.get());
+            img.close();
+            img = null;
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream(w * h / 4);
+            new android.graphics.YuvImage(nv21, ImageFormat.NV21, w, h, null)
+                    .compressToJpeg(new Rect(0, 0, w, h), quality.quality(), bos);
+            byte[] jpg = TiltTag.embed(bos.toByteArray(), tiltRoll, tiltPitch);
+            MjpegServer cur = server;
+            if (cur == null) return;
+            synchronized (publishLock) {
+                if (ts <= lastPublishedTs) return;   // an older frame that finished late
+                lastPublishedTs = ts;
+                cur.publish(jpg);
             }
-        }
-        int us = up.getRowStride(), ups = up.getPixelStride();
-        int vs = vp.getRowStride(), vps = vp.getPixelStride();
-        int o = w * h;
-        for (int r = 0; r < h / 2; r++) {
-            for (int c = 0; c < w / 2; c++) {
-                out[o++] = vb.get(r * vs + c * vps);
-                out[o++] = ub.get(r * us + c * ups);
+            lastJpegSize = jpg.length;
+            sentFrames.incrementAndGet();
+        } catch (Exception ignored) {
+            // the reader can be closed while a frame is still being converted
+        } finally {
+            if (img != null) {
+                try {
+                    img.close();
+                } catch (Exception ignored) {
+                }
             }
+            inflight.decrementAndGet();
         }
-        return out;
     }
 
     private void closeCamera() {
@@ -1333,19 +2530,45 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
     // ---- zoom ----
 
+    /** The camera's frame rate range: up to the chosen limit, and not more than the stream size can deliver. */
+    private android.util.Range<Integer> chooseFpsRange(CameraCharacteristics chars, StreamConfigurationMap map, Size size) {
+        android.util.Range<Integer>[] ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+        if (ranges == null || ranges.length == 0) return null;
+        int cap = camFpsCap;
+        try {
+            int m = FpsPicker.maxFps(map.getOutputMinFrameDuration(ImageFormat.YUV_420_888, size));
+            if (m > 0) cap = Math.min(cap, m);
+            int mp = FpsPicker.maxFps(map.getOutputMinFrameDuration(SurfaceTexture.class, size));
+            if (mp > 0) cap = Math.min(cap, mp);
+        } catch (Exception ignored) {
+        }
+        int[][] pairs = new int[ranges.length][];
+        for (int i = 0; i < ranges.length; i++) {
+            pairs[i] = new int[]{ranges[i].getLower(), ranges[i].getUpper()};
+        }
+        int[] p = FpsPicker.pick(pairs, cap);
+        return p == null ? null : new android.util.Range<>(p[0], p[1]);
+    }
+
+    private void setCamFps(int cap) {
+        camFpsCap = cap;
+        prefs.edit().putInt("camfps", cap).apply();
+        updateCamFpsButton();
+        restartCamera();
+    }
+
+    private void updateCamFpsButton() {
+        camFpsButton.setText("Kamera-Bildrate: " + (camFpsCap >= 60 ? "bis 60 FPS" : "30 FPS") + "  \u25BE");
+    }
+
     private void readZoomLimits(CameraCharacteristics chars, boolean physical) {
         fpsRange = null;
-        android.util.Range<Integer>[] ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
-        if (ranges != null) {
-            for (android.util.Range<Integer> r : ranges) {
-                if (r.getUpper() > 30) continue;
-                if (fpsRange == null || r.getUpper() > fpsRange.getUpper()
-                        || (r.getUpper().equals(fpsRange.getUpper()) && r.getLower() > fpsRange.getLower())) {
-                    fpsRange = r;
-                }
-            }
-        }
+        Integer so = chars.get(CameraCharacteristics.SENSOR_ORIENTATION);
+        if (so != null) sensorOrientation = so;
         sensorRect = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+        afModes = chars.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+        Integer mr = chars.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
+        maxAfRegions = mr != null ? mr : 0;
         minZoom = 1f;
         maxZoom = 1f;
         if (Build.VERSION.SDK_INT >= 30) {
@@ -1368,6 +2591,36 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             zoomBar.setEnabled(maxZoom > minZoom);
             updateZoomUi();
         });
+    }
+
+    private int[] afModes;
+    private int maxAfRegions;
+
+    private boolean hasAfMode(int mode) {
+        if (afModes == null) return false;
+        for (int m : afModes) if (m == mode) return true;
+        return false;
+    }
+
+    /**
+     * Focus for a webcam: continuous video autofocus (it moves slowly and does not hunt like the photo mode, whose
+     * pumping makes the picture look as if it grew and shrank) and always measured on the middle of the picture.
+     */
+    private void applyFocus(CaptureRequest.Builder rb) {
+        if (hasAfMode(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)) {
+            rb.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+        } else if (hasAfMode(CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE)) {
+            rb.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+        } else {
+            return;                         // fixed focus: nothing to set
+        }
+        if (maxAfRegions > 0 && sensorRect != null) {
+            // the middle fifth in both directions (the region is given in the active array, which is centred like the picture)
+            int w = sensorRect.width(), h = sensorRect.height();
+            rb.set(CaptureRequest.CONTROL_AF_REGIONS, new android.hardware.camera2.params.MeteringRectangle[]{
+                    new android.hardware.camera2.params.MeteringRectangle(w * 2 / 5, h * 2 / 5, w / 5, h / 5,
+                            android.hardware.camera2.params.MeteringRectangle.METERING_WEIGHT_MAX)});
+        }
     }
 
     private void applyZoom(CaptureRequest.Builder rb) {
@@ -1403,6 +2656,17 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
     // ---- UI helpers ----
 
+    /**
+     * Sets the size only when it differs. fitPreview() runs after every layout pass; setting the layout parameters each
+     * time would ask for the next pass and keep the screen laying itself out without end.
+     */
+    private static void sizeCentered(View v, int w, int h) {
+        android.view.ViewGroup.LayoutParams p = v.getLayoutParams();
+        if (p instanceof FrameLayout.LayoutParams && p.width == w && p.height == h
+                && ((FrameLayout.LayoutParams) p).gravity == Gravity.CENTER) return;
+        v.setLayoutParams(new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
+    }
+
     private void fitPreview() {
         if (current == null || previewBox.getWidth() == 0) return;
         float ar = (float) current.getWidth() / current.getHeight();
@@ -1412,8 +2676,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             th = h;
             tw = Math.round(h * ar);
         }
-        textureView.setLayoutParams(new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
-        if (crossView != null) crossView.setLayoutParams(new FrameLayout.LayoutParams(tw, th, Gravity.CENTER));
+        sizeCentered(textureView, tw, th);
+        if (crossView != null) sizeCentered(crossView, tw, th);
+        if (levelView != null) sizeCentered(levelView, tw, th);
         // TextureView shows camera output upright for a portrait device; compensate in landscape.
         int rot = getWindowManager().getDefaultDisplay().getRotation();
         Matrix m = new Matrix();
@@ -1442,8 +2707,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
         info.setText("Stream läuft");
         info.setTextColor(0xFF69F0AE);
-        String ip = localIp();
-        urlView.setText(ip == null ? "Kein WLAN gefunden" : "http://" + ip + ":" + PORT + "/");
+        urlView.setText(addressText());
     }
 
     private static final String BSN = "\n";
@@ -1452,9 +2716,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private void showFixedIpHelp() {
         String ip = localIp();
         String net = ip == null ? "192.168.1" : ip.substring(0, ip.lastIndexOf('.'));
-        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
-                .setTitle("Feste IP-Adresse einrichten")
-                .setMessage("Damit sich die Adresse in OBS nie ändert, bekommt jedes Handy eine feste IP. "
+        TextView body = text("Damit sich die Adresse in OBS nie ändert, bekommt jedes Handy eine feste IP. "
                         + "Die Menünamen unterscheiden sich je nach Hersteller."
                         + BSN + BSN + "VARIANTE A: im Router (empfohlen)"
                         + BSN + "1. Handy: Einstellungen > WLAN > dein Netz antippen > Datenschutz bzw. MAC-Adresstyp"
@@ -1473,9 +2735,26 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + BSN + "4. Gateway bzw. Router: die Adresse deines Routers, meist " + net + ".1."
                         + BSN + "5. Netzwerkpräfixlänge: 24. DNS: ebenfalls die Router-Adresse oder 8.8.8.8."
                         + BSN + "6. Speichern. Danach die neue Adresse in OBS eintragen."
-                        + BSN + BSN + "Tipp: Beschrifte jedes Handy mit seiner IP, damit du die Kameras in OBS zuordnen kannst.")
-                .setPositiveButton("OK", null)
-                .show();
+                        + BSN + BSN + "Tipp: Beschrifte jedes Handy mit seiner IP, damit du die Kameras in OBS zuordnen kannst.", 14, 0xFFFFFFFF);
+        showSheet("Feste IP-Adresse einrichten", body, null, null);
+    }
+
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private String versionText() {
+        try {
+            android.content.pm.PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            long code = Build.VERSION.SDK_INT >= 28 ? pi.getLongVersionCode() : pi.versionCode;
+            return "Guckerl Version " + pi.versionName + " (Build " + code + ")";
+        } catch (Exception e) {
+            return "Guckerl";
+        }
     }
 
     private void showHelp() {
@@ -1483,19 +2762,49 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         String base = "http://" + (ip == null ? "<WLAN-IP>" : ip) + ":" + PORT;
         int w = current != null ? current.getWidth() : 1280;
         int h = current != null ? current.getHeight() : 720;
-        new android.app.AlertDialog.Builder(this)
-                .setTitle("Mit OBS verbinden")
-                .setMessage("Handy und PC müssen im selben WLAN sein."
+        TextView body = text(versionText() + BSN + BSN + "Handy und PC müssen im selben WLAN sein."
                         + BSN + BSN + "1. In OBS unter " + Q + "Quellen" + Q + " auf + tippen und " + Q + "Browser" + Q + " wählen."
                         + BSN + "2. Bei " + Q + "URL" + Q + " eintragen:" + BSN + base + "/"
                         + BSN + "3. Breite " + w + " und Höhe " + h + " eintragen, mit OK bestätigen."
                         + BSN + BSN + "Für den Ton in der Quelle " + Q + "Audio über OBS steuern" + Q + " aktivieren."
                         + BSN + BSN + "Alternative nur Bild: Medienquelle, " + Q + "Lokale Datei" + Q + " aus, Eingabe " + base + "/video"
-                        + BSN + BSN + "Feste Namen statt IP: Im Men\u00FC " + Q + "Programm f\u00FCr den PC senden" + Q
-                        + " ausw\u00E4hlen und die Datei per Mail oder Messenger an den PC schicken.")
-                .setPositiveButton("OK", null)
-                .setNeutralButton("Feste IP-Adresse", (dlg, which) -> showFixedIpHelp())
-                .show();
+                        + BSN + BSN + "Feste Namen statt IP: Im Men\u00FC " + Q + "PC-Programm senden" + Q
+                        + " ausw\u00E4hlen und die Datei per Mail oder Messenger an den PC schicken."
+                        + BSN + BSN + "USB-Kabel: Am Handy USB-Tethering einschalten (Einstellungen > Netzwerk > Hotspot und Tethering)."
+                        + " Das Hilfsprogramm am PC schaltet dann automatisch zwischen USB und WLAN um."
+                        + BSN + BSN + "Display: Sobald jemand zuschaut, wird der Bildschirm nach kurzer Zeit schwarz und so dunkel wie m\u00F6glich."
+                        + " Antippen weckt ihn. Das spart Strom und Hitze; die App streamt weiter."
+                        + " Der Button \"Bildschirm\" im Men\u00FC schaltet bei jedem Tippen weiter: an und abgedunkelt, dauerhaft hell,"
+                        + " oder der Bildschirm darf ausgehen (dann pausiert die Kamera)."
+                        + BSN + BSN + "Wasserwaage (waagerechte Linie): Im Men\u00FC einschaltbar. Die Linie bleibt waagerecht, egal wie du das Handy neigst oder"
+                        + " drehst, mit Neigung und Verdrehung als Zahl. So richtest du die Kamera gerade aus. Sie erscheint nur hier und im"
+                        + " Hilfsprogramm, nicht im Strom f\u00FCr OBS.", 14, 0xFFFFFFFF);
+        showSheet("Mit OBS verbinden", body, "Feste IP-Adresse", this::showFixedIpHelp);
+    }
+
+    /** One line per connection of the phone: WLAN, hotspot, USB or cable. */
+    private String addressText() {
+        StringBuilder sb = new StringBuilder();
+        try {
+            for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                String n = ni.getName().toLowerCase(java.util.Locale.ROOT);
+                String label;
+                if (n.startsWith("rndis") || n.startsWith("ncm") || n.startsWith("usb")) label = "USB";
+                else if (n.startsWith("wlan0")) label = "WLAN";
+                else if (n.startsWith("wlan") || n.startsWith("ap") || n.startsWith("swlan")) label = "Hotspot";
+                else if (n.startsWith("eth")) label = "LAN";
+                else continue;
+                for (InetAddress a : Collections.list(ni.getInetAddresses())) {
+                    if (a instanceof Inet4Address && a.isSiteLocalAddress()) {
+                        if (sb.length() > 0) sb.append('\n');
+                        sb.append(label).append(": http://").append(a.getHostAddress()).append(':').append(PORT).append('/');
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return sb.length() == 0 ? "Kein Netzwerk gefunden" : sb.toString();
     }
 
     private static String localIp() {

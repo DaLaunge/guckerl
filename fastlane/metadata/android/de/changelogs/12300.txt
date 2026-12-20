@@ -1,0 +1,1 @@
+Bildschirm-Einstellung des Handys lässt sich vom PC aus ändern (Handy fernsteuern). Standard: an, wird abgedunkelt.

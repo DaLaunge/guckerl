@@ -1,0 +1,1 @@
+Windows helper: the large preview window stays in front after a double click.

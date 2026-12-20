@@ -1,0 +1,1 @@
+Windows-Hilfsprogramm: Im Fernsteuerungsfenster gelten die Änderungen jetzt erst mit "OK", "Abbrechen" verwirft sie.

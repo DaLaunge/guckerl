@@ -1,0 +1,1 @@
+Battery level in the app and the PC program; the phone list shows reachable phones only.

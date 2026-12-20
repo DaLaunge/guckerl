@@ -23,8 +23,10 @@ SCHRITT 1 – Programm einrichten
       Beim ersten Mal erstellt sich das Programm selbst. Das dauert einige
       Sekunden, dabei erscheint kurz ein schwarzes Fenster. Dafür wird der
       Compiler benutzt, der in Windows schon enthalten ist. Danach öffnet
-      sich das Programm "GuckerlHelper.exe". Ab dann kannst du auch diese
-      Datei direkt starten.
+      sich das Programm. Seine Datei heißt "GuckerlHelper-1.x.y.exe", die
+      Versionsnummer steht im Namen, damit du immer siehst, welche Version du
+      öffnest. Ab dann kannst du diese Datei auch direkt starten. Nach einem
+      Update wird sie neu erstellt, die alte Datei wird dabei gelöscht.
    c) Windows zeigt evtl. "Der Computer wurde durch Windows geschützt":
       Klicke auf "Weitere Informationen" und dann auf "Trotzdem ausführen".
       (Die Datei ist nicht digital signiert, sie ist aber harmlos. Den
@@ -40,6 +42,12 @@ SCHRITT 2 – Kamera mit Namen anmelden
       Gib der Kamera einen Namen, z. B. "Küche".
    c) Im Programm erscheint die Kamera in der Liste "Gefundene Kameras".
       Der Schritt 1 im Programmfenster springt auf "OK".
+   d) Rechts im Fenster siehst du jetzt das Livebild der Kamera ("Vorschau")
+      und darunter "Bild kommt an: ... Bilder pro Sekunde". So weißt du
+      sofort, dass alles funktioniert – auch ganz ohne OBS.
+      Die Vorschau läuft nur, solange das Fenster offen ist. OBS bekommt
+      gleichzeitig weiterhin das volle Bild. Mit dem Häkchen "Vorschau
+      anzeigen" kannst du sie ausschalten.
 
 SCHRITT 3 – Adresse kopieren
    a) Wähle die Kamera in der Liste aus (bei nur einer Kamera ist sie
@@ -63,6 +71,184 @@ WEITERE HANDYS
    (Schritt 1 gilt nur einmal, das Programm ist ja schon eingerichtet).
 
 
+AUTOMATISCH ZWISCHEN USB UND WLAN UMSCHALTEN
+--------------------------------------------
+Das Programm kann das Handy über mehrere Wege gleichzeitig erreichen, zum
+Beispiel über das WLAN und über das USB-Kabel, und wählt selbst den besten:
+USB vor Netzwerkkabel vor WLAN. Fällt ein Weg aus, wechselt es nach wenigen
+Sekunden auf den anderen. OBS merkt davon nichts: Die Quelle bleibt verbunden,
+das Bild stockt nur kurz.
+
+   So nutzt du USB (einmalig einrichten):
+   1. Handy per USB-Kabel an den PC anschließen.
+   2. Am Handy USB-Tethering einschalten (Einstellungen > Netzwerk und Internet >
+      Hotspot und Tethering > USB-Tethering). Windows richtet dann selbst eine
+      neue Netzwerkverbindung ein.
+   3. Fertig. In der Liste "Gefundene Kameras" steht in der Spalte "Verbindung"
+      jetzt "USB ..." (und dahinter "auch: WLAN"). Ziehst du das Kabel ab,
+      läuft das Bild über WLAN weiter. Steckst du es wieder an, wechselt das
+      Programm nach etwa 5 Sekunden zurück auf USB.
+
+   Gut zu wissen:
+   - Die Adresse in OBS ändert sich nie. OBS verbindet sich immer mit diesem
+     PC (localhost); das Programm holt das Bild vom Handy und gibt es weiter.
+     Das kostet nur Millisekunden. Der Vorteil: Das Handy bedient nur einen
+     Zuschauer, auch wenn OBS und die Vorschau gleichzeitig laufen.
+   - Das Programm findet das Handy auch dann, wenn die Meldungen im Netzwerk
+     nicht ankommen: Es fragt zusätzlich bei den Netzwerk-Zugängen des PCs nach
+     (bei USB-Tethering und beim Handy-Hotspot ist das Handy selbst der Zugang).
+   - Das Häkchen "Automatisch zwischen USB und WLAN umschalten" unter der Liste
+     lässt sich ausschalten. Dann leitet das Programm OBS wie früher direkt zum
+     Handy weiter (ohne Umschalten). Das ist nur für Sonderfälle gedacht.
+   - Neue Version starten: Beende vorher das alte Programm ("Programm beenden"),
+     sonst bekommt es die Meldungen der Handys und die neue Version sieht nichts.
+
+
+PASSEN APP UND HILFSPROGRAMM ZUSAMMEN? (VERSIONEN)
+--------------------------------------------------
+Die Version dieses Programms steht im Fenstertitel hinter dem Namen. Die
+Version der Guckerl-App auf dem Handy zeigt die Spalte "App" in der Liste.
+Beide Teile passen zusammen, wenn die ersten beiden Zahlen gleich sind (1.8.x
+passt zu 1.8.y). Passt es nicht, wird die App-Version orange, und unten im
+Fenster erscheint ein auffälliges orangefarbenes Feld mit dem Hinweis. Solange
+alles zusammenpasst, ist es nicht zu sehen. Manche Funktionen können sonst fehlen.
+   So bringst du beide auf denselben Stand:
+   1. In der App aktualisieren (neue APK installieren).
+   2. In der App im Menü auf "PC-Programm senden" tippen und das neue Zip an den
+      PC schicken. Ältere Versionen der App melden keine Version, sie erscheinen
+      als "älter".
+   3. Altes Programm beenden ("Programm beenden"), das neue Zip entpacken und
+      Start.bat doppelklicken. Start.bat baut das Programm nach einem Update
+      selbst neu.
+
+
+VORSCHAU UND ÜBERTRAGUNG PRÜFEN (RUCKELT DAS BILD?)
+---------------------------------------------------
+Mit der Vorschau kannst du prüfen, wie gut die Übertragung läuft:
+   - Regler "Bildrate der Vorschau": Links (0) ist aus, das Handy sendet dann
+     nichts. 1 bis 60 sind Bilder pro Sekunde. Ganz rechts ("unbegrenzt")
+     bekommst du so viele Bilder wie das Handy liefert.
+   - Eingabefeld: Dort kannst du die Zahl direkt eintippen (0 bis 60) oder
+     "max" für unbegrenzt. Regler und Feld gehören zusammen. Die Einstellung
+     wird gespeichert.
+   - Zähler unter dem Bild:
+       Empfangen     Bilder pro Sekunde, die vom Handy ankommen
+       Angezeigt     Bilder pro Sekunde, die dieser PC wirklich zeichnet
+       Datenrate     Megabit pro Sekunde und mittlere Bildgröße
+       Längste Pause größte Lücke zwischen zwei Bildern (ruckeln = große Werte)
+   So findest du die Ursache:
+       Empfangen niedrig            -> Handy, Licht oder WLAN liefert zu wenig
+       Empfangen hoch, aber         -> der PC kommt nicht hinterher (Hinweis
+       Angezeigt deutlich niedriger    in Orange)
+       Längste Pause über 250 ms    -> Aussetzer im WLAN (Hinweis in Orange)
+   Tipp: Stelle zum Messen "unbegrenzt" ein. Bei einem hohen Wert belastet
+   die Vorschau das WLAN stärker. Danach wieder niedriger stellen oder auf 0,
+   wenn du sie nicht brauchst. OBS ist davon nicht betroffen.
+
+
+WAAGERECHTE LINIE (WASSERWAAGE)
+-------------------------------
+Die Linie bleibt waagerecht, egal wie das Handy geneigt oder gedreht ist. Dazu stehen Neigung (wie
+weit die Kamera nach unten schaut) und Verdrehung (wie schief das Bild steht) als Zahl im Bild. Ist das
+Handy auf 0,5 Grad genau gerade, wird die Linie grün. Liegt die Linie parallel zur kurzen Bande des Tisches,
+steht die Kamera gerade und nicht verdreht zum Tisch. Der Tisch muss dafür nicht in der Mitte sein.
+
+Einschalten: im Hilfsprogramm mit dem Haken "Waagerechte Linie über der Vorschau" (im Vorschaufenster die
+Taste L), am Handy im Menü mit "Wasserwaage". Beides ist unabhängig voneinander. Im
+Reiter "Handy" kann die Linie am Handy vom PC aus geschaltet werden.
+
+Die Linie wird nur am Handy-Bildschirm und im Hilfsprogramm gezeichnet. Das Bild für OBS bleibt unverändert.
+Das Handy schickt nur die zwei Zahlen unsichtbar mit. Dafür braucht das Handy die Version 1.19 oder neuer.
+
+DAS HAUPTFENSTER: EINSTELLUNGEN IN REITERN
+------------------------------------------
+Rechts unter der Vorschau sitzen die Einstellungen für die Kamera, die du links in der Liste gewählt hast.
+Alles wirkt sofort, wenn du es verstellst. Es gibt kein OK mehr.
+
+   Handy      Kamera (zum Beispiel Weitwinkel oder Frontkamera), Auflösung, Kamera-Bildrate, Bildqualität,
+              Handy-Bildschirm, Zoom, Ton stumm schalten, Stream senden oder pausieren, Linie am Handy,
+              Handy neu starten (nur Kiosk-Handys)
+   Bild       Fischauge ausgleichen (siehe unten), Raster und waagerechte Linie in der Vorschau
+   Vorschau   Vorschau ein- und ausschalten, Bildrate der Vorschau, Glättung gegen Pausen,
+              automatische Umschaltung zwischen USB und WLAN (alles, was Bild und Ton für OBS betrifft)
+   Programm   Autostart mit Windows, Kiosk einrichten, Firewall prüfen, Update-Ordner für Handys
+
+Im Reiter "Handy" fragt das Programm das Handy alle drei Sekunden ab, Änderungen am Handy erscheinen also
+auch hier. Was du gerade selbst verstellt hast, bleibt dabei stehen. Beim Wechsel von Kamera, Auflösung
+oder Bildrate steht das Bild kurz still. Im großen Vorschaufenster springt die Taste C zu diesem Reiter.
+
+Am Handy lässt sich das im Menü mit "Fernsteuern" ausschalten. Die Befehle gehen
+nur vom Hilfsprogramm aus, eine Webseite im Browser kann das Handy nicht umstellen. Das Handy muss dafür
+offen sein (die App läuft nicht im Hintergrund).
+
+FISCHAUGE AUSGLEICHEN (VERZERRUNG DER WEITWINKELKAMERA)
+-------------------------------------------------------
+Eine Weitwinkelkamera, die von oben auf den Tisch schaut, biegt gerade Linien nach außen (Tonnenform).
+Im Reiter "Bild" gibt es dafür den Regler "Fischauge ausgleichen". Er rechnet die
+Verzerrung im PC-Programm heraus, für jedes Handymodell und für jede Kamera getrennt:
+
+   - 0 = aus. Zum Einstellen gleichzeitig die Vorschau mit dem Raster ansehen und den Regler so weit
+     schieben, bis die Tischkanten gerade sind (bei leichter Verzerrung meist 20 bis 40 %).
+   - Der Regler wirkt sofort im Bild für OBS und in der Vorschau. Der Wert bleibt gespeichert.
+   - Die Ränder werden dabei ein wenig abgeschnitten (an den Ecken am meisten), schwarze Ränder gibt es nicht.
+   - Es funktioniert nur mit "Automatisch zwischen USB und WLAN umschalten" im Hauptfenster, weil OBS
+     das Bild dann über dieses Programm bekommt. Ohne die Umschaltung geht OBS direkt zum Handy.
+   - Das Entzerren kostet etwas Prozessorleistung. Bei 60 Bildern pro Sekunde in voller Auflösung kann
+     ein schwacher PC nicht mitkommen; dann lieber auf 30 Bilder pro Sekunde gehen.
+
+HOCHKANT ODER QUER (AUSRICHTUNG)
+-------------------------------
+Der Stream vom Handy bleibt immer gleich (quer). Das Handy schickt in jedem Bild mit, wie es gerade liegt,
+und das PC-Programm dreht das Bild entsprechend: Hältst du das Handy hochkant, ist das Bild für OBS und die
+Vorschau hochkant (zum Beispiel für Instagram-Videos). Das Aufklappfeld "Ausrichtung" steht im Reiter "Bild"
+und gilt für die gewählte Kamera:
+
+   - Automatisch: Das Bild folgt der Lage des Handys (in Schritten von 90 Grad, mit etwas Spielraum,
+     damit es nicht flattert). Liegt das Handy flach, bleibt die letzte Ausrichtung.
+   - Sperren in vier Stellungen: quer (0°), hochkant (90°), quer gedreht (180°) und hochkant (270°). Das Bild
+     bleibt dann so, was die Sensoren auch melden, zum Beispiel in der Draufsicht. Steht es auf dem Kopf, wähle
+     die um 180° andere Stellung.
+   - Schloss-Knopf neben der Vorschau: sperrt die Ausrichtung so, wie das Bild gerade angezeigt wird (liegt das
+     Handy quer, wird die passende Quer-Stellung gewählt). Nochmal drücken: wieder "Automatisch".
+   - Am Handy gibt es ebenfalls einen Schloss-Knopf (zwischen Mute und Menü): er sperrt die Ausrichtung der
+     Tasten und des Menüs so, wie sie gerade ist.
+   - In OBS die Browser-Quelle auf zum Beispiel 1080 x 1920 stellen, dann füllt das Bild sie aus.
+   - Wie beim Fischauge-Ausgleich nur mit der automatischen USB/WLAN-Umschaltung.
+   - Der Bildschirm des Handys bleibt immer quer, damit das ganze Bild zu sehen ist. Hältst du das Handy
+     hochkant, drehen sich nur die Tasten und das Menü mit (Hochformat-Layout). Der Stream bleibt wie er ist.
+
+PAUSEN IM BILD AUSGLEICHEN (GLÄTTUNG)
+-------------------------------------
+Wenn das Bild in OBS immer wieder kurz stehen bleibt (zum Beispiel über den Hotspot des
+Handys), hilft der Regler "Glättung gegen Pausen" im Fenster. Das Programm hält dann
+Bild und Ton für diese Zeit zurück und gibt sie gleichmäßig an OBS weiter. Eine kurze
+Pause im Netz fällt dadurch nicht mehr auf. Der Preis: Bild und Ton kommen um diese
+Zeit später an.
+
+   - 0 ms: aus (Standard), keine Verzögerung.
+   - Ein Wert bis 1000 ms: feste Verzögerung. Als Richtwert: etwas mehr als die
+     "Längste Pause" in der Vorschau.
+   - Ganz rechts "auto": Das Programm sucht sich den Wert selbst aus den Pausen der
+     letzten 30 Sekunden. Die gerade benutzte Zeit steht hinter dem Regler.
+
+Das gilt nur, solange die automatische USB/WLAN-Umschaltung eingeschaltet ist.
+
+MEHR ALS 30 BILDER PRO SEKUNDE
+------------------------------
+Die Guckerl-App filmt bis zu 60 Bilder pro Sekunde (Menü "Kamera-Bildrate").
+Bei wenig Licht fällt sie von selbst auf 30 zurück, damit das Bild nicht zu
+dunkel wird. Damit OBS die Bilder auch alle zeigt, braucht es zwei Einstellungen
+(die Namen weichen je nach OBS-Version etwas ab):
+   - OBS: Einstellungen > Video > "Allgemeine FPS-Werte" auf 60 stellen.
+   - Browser-Quelle: Rechtsklick > Eigenschaften > "Benutzerdefinierte
+     Bildrate verwenden" einschalten und 60 eintragen.
+   Standardmäßig arbeitet OBS mit 30 Bildern pro Sekunde und schneidet alles
+   darüber ab, egal wie schnell das Handy sendet.
+   Bei 60 Bildern pro Sekunde fließen doppelt so viele Daten. Reicht die
+   Verbindung nicht, senkt die automatische Bildqualität das Bild so weit,
+   dass es flüssig bleibt (siehe Bildqualität im Menü der App).
+
+
 TÄGLICHE BENUTZUNG
 ------------------
    1. Handy: Guckerl-App öffnen.
@@ -81,25 +267,80 @@ PROGRAMM BEENDEN / FENSTER
    - Autostart an/aus: Häkchen unten im Fenster.
 
 
+WINDOWS-FIREWALL
+----------------
+Beim ersten Start fragt Windows, ob das Programm durch die Firewall darf. Dort "Zugriff zulassen"
+wählen und bei einem als "öffentlich" eingestuften WLAN auch den Haken bei "Öffentliche Netzwerke" setzen.
+Sonst findet das Programm die Handys nicht.
+
+Erscheint nach etwa 20 Sekunden keine Kamera und blockiert die Firewall das Programm, erkennt es das selbst
+und fragt, ob es das in Ordnung bringen soll. Bei "Ja" fragt Windows einmal nach Administratorrechten, dann
+wird eine Regel für diese eine Datei angelegt. Von Hand geht das auch: Rechtsklick auf das Symbol neben der Uhr,
+"Firewall prüfen und freigeben ...".
+
 WENN ETWAS NICHT KLAPPT
 -----------------------
+   - Vorschau zeigt "Kein Bild vom Handy": Ist die Guckerl-App offen und ist
+     der Stream nicht pausiert (Play/Stop-Knopf)? Selbes WLAN?
    - Keine Kamera in der Liste: App auf dem Handy offen? Selber WLAN?
      Firewall-Abfrage mit "Zugriff zulassen" bestätigt? Manche Router
      blockieren die Verbindung zwischen Geräten (Gast-WLAN).
    - OBS zeigt kein Bild: Läuft das Programm? Stimmt der Name in der Adresse?
      Die Adresse steht immer in der Liste im Programm.
-   - Bild bricht ab, nachdem das Handy eine neue IP bekam: In OBS die Quelle
-     neu laden (Rechtsklick > Eigenschaften > OK). Die Adresse bleibt gleich.
+   - Bild bricht ab, nachdem das Handy eine neue IP bekam: Mit der automatischen
+     Umschaltung (Standard) holt sich das Programm das Bild nach wenigen
+     Sekunden selbst wieder. Hast du sie ausgeschaltet, lade in OBS die Quelle
+     neu (Rechtsklick > Eigenschaften > OK).
    - Nach dem Doppelklick auf Start.bat öffnet sich nichts: Beim allerersten
      Mal kann das einige Sekunden dauern. Passiert danach nichts, klicke
      noch einmal auf Start.bat.
    - "Das Erstellen ist fehlgeschlagen": Lösche im Ordner die Datei
-     GuckerlHelper.exe (falls vorhanden) und starte Start.bat erneut.
-   - Anderer Port: GuckerlHelper.exe --port 9100
-   - Autostart per Befehlszeile: GuckerlHelper.exe --autostart on  /  off
+     GuckerlHelper-....exe (falls vorhanden) und starte Start.bat erneut.
+   - Anderer Port: GuckerlHelper-1.x.y.exe --port 9100
+   - Autostart per Befehlszeile: GuckerlHelper-1.x.y.exe --autostart on  /  off
+
+Handy als Kiosk einrichten (optional)
+  Für Handys, die nur als Webcam dienen: Knopf "Kiosk einrichten" im Fenster (oder Symbol neben
+  der Uhr, Rechtsklick). Das Fenster erklärt die Vorbereitung am Handy und erledigt den Rest mit einem Klick.
+  Die APK wird neben dem Programm oder im Ordner "Update" gesucht. Falls adb fehlt, bietet das Fenster den Download an.
+
+Kiosk vom PC aufheben (Notausgang)
+  Reagiert das Handy nicht, schließe es per USB an und klicke im Fenster "Handy als Kiosk
+  einrichten" auf "Kiosk aufheben (USB)". Voraussetzung: Beim Einrichten wurde am Handy
+  "USB-Debugging immer zulassen" angehakt.
+
+Update-Dienst für Kiosk-Handys (optional)
+  Der Helper liefert auf Port 9001 neue Guckerl-Versionen an Handys aus, die als Kiosk
+  (Device Owner) eingerichtet sind. Lege die Datei Guckerl-x.y.z.apk neben das Programm oder in den Ordner "Update" (Symbol neben der Uhr, Rechtsklick, "Update-Ordner für Handys öffnen").
+  Die neueste Version wird angeboten, Versionsnummer und Prüfsumme ergeben sich von selbst.
+  Handys ohne Kiosk-Einrichtung fragen nie nach Updates.
 
 Kameranamen werden in der Adresse kleingeschrieben, Umlaute umgeschrieben
 (Küche = kueche), Leerzeichen werden zu "-" ("Wohnzimmer 2" = wohnzimmer-2).
 
 Guckerl ist freie Software (GPL-3.0-or-later). Den Quelltext dieses Programms
 findest du im Ordner "Quellcode".
+
+
+FENSTER
+-------
+Oben links stehen die Reiter "Vorschau" und "Anleitung", darunter die Liste der Handys. Die Anleitung ist zuerst offen und
+schaltet sich selbst auf die Vorschau um, sobald die Einrichtung fertig ist. Das Fenster lässt sich klein ziehen; die Reiter
+rechts bekommen dann einen Rollbalken.
+
+AKKU UND HANDYLISTE
+-------------------
+Die Liste zeigt den Akkustand (rot ab 20 %, Blitz beim Laden). Sie enthält nur Handys, die gerade erreichbar sind;
+ein Handy verschwindet nach etwa 12 Sekunden ohne Meldung und erscheint von selbst wieder.
+
+APP VOM PC AUS AKTUALISIEREN
+----------------------------
+Liegt neben dem Programm (oder im Ordner "Update") eine neuere APK als auf dem Handy läuft, erscheint im Reiter "Handy"
+der Knopf "App auf x.y.z aktualisieren". Beim ersten Mal erlaubst du am Handy, dass Guckerl Apps installieren darf, und
+klickst am PC noch einmal. Dann am Handy "Installieren" antippen und Guckerl wieder öffnen. Ab Android 12 können spätere
+Updates ohne Nachfrage laufen. Die Fernsteuerung muss am Handy eingeschaltet sein.
+
+HANDY UMBENENNEN
+----------------
+Im Reiter "Handy" den Namen ändern und "Ändern" (oder Enter) drücken. Dabei ändert sich auch die Adresse für OBS;
+trage sie danach in der Browser-Quelle neu ein.
