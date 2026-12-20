@@ -1,0 +1,1 @@
+PC-Helper: Der Reiter „Bild & Vorschau“ ist kompakter, ohne Überschriften. Erklärungen erscheinen als Hinweis beim Darüberfahren mit der Maus.

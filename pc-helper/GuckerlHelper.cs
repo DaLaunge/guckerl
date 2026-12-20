@@ -4603,13 +4603,13 @@ namespace GuckerlHelper
             phone.Post = delegate(Action a) { try { BeginInvoke(a); } catch (Exception) { } };
             pageHandy.Controls.Add(phone);
 
-            // Bild & Vorschau: what is done to the picture on the PC, then the picture in this window
+            // Bild & Vorschau: a compact list without headings; the explanations are tool tips
             TableLayoutPanel b = Column();
             pageImage.Controls.Add(b);
-            AddTo(b, Head("Bild für OBS", true), false);
             Label lt = new Label();
-            lt.Text = "Fischauge ausgleichen (gewählte Kamera):";
+            lt.Text = "Fischauge ausgleichen:";
             Wrap(lt);
+            lt.Margin = new Padding(3, 2, 3, 0);
             AddTo(b, lt, false);
             lensSlider.Minimum = 0;
             lensSlider.Maximum = 100;
@@ -4631,13 +4631,14 @@ namespace GuckerlHelper
             lensValue.MinimumSize = new Size(52, 0);
             ShowLens();
             AddTo(b, Pair(lensSlider, lensValue), true);
-            AddTo(b, Note("Biegt die tonnenförmige Verzerrung einer Weitwinkelkamera gerade, im Bild für OBS und in der Vorschau. "
-                + "0 = aus. Wirkt sofort und nur mit der automatischen USB/WLAN-Umschaltung (weiter unten)."), false);
-            tips.SetToolTip(lensSlider, "Bei leichter Verzerrung meist 20 bis 40 %. Die Ecken werden dabei ein wenig abgeschnitten.");
+            tips.SetToolTip(lensSlider, "Biegt die tonnenförmige Verzerrung einer Weitwinkelkamera gerade (gewählte Kamera), im Bild für OBS "
+                + "und in der Vorschau. 0 = aus, bei leichter Verzerrung meist 20 bis 40 %. Die Ecken werden dabei ein wenig abgeschnitten. "
+                + "Wirkt nur mit der automatischen USB/WLAN-Umschaltung.");
 
             Label ot = new Label();
-            ot.Text = "Ausrichtung (hochkant oder quer):";
+            ot.Text = "Ausrichtung:";
             Wrap(ot);
+            ot.Margin = new Padding(3, 6, 3, 0);
             AddTo(b, ot, false);
             orientBox.DropDownStyle = ComboBoxStyle.DropDownList;
             orientBox.Items.AddRange(new object[] { "Automatisch (nach Lage des Handys)", "Sperren: quer (0°)", "Sperren: hochkant (90°)", "Sperren: quer, gedreht (180°)", "Sperren: hochkant (270°)" });
@@ -4654,53 +4655,45 @@ namespace GuckerlHelper
             AddTo(b, orientBox, true);
             orientState.AutoSize = true;
             orientState.ForeColor = Color.DimGray;
-            orientState.Margin = new Padding(3);
+            orientState.Margin = new Padding(3, 0, 3, 2);
             AddTo(b, orientState, false);
             tips.SetToolTip(orientBox, "Automatisch: Das Bild folgt der Lage des Handys. Sperren: Das Bild bleibt quer oder hochkant, "
                 + "egal was die Sensoren melden (zum Beispiel in der Draufsicht).");
 
-            AddTo(b, Head("Hilfslinien in der Vorschau", false), false);
-            Ui.FitCheck(gridCheck, 360);
-            AddTo(b, gridCheck, false);
-            Ui.FitCheck(levelCheck, 360);
-            AddTo(b, levelCheck, false);
-            AddTo(b, Note("Nur im Hilfsprogramm, nicht im Bild für OBS."), false);
+            foreach (CheckBox cb in new CheckBox[] { gridCheck, levelCheck, previewCheck })
+            {
+                Ui.FitCheck(cb, 360);
+                cb.Margin = new Padding(3, 1, 3, 1);
+                AddTo(b, cb, false);
+            }
+            tips.SetToolTip(gridCheck, tips.GetToolTip(gridCheck) + " Nur im Hilfsprogramm, nicht im Bild für OBS.");
 
-            // Vorschau: the picture in this window (same page, below the picture settings)
-            TableLayoutPanel v = b;
-            AddTo(v, Head("Vorschau in diesem Fenster", false), false);
-            Ui.FitCheck(previewCheck, 360);
-            AddTo(v, previewCheck, false);
             fpsLabel.AutoSize = true;
             fpsLabel.Margin = new Padding(0, 6, 0, 0);
             fpsUnit.AutoSize = true;
             fpsUnit.Margin = new Padding(0, 6, 0, 0);
             fpsBox.Margin = new Padding(3, 2, 3, 2);
-            AddTo(v, Inline(fpsLabel, fpsBox, fpsUnit), false);
-            AddTo(v, fpsSlider, true);
-            previewNote.SetBounds(0, 0, 100, 20);
-            previewNote.Margin = new Padding(3);
-            previewNote.Font = new Font("Segoe UI", 9f);
-            Wrap(previewNote);
-            AddTo(v, previewNote, false);
+            AddTo(b, Inline(fpsLabel, fpsBox, fpsUnit), false);
+            AddTo(b, fpsSlider, true);
+            Controls.Remove(previewNote);           // its text is the tool tip now
+            tips.SetToolTip(fpsSlider, previewNote.Text);
+            tips.SetToolTip(fpsBox, previewNote.Text);
 
-            // the same page: how the picture and the sound get to OBS (the user does not care what shows it)
-            TableLayoutPanel o = v;
-            AddTo(o, Head("Pausen im Bild ausgleichen", false), false);
             smoothLabel.AutoSize = true;
             smoothLabel.Margin = new Padding(0, 6, 0, 0);
             smoothUnit.AutoSize = true;
             smoothUnit.Margin = new Padding(0, 6, 0, 0);
             smoothBox.Margin = new Padding(3, 2, 3, 2);
-            AddTo(o, Inline(smoothLabel, smoothBox, smoothUnit), false);
-            AddTo(o, smoothSlider, true);
-            smoothNote.Margin = new Padding(3);
-            Wrap(smoothNote);
-            AddTo(o, smoothNote, false);
-            AddTo(o, Head("Verbindung", false), false);
+            AddTo(b, Inline(smoothLabel, smoothBox, smoothUnit), false);
+            AddTo(b, smoothSlider, true);
+            Controls.Remove(smoothNote);
+            tips.SetToolTip(smoothSlider, smoothNote.Text + " " + tips.GetToolTip(smoothSlider));
+            tips.SetToolTip(smoothBox, smoothNote.Text);
+
             Ui.FitCheck(autoSwitch, 360);
-            AddTo(o, autoSwitch, false);
-            AddTo(o, Note("Nur damit läuft alles über dieses Programm: Glättung, Fischauge-Ausgleich, Ton-Puffer."), false);
+            autoSwitch.Margin = new Padding(3, 6, 3, 2);
+            AddTo(b, autoSwitch, false);
+            tips.SetToolTip(autoSwitch, "Nur damit läuft alles über dieses Programm: Glättung, Fischauge-Ausgleich, Ton-Puffer.");
 
             // Programm: the program itself
             TableLayoutPanel p = Column();

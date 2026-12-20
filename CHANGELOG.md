@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.6.5] - 2026-12-20
+
+### Changed
+- PC helper: the tab "Bild & Vorschau" is more compact. The headings and the grey explanations are gone; the explanations are tool tips of the controls now.
+
 ## [2.6.4] - 2026-12-20
 
 ### Fixed
