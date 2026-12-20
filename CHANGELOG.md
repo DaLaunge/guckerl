@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.6.3] - 2026-12-20
+
+### Fixed
+- PC helper: the tabs on the right no longer flicker while the values of the phone are read again every few seconds. Only values that really changed are set, and the tabs are drawn off screen first.
+
 ## [2.6.2] - 2026-12-20
 
 ### Changed

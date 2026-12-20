@@ -2655,6 +2655,23 @@ namespace GuckerlHelper
         }
     }
 
+    /// <summary>
+    /// Tabs that are drawn off screen first (WS_EX_COMPOSITED): the values in them are refreshed every few seconds, and
+    /// the user should not see the controls being redrawn.
+    /// </summary>
+    class QuietTabs : TabControl
+    {
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= 0x02000000;       // WS_EX_COMPOSITED
+                return cp;
+            }
+        }
+    }
+
     static class Ui
     {
         /// <summary>A check box whose text wraps inside the given width (an automatic size would cut the text off).</summary>
@@ -2773,6 +2790,7 @@ namespace GuckerlHelper
 
         public PhonePanel()
         {
+            DoubleBuffered = true;
             ColumnCount = 2;
             ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
@@ -2975,22 +2993,24 @@ namespace GuckerlHelper
 
         void ShowZoom()
         {
-            zoomValue.Text = ZoomValue().ToString("0.0", System.Globalization.CultureInfo.CurrentCulture) + "x";
+            string t = ZoomValue().ToString("0.0", System.Globalization.CultureInfo.CurrentCulture) + "x";
+            if (zoomValue.Text != t) zoomValue.Text = t;
         }
 
         void SetInputs(bool on)
         {
-            foreach (Control c in inputs) c.Enabled = on;
-            if (!on) reboot.Enabled = false;
-            if (!on) appUpdate.Visible = false;
-            nameBox.Enabled = on && canRename;
-            rename.Enabled = on && canRename;
+            // only what really changes is touched: the phone is asked every three seconds and nothing should flicker
+            foreach (Control c in inputs) if (c.Enabled != on) c.Enabled = on;
+            if (!on && reboot.Enabled) reboot.Enabled = false;
+            if (!on && appUpdate.Visible) appUpdate.Visible = false;
+            if (nameBox.Enabled != (on && canRename)) nameBox.Enabled = on && canRename;
+            if (rename.Enabled != (on && canRename)) rename.Enabled = on && canRename;
         }
 
         void Say(string text, Color color)
         {
-            status.Text = text;
-            status.ForeColor = color;
+            if (status.Text != text) status.Text = text;
+            if (status.ForeColor != color) status.ForeColor = color;
         }
 
         /// <summary>The phone that is shown here (null = none selected).</summary>
@@ -3290,10 +3310,12 @@ namespace GuckerlHelper
             if (d.ContainsKey("name"))
             {
                 // what the user is typing stays
-                if (nameBox.Text == phoneName && !nameBox.Focused) nameBox.Text = d["name"];
+                if (nameBox.Text == phoneName && !nameBox.Focused && nameBox.Text != d["name"]) nameBox.Text = d["name"];
                 phoneName = d["name"];
             }
-            reboot.Enabled = IntOf(d, "canreboot", 0) == 1; reboot.Visible = reboot.Enabled;        // only a kiosk phone can restart
+            bool canReboot = IntOf(d, "canreboot", 0) == 1;                                            // only a kiosk phone can restart
+            if (reboot.Enabled != canReboot) reboot.Enabled = canReboot;
+            if (reboot.Visible != canReboot) reboot.Visible = canReboot;
             ShowUpdate(IntOf(d, "canupdate", 0) == 1, ver);
             // only what the user has not touched just now is taken over from the phone
             if (!Fresh("camera")) Fill(cbCamera, d.ContainsKey("cameras") ? d["cameras"] : "", IntOf(d, "camera", -1));
@@ -3305,9 +3327,9 @@ namespace GuckerlHelper
                 int fi = IntOf(d, "camfps", 60) >= 60 ? 0 : 1;
                 if (cbFps.SelectedIndex != fi) cbFps.SelectedIndex = fi;
             }
-            if (!Fresh("mute")) chkMute.Checked = IntOf(d, "muted", 0) != 0;
-            if (!Fresh("stream")) chkStream.Checked = IntOf(d, "streaming", 1) != 0;
-            if (!Fresh("level")) chkLevel.Checked = IntOf(d, "level", 0) != 0;
+            if (!Fresh("mute") && chkMute.Checked != (IntOf(d, "muted", 0) != 0)) chkMute.Checked = !chkMute.Checked;
+            if (!Fresh("stream") && chkStream.Checked != (IntOf(d, "streaming", 1) != 0)) chkStream.Checked = !chkStream.Checked;
+            if (!Fresh("level") && chkLevel.Checked != (IntOf(d, "level", 0) != 0)) chkLevel.Checked = !chkLevel.Checked;
             double zmin = 1, zmax = 1, zcur = 1;
             System.Globalization.NumberStyles f = System.Globalization.NumberStyles.Float;
             System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
@@ -3318,11 +3340,12 @@ namespace GuckerlHelper
             {
                 zoomMin = zmin;
                 zoomMax = Math.Max(zmax, zmin);
-                zoom.Enabled = zoomMax > zoomMin;
-                if (zoom.Enabled)
+                bool canZoom = zoomMax > zoomMin;
+                if (zoom.Enabled != canZoom) zoom.Enabled = canZoom;
+                if (canZoom)
                 {
-                    int pos = (int)Math.Round((zcur - zoomMin) / (zoomMax - zoomMin) * 100);
-                    zoom.Value = Math.Max(0, Math.Min(100, pos));
+                    int pos = Math.Max(0, Math.Min(100, (int)Math.Round((zcur - zoomMin) / (zoomMax - zoomMin) * 100)));
+                    if (zoom.Value != pos) zoom.Value = pos;
                 }
                 ShowZoom();
             }
@@ -4027,7 +4050,7 @@ namespace GuckerlHelper
         CheckBox autoSwitch = new CheckBox();
         Button maxBtn = new Button();
         Button lockBtn = new Button();
-        TabControl tabs = new TabControl();
+        TabControl tabs = new QuietTabs();
         PhonePanel phone = new PhonePanel();
         string wantSelect;                  // select this phone as soon as it appears (after renaming it)
         TabPage pageHandy, pageImage, pageProg;
@@ -4715,9 +4738,16 @@ namespace GuckerlHelper
             int want = cm == null ? 0 : Math.Max(0, Array.IndexOf(OrientModes, cm.Orient));
             if (orientBox.SelectedIndex != want) orientBox.SelectedIndex = want;
             orientSync = false;
-            lockBtn.Enabled = cm != null;
-            lockBtn.Invalidate();
+            if (lockBtn.Enabled != (cm != null)) lockBtn.Enabled = cm != null;
+            string look = cm == null ? "" : cm.Slug + "|" + cm.Orient;
+            if (look != lockLook)
+            {
+                lockLook = look;
+                lockBtn.Invalidate();       // only when the picture of the button changes, not every second
+            }
         }
+
+        string lockLook;
 
         void ShowLens()
         {
@@ -5075,15 +5105,17 @@ namespace GuckerlHelper
         {
             int sv = Hub.SmoothAuto ? 21 : Math.Min(20, (Hub.SmoothMs + 25) / 50);
             if (smoothSlider.Value != sv) smoothSlider.Value = sv;
-            if (!smoothBox.Focused) smoothBox.Text = Hub.SmoothAuto ? "auto" : Hub.SmoothMs.ToString();
-            smoothUnit.Text = Hub.SmoothAuto ? "ms  (jetzt " + Hub.CurrentAutoMs() + ")" : "ms";
+            string sb = Hub.SmoothAuto ? "auto" : Hub.SmoothMs.ToString();
+            if (!smoothBox.Focused && smoothBox.Text != sb) smoothBox.Text = sb;
+            string su = Hub.SmoothAuto ? "ms  (jetzt " + Hub.CurrentAutoMs() + ")" : "ms";
+            if (smoothUnit.Text != su) smoothUnit.Text = su;
         }
 
         void ApplyFpsToControls()
         {
             if (fpsSlider.Value != fpsValue) fpsSlider.Value = fpsValue;
-            if (!fpsBox.Focused) fpsBox.Text = FpsText(fpsValue);
-            fpsLabel.Text = "Bildrate der Vorschau:";
+            if (!fpsBox.Focused && fpsBox.Text != FpsText(fpsValue)) fpsBox.Text = FpsText(fpsValue);
+            if (fpsLabel.Text != "Bildrate der Vorschau:") fpsLabel.Text = "Bildrate der Vorschau:";
         }
 
         void SetFps(int v)
