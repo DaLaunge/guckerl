@@ -4181,7 +4181,7 @@ namespace GuckerlHelper
             quit.Click += delegate { ExitApp(); };
             Controls.Add(quit);
 
-            autoSwitch.Text = "Automatisch zwischen USB und WLAN umschalten (empfohlen)";
+            autoSwitch.Text = "Automatisch zwischen USB und WLAN umschalten";
             autoSwitch.AutoSize = false;
             autoSwitch.Checked = !Hub.DirectMode;
             autoSwitch.SetBounds(814, 464, 300, 40);

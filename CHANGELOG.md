@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.6.6] - 2026-12-20
+
+### Changed
+- PC helper: the option "Automatisch zwischen USB und WLAN umschalten" no longer says "(empfohlen)".
+
 ## [2.6.5] - 2026-12-20
 
 ### Changed
