@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.7.3] - 2026-12-20
+
+### Changed
+- PC helper: the button "App auf x.y.z aktualisieren" moved from the tab "Handy" to the row below the camera list, between "Adresse kopieren" and "Programm beenden". It stays up to date whichever tab is open.
+
 ## [2.7.2] - 2026-12-20
 
 ### Changed

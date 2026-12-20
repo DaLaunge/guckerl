@@ -2758,7 +2758,7 @@ namespace GuckerlHelper
     {
         Cam cam;
         public Action<Action> Post;             // runs something on the thread of the window
-        public bool Active;                     // the tab is shown: only then the phone is asked
+        public bool Active;                     // the window is shown: only then the phone is asked
         readonly Label status = new Label();
         readonly ComboBox cbCamera = new ComboBox();
         readonly ComboBox cbSize = new ComboBox();
@@ -2876,12 +2876,9 @@ namespace GuckerlHelper
             reboot.Enabled = false;
             reboot.Click += delegate { Reboot(); };
             AddWide(reboot, false);
-            appUpdate.AutoSize = true;
-            appUpdate.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-            appUpdate.Padding = new Padding(8, 2, 8, 2);
+            // the update button sits in the window's button row below the list (see UpdateButton), not in this tab
             appUpdate.Visible = false;
             appUpdate.Click += delegate { UpdateApp(); };
-            AddWide(appUpdate, false);
             RowCount = row;
 
             cbCamera.SelectionChangeCommitted += delegate
@@ -3014,6 +3011,9 @@ namespace GuckerlHelper
         }
 
         /// <summary>The phone that is shown here (null = none selected).</summary>
+        /// <summary>"App auf x.y.z aktualisieren": the window places it between "Adresse kopieren" and "Programm beenden".</summary>
+        public Button UpdateButton { get { return appUpdate; } }
+
         public void SetCam(Cam c)
         {
             if (c == cam) return;
@@ -3034,7 +3034,7 @@ namespace GuckerlHelper
             else Say("Verbinde mit dem Handy ...", Color.DimGray);
         }
 
-        /// <summary>Called once a second by the window: asks the phone every three seconds while the tab is shown.</summary>
+        /// <summary>Called once a second by the window: asks the phone every three seconds while the window is shown.</summary>
         public void Tick()
         {
             if (cam == null || !Active || busy || sendRunning) return;
@@ -3159,7 +3159,7 @@ namespace GuckerlHelper
                     {
                         settleUntil = DateTime.Now.AddSeconds(20);
                         lastPoll = DateTime.Now.AddSeconds(17);
-                        Say("Am Handy \"Installieren\" antippen, danach Guckerl wieder öffnen.", Color.DarkGreen);
+                        Say("Update gesendet. Falls das Handy fragt: \"Installieren\" antippen.", Color.DarkGreen);
                     }
                     else
                     {
@@ -4190,6 +4190,10 @@ namespace GuckerlHelper
             quit.Click += delegate { ExitApp(); };
             Controls.Add(quit);
 
+            // the phone's update button, filled and switched by the Handy tab, lives in this row
+            phone.UpdateButton.SetBounds(210, 480, 380, 40);
+            Controls.Add(phone.UpdateButton);
+
             autoSwitch.Text = "Automatisch zwischen USB und WLAN umschalten";
             autoSwitch.AutoSize = false;
             autoSwitch.Checked = !Hub.DirectMode;
@@ -4790,7 +4794,7 @@ namespace GuckerlHelper
             string now = orl == null || Hub.DirectMode ? "" : (orl.Quarters % 2 == 1 ? "Gerade: hochkant" : "Gerade: quer");
             if (now != orientState.Text) orientState.Text = now;
             phone.SetCam(sc);
-            phone.Active = Visible && WindowState != FormWindowState.Minimized && tabs.SelectedTab == pageHandy;
+            phone.Active = Visible && WindowState != FormWindowState.Minimized;   // also for the update button below the list
             phone.Tick();
         }
 
@@ -4937,6 +4941,8 @@ namespace GuckerlHelper
                 FitColumns();
                 copy.Left = Gap;
                 quit.Left = Gap + leftW - quit.Width;
+                Button upd = phone.UpdateButton;
+                upd.SetBounds(copy.Right + 12, copy.Top, Math.Max(120, quit.Left - copy.Right - 24), copy.Height);
 
                 // right: status, numbers, the two buttons, the tabs
                 previewStatus.SetBounds(rx, 10, rw, 22);
@@ -4975,6 +4981,7 @@ namespace GuckerlHelper
                 {
                     copy.Top = list.Bottom + 12;
                     quit.Top = copy.Top;
+                    phone.UpdateButton.Top = copy.Top;
                 }
                 if (notice.Visible && notice.Top != copy.Bottom + 10) notice.Top = copy.Bottom + 10;
                 else if (warn.Visible && warn.Top != copy.Bottom + 10) warn.Top = copy.Bottom + 10;
