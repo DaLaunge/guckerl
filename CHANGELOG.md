@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.7.1] - 2026-12-20
+
+### Changed
+- PC helper: the tab "Bild & Vorschau" is called "Videoeinstellungen" now.
+
 ## [2.7.0] - 2026-12-20
 
 ### Added

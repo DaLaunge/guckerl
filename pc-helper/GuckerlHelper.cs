@@ -4503,7 +4503,7 @@ namespace GuckerlHelper
             return SystemIcons.Application;
         }
 
-        // ---------- the tabs on the right: Handy, Bild & Vorschau, Programm ----------
+        // ---------- the tabs on the right: Handy, Videoeinstellungen, Programm ----------
 
         static TabPage NewPage(string title)
         {
@@ -4602,7 +4602,7 @@ namespace GuckerlHelper
             tabs.Font = new Font("Segoe UI", 10f);
             tabs.SetBounds(814, 300, 400, TabsH);
             pageHandy = NewPage("Handy");
-            pageImage = NewPage("Bild & Vorschau");
+            pageImage = NewPage("Videoeinstellungen");
             pageProg = NewPage("Programm");
             tabs.TabPages.AddRange(new TabPage[] { pageHandy, pageImage, pageProg });
             Controls.Add(tabs);
@@ -4612,7 +4612,7 @@ namespace GuckerlHelper
             phone.Post = delegate(Action a) { try { BeginInvoke(a); } catch (Exception) { } };
             pageHandy.Controls.Add(phone);
 
-            // Bild & Vorschau: a compact list without headings; the explanations are tool tips
+            // Videoeinstellungen: a compact list without headings; the explanations are tool tips
             TableLayoutPanel b = Column();
             pageImage.Controls.Add(b);
             Label lt = new Label();
