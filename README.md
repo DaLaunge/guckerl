@@ -14,6 +14,10 @@ Guckerl macht aus einem Android-Handy eine kabellose WiFi-Webcam für OBS (Bild 
 - Optional Windows helper (`pc-helper/`) that gives every camera a fixed, named address
   (`http://localhost:9000/<name>/`) so OBS keeps working when the phone's IP changes.
   The app can send the helper's source code to the PC (menu: "PC-Programm senden").
+- Install or update Guckerl on other phones straight from the app: the menu entry "App an Handy senden"
+  shares the installed APK via Nearby Share, Bluetooth, mail or messenger
+- Tidy menu: camera, resolution and preview options (FPS, crosshair, screen on) live in the
+  "Bild & Vorschau" submenu
 - No ads, no trackers, no Google services, no third-party libraries
 
 ## Using it with OBS

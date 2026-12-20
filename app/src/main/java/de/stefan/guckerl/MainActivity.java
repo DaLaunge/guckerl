@@ -132,6 +132,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private Button keepButton;
     private TextView flashView;
     private LinearLayout menuPanel;
+    private LinearLayout mainPage, imagePage;
+    private ScrollView menuScroll;
     private Button sizeButton, camButton;
     private List<String> sizeLabels = new ArrayList<>();
     private TextView playLabel;
@@ -326,60 +328,28 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         spLp.topMargin = dp(8);
-        sizeButton = dropButton();
-        sizeButton.setOnClickListener(v -> pick("Auflösung", sizeLabels, sizeIndex, i -> {
-            if (i != sizeIndex) {
-                sizeIndex = i;
-                restartCamera();
-            }
-        }));
-        content.addView(sizeButton, spLp);
 
-        camButton = dropButton();
-        camButton.setOnClickListener(v -> {
-            List<String> labels = new ArrayList<>();
-            for (Cam c : cams) labels.add(c.label);
-            pick("Kamera", labels, camIndex, i -> {
-                if (i != camIndex) {
-                    camIndex = i;
-                    sizeIndex = -1;
-                    updateCamButton();
-                    restartCamera();
-                }
-            });
-        });
-        updateCamButton();
-        content.addView(camButton, spLp);
+        // two pages inside the menu: the main page and the "Bild & Vorschau" page
+        mainPage = new LinearLayout(this);
+        mainPage.setOrientation(LinearLayout.VERTICAL);
+        imagePage = new LinearLayout(this);
+        imagePage.setOrientation(LinearLayout.VERTICAL);
+        imagePage.setVisibility(View.GONE);
+        LinearLayout.LayoutParams pageLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        content.addView(mainPage, pageLp);
+        content.addView(imagePage, pageLp);
 
+        // ---- main page ----
         nameButton = dropButton();
         nameButton.setText("Name: " + camName + "  \u270E");
         nameButton.setOnClickListener(v -> askName());
-        content.addView(nameButton, spLp);
+        mainPage.addView(nameButton, spLp);
 
-        keepButton = dropButton();
-        keepButton.setOnClickListener(v -> {
-            screenOn = !screenOn;
-            applyScreenOn();
-            flash(screenOn ? "Bildschirm bleibt an" : "Bildschirm darf ausgehen",
-                    screenOn ? 0xFF2E7D32 : 0xFFC62828);
-        });
-        content.addView(keepButton, spLp);
-
-        LinearLayout switchRow = new LinearLayout(this);
-        switchRow.setOrientation(LinearLayout.HORIZONTAL);
-        switchRow.setGravity(Gravity.CENTER_VERTICAL);
-        showFps = prefs.getBoolean("fps", true);
-        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
-        switchRow.addView(switchItem("FPS", showFps, on -> {
-            showFps = on;
-            prefs.edit().putBoolean("fps", on).apply();
-            fpsView.setVisibility(on ? View.VISIBLE : View.GONE);
-        }), swLp);
-        switchRow.addView(switchItem("Fadenkreuz", prefs.getBoolean("cross", true), on -> {
-            prefs.edit().putBoolean("cross", on).apply();
-            crossView.setVisibility(on ? View.VISIBLE : View.GONE);
-        }), swLp);
-        content.addView(switchRow, spLp);
+        Button imageButton = dropButton();
+        imageButton.setText("Bild & Vorschau  \u203A");
+        imageButton.setOnClickListener(v -> showImagePage(true));
+        mainPage.addView(imageButton, spLp);
 
         LinearLayout helpRow = new LinearLayout(this);
         helpRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -395,12 +365,78 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         halfLp.rightMargin = dp(6);
         helpRow.addView(helpMenu, halfLp);
         helpRow.addView(sendPc, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        content.addView(helpRow, spLp);
+        mainPage.addView(helpRow, spLp);
 
+        Button sendPhone = dropButton();
+        sendPhone.setText("App an Handy senden (Update)");
+        sendPhone.setGravity(Gravity.CENTER);
+        sendPhone.setOnClickListener(v -> sendApp());
+        mainPage.addView(sendPhone, spLp);
 
-        ScrollView contentScroll = new ScrollView(this);
-        contentScroll.addView(content);
-        menuPanel.addView(contentScroll, new LinearLayout.LayoutParams(
+        // ---- "Bild & Vorschau" page ----
+        Button backButton = dropButton();
+        backButton.setText("\u2039  Bild & Vorschau");
+        backButton.setTypeface(null, android.graphics.Typeface.BOLD);
+        backButton.setBackgroundColor(0xFF263238);
+        backButton.setOnClickListener(v -> showImagePage(false));
+        imagePage.addView(backButton, spLp);
+
+        imagePage.addView(heading("Bild"));
+        sizeButton = dropButton();
+        sizeButton.setOnClickListener(v -> pick("Auflösung", sizeLabels, sizeIndex, i -> {
+            if (i != sizeIndex) {
+                sizeIndex = i;
+                restartCamera();
+            }
+        }));
+        imagePage.addView(sizeButton, spLp);
+
+        camButton = dropButton();
+        camButton.setOnClickListener(v -> {
+            List<String> labels = new ArrayList<>();
+            for (Cam c : cams) labels.add(c.label);
+            pick("Kamera", labels, camIndex, i -> {
+                if (i != camIndex) {
+                    camIndex = i;
+                    sizeIndex = -1;
+                    updateCamButton();
+                    restartCamera();
+                }
+            });
+        });
+        updateCamButton();
+        imagePage.addView(camButton, spLp);
+
+        imagePage.addView(heading("Vorschau"));
+
+        keepButton = dropButton();
+        keepButton.setOnClickListener(v -> {
+            screenOn = !screenOn;
+            applyScreenOn();
+            flash(screenOn ? "Bildschirm bleibt an" : "Bildschirm darf ausgehen",
+                    screenOn ? 0xFF2E7D32 : 0xFFC62828);
+        });
+        imagePage.addView(keepButton, spLp);
+
+        LinearLayout switchRow = new LinearLayout(this);
+        switchRow.setOrientation(LinearLayout.HORIZONTAL);
+        switchRow.setGravity(Gravity.CENTER_VERTICAL);
+        showFps = prefs.getBoolean("fps", true);
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        switchRow.addView(switchItem("FPS", showFps, on -> {
+            showFps = on;
+            prefs.edit().putBoolean("fps", on).apply();
+            fpsView.setVisibility(on ? View.VISIBLE : View.GONE);
+        }), swLp);
+        switchRow.addView(switchItem("Fadenkreuz", prefs.getBoolean("cross", true), on -> {
+            prefs.edit().putBoolean("cross", on).apply();
+            crossView.setVisibility(on ? View.VISIBLE : View.GONE);
+        }), swLp);
+        imagePage.addView(switchRow, spLp);
+
+        menuScroll = new ScrollView(this);
+        menuScroll.addView(content);
+        menuPanel.addView(menuScroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(
@@ -632,6 +668,48 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
+    /**
+     * Shares the installed APK (mail, messenger, Nearby Share, Bluetooth) so another phone
+     * can install Guckerl or update it to this version.
+     */
+    private void sendApp() {
+        try {
+            java.io.File dir = new java.io.File(getCacheDir(), "share");
+            dir.mkdirs();
+            java.io.File out = new java.io.File(dir, ShareProvider.APK_NAME);
+            try (java.io.InputStream in = new java.io.FileInputStream(getApplicationInfo().sourceDir);
+                 java.io.FileOutputStream fo = new java.io.FileOutputStream(out)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) fo.write(buf, 0, n);
+            }
+            String version = "";
+            try {
+                version = " " + getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            } catch (Exception ignored) {
+            }
+            android.net.Uri uri = android.net.Uri.parse("content://" + ShareProvider.AUTHORITY + "/" + ShareProvider.APK_NAME);
+            android.content.Intent send = new android.content.Intent(android.content.Intent.ACTION_SEND);
+            send.setType(ShareProvider.APK_TYPE);
+            send.putExtra(android.content.Intent.EXTRA_STREAM, uri);
+            send.putExtra(android.content.Intent.EXTRA_SUBJECT, "Guckerl" + version + " f\u00FCr dein Handy");
+            send.putExtra(android.content.Intent.EXTRA_TEXT,
+                    "Datei auf dem anderen Handy \u00F6ffnen und " + Q + "Installieren" + Q + " bzw. " + Q + "Aktualisieren" + Q
+                            + " w\u00E4hlen. Beim ersten Mal fragt Android, ob die App (z. B. Dateien oder Messenger)"
+                            + " Apps installieren darf: einmal erlauben.");
+            send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(android.content.Intent.createChooser(send, "Guckerl an ein Handy senden"));
+        } catch (Exception e) {
+            flash("Senden nicht m\u00F6glich", 0xFFC62828);
+        }
+    }
+
+    private void showImagePage(boolean show) {
+        imagePage.setVisibility(show ? View.VISIBLE : View.GONE);
+        mainPage.setVisibility(show ? View.GONE : View.VISIBLE);
+        menuScroll.scrollTo(0, 0);
+    }
+
     private void applyScreenOn() {
         if (screenOn) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -729,7 +807,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             menuPanel.animate().alpha(1f).translationX(0f).setDuration(250).start();
         } else {
             menuPanel.animate().alpha(0f).translationX(dp(140)).setDuration(220)
-                    .withEndAction(() -> menuPanel.setVisibility(View.GONE)).start();
+                    .withEndAction(() -> {
+                        menuPanel.setVisibility(View.GONE);
+                        showImagePage(false);
+                    }).start();
         }
     }
 
@@ -1491,8 +1572,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + BSN + "3. Breite " + w + " und Höhe " + h + " eintragen, mit OK bestätigen."
                         + BSN + BSN + "Für den Ton in der Quelle " + Q + "Audio über OBS steuern" + Q + " aktivieren."
                         + BSN + BSN + "Alternative nur Bild: Medienquelle, " + Q + "Lokale Datei" + Q + " aus, Eingabe " + base + "/video"
-                        + BSN + BSN + "Feste Namen statt IP: Im Men\u00FC " + Q + "Programm f\u00FCr den PC senden" + Q
-                        + " ausw\u00E4hlen und die Datei per Mail oder Messenger an den PC schicken.")
+                        + BSN + BSN + "Feste Namen statt IP: Im Men\u00FC " + Q + "PC-Programm senden" + Q
+                        + " ausw\u00E4hlen und die Datei per Mail oder Messenger an den PC schicken."
+                        + BSN + BSN + "Weitere Handys installieren oder aktualisieren: Im Men\u00FC " + Q + "App an Handy senden" + Q
+                        + " w\u00E4hlen und die Datei z. B. per Nearby Share, Bluetooth oder Messenger schicken.")
                 .setPositiveButton("OK", null)
                 .setNeutralButton("Feste IP-Adresse", (dlg, which) -> showFixedIpHelp())
                 .show();

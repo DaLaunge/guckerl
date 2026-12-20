@@ -13,13 +13,22 @@ import android.provider.OpenableColumns;
 import java.io.File;
 import java.io.FileNotFoundException;
 
-/** Hands the PC helper zip (copied to the cache folder) to mail and messenger apps. */
+/**
+ * Hands files copied to the cache folder to mail, messenger and nearby-share apps:
+ * the PC helper zip and the app's own APK (to install or update Guckerl on another phone).
+ */
 public class ShareProvider extends ContentProvider {
     public static final String AUTHORITY = "de.stefan.guckerl.share";
     public static final String FILE_NAME = "GuckerlHelper.zip";
+    public static final String APK_NAME = "Guckerl.apk";
+    public static final String APK_TYPE = "application/vnd.android.package-archive";
 
-    private File file() {
-        return new File(new File(getContext().getCacheDir(), "share"), FILE_NAME);
+    private static String name(Uri uri) {
+        return APK_NAME.equals(uri.getLastPathSegment()) ? APK_NAME : FILE_NAME;
+    }
+
+    private File file(Uri uri) {
+        return new File(new File(getContext().getCacheDir(), "share"), name(uri));
     }
 
     @Override
@@ -30,18 +39,18 @@ public class ShareProvider extends ContentProvider {
     @Override
     public Cursor query(Uri uri, String[] projection, String selection, String[] args, String sort) {
         MatrixCursor c = new MatrixCursor(new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE});
-        c.addRow(new Object[]{FILE_NAME, file().length()});
+        c.addRow(new Object[]{name(uri), file(uri).length()});
         return c;
     }
 
     @Override
     public String getType(Uri uri) {
-        return "application/zip";
+        return APK_NAME.equals(name(uri)) ? APK_TYPE : "application/zip";
     }
 
     @Override
     public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
-        return ParcelFileDescriptor.open(file(), ParcelFileDescriptor.MODE_READ_ONLY);
+        return ParcelFileDescriptor.open(file(uri), ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
     @Override
