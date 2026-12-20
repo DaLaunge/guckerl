@@ -1,0 +1,1 @@
+PC-Helper: Im Reiter „Programm“ wählbar, was beim Start passiert, wenn er schon läuft: nur eine Instanz, mehrere Instanzen oder offene Instanzen beenden.

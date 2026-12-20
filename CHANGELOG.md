@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.7.0] - 2026-12-20
+
+### Added
+- PC helper: tab "Programm", "Wenn Guckerl Helper schon läuft": only one instance (a notice, as before), several instances at once, or close the running instances when it is started. Several instances: only the first one serves the OBS addresses (port 9000); the others show the preview and the settings.
+
 ## [2.6.6] - 2026-12-20
 
 ### Changed

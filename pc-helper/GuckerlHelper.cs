@@ -3978,6 +3978,14 @@ namespace GuckerlHelper
             set { SetInt("StepsHidden", value); }
         }
 
+        /// <summary>What happens when the program is started while it already runs:
+        /// 0 = only one (a notice), 1 = several at once, 2 = close the running ones and start the new one.</summary>
+        public static int StartMode
+        {
+            get { return Math.Max(0, Math.Min(2, GetInt("StartMode", 0))); }
+            set { SetInt("StartMode", value); }
+        }
+
         public static int PreviewFps
         {
             get { return GetInt("PreviewFps", 15); }
@@ -4023,6 +4031,7 @@ namespace GuckerlHelper
         Button copy = new Button();
         Button quit = new Button();
         CheckBox auto = new CheckBox();
+        ComboBox startModeBox = new ComboBox();
         Preview pv = new Preview();
         PictureBox pic = new PictureBox();
         Label previewTitle = new Label();
@@ -4701,6 +4710,24 @@ namespace GuckerlHelper
             AddTo(p, Head("Guckerl Helper " + Hub.HelperVersion, true), false);
             Ui.FitCheck(auto, 360);
             AddTo(p, auto, false);
+            Label sm = new Label();
+            sm.Text = "Wenn Guckerl Helper schon läuft:";
+            Wrap(sm);
+            sm.Margin = new Padding(3, 6, 3, 0);
+            AddTo(p, sm, false);
+            startModeBox.DropDownStyle = ComboBoxStyle.DropDownList;
+            startModeBox.Items.AddRange(new object[] {
+                "Nur eine Instanz erlauben (Hinweis anzeigen)",
+                "Mehrere Instanzen erlauben",
+                "Offene Instanzen beim Start beenden" });
+            startModeBox.SelectedIndex = Settings.StartMode;
+            startModeBox.SelectedIndexChanged += delegate
+            {
+                if (startModeBox.SelectedIndex >= 0) Settings.StartMode = startModeBox.SelectedIndex;
+            };
+            AddTo(p, startModeBox, true);
+            tips.SetToolTip(startModeBox, "Gilt beim nächsten Start. Mehrere Instanzen: Nur die zuerst gestartete bedient die "
+                + "OBS-Adressen (Port " + Hub.HttpPort + "), die weiteren zeigen Vorschau und Einstellungen.");
             StyleButton(kioskBtn);
             AddTo(p, kioskBtn, false);
             firewallBtn.Text = "Firewall prüfen und freigeben …";
@@ -5542,9 +5569,18 @@ namespace GuckerlHelper
                 else if (args[i] == "--update-port" && i + 1 < args.Length) int.TryParse(args[i + 1], out UpdateServer.Port);
                 else if (args[i] == "--update-dir" && i + 1 < args.Length) UpdateServer.Dir = args[i + 1];
             }
+            // what happens when the program runs already is chosen by the user (tab "Programm")
+            int startMode = Settings.StartMode;
+            if (startMode == 2) CloseOtherInstances();
             bool created;
             Mutex mutex = new Mutex(true, "GuckerlHelper_single_" + Hub.HttpPort, out created);
-            if (!created)
+            if (!created && startMode == 2)
+            {
+                // the closed one may still be shutting down: wait for it to let go
+                try { created = mutex.WaitOne(5000); }
+                catch (AbandonedMutexException) { created = true; }
+            }
+            if (!created && startMode != 1)
             {
                 if (!headless) MessageBox.Show("Guckerl Helper l\u00E4uft bereits (Symbol neben der Uhr).");
                 return;
@@ -5593,6 +5629,32 @@ namespace GuckerlHelper
             Application.EnableVisualStyles();
             Application.Run(new MainForm(minimized));
             GC.KeepAlive(mutex);
+        }
+
+        /// <summary>Ends every other running Guckerl Helper (any version, from any folder), like Start.bat does.</summary>
+        static void CloseOtherInstances()
+        {
+            int me = Process.GetCurrentProcess().Id;
+            List<Process> others = new List<Process>();
+            foreach (Process pr in Process.GetProcesses())
+            {
+                try
+                {
+                    if (pr.Id != me && pr.ProcessName.StartsWith("GuckerlHelper", StringComparison.OrdinalIgnoreCase)) others.Add(pr);
+                    else pr.Dispose();
+                }
+                catch (Exception) { }
+            }
+            foreach (Process pr in others)
+            {
+                try
+                {
+                    pr.Kill();
+                    pr.WaitForExit(5000);
+                }
+                catch (Exception) { }
+                finally { pr.Dispose(); }
+            }
         }
     }
 }
