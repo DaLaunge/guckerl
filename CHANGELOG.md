@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.9.1] - 2026-12-25
+
+### Changed
+- PC helper: the number field of the zoom looks like an input field of Windows 11 (rounded, line at the bottom in the accent colour while typing, the "x" inside the field).
+
 ## [2.9.0] - 2026-12-25
 
 ### Added

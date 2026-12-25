@@ -2747,7 +2747,7 @@ namespace GuckerlHelper
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
 
-        static System.Drawing.Drawing2D.GraphicsPath Rounded(Rectangle r, int radius)
+        internal static System.Drawing.Drawing2D.GraphicsPath Rounded(Rectangle r, int radius)
         {
             int d = radius * 2;
             System.Drawing.Drawing2D.GraphicsPath p = new System.Drawing.Drawing2D.GraphicsPath();
@@ -2757,6 +2757,98 @@ namespace GuckerlHelper
             p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             p.CloseFigure();
             return p;
+        }
+    }
+
+    /// <summary>
+    /// A small input field in the style of Windows 11: rounded, white, with a darker line at the bottom that gets the
+    /// accent colour while the user types. A unit such as "x" stands behind the text inside the field.
+    /// </summary>
+    class FluentField : Control
+    {
+        public readonly TextBox Box = new TextBox();
+        readonly string unit;
+        readonly string widest;         // the longest text that has to fit
+        bool hover;
+
+        public FluentField(string unit, string widest)
+        {
+            this.unit = unit;
+            this.widest = widest;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            SetStyle(ControlStyles.Selectable, false);
+            BackColor = Color.Transparent;
+            Cursor = Cursors.IBeam;
+            Box.BorderStyle = BorderStyle.None;
+            Box.TextAlign = HorizontalAlignment.Right;
+            Box.GotFocus += delegate { Restyle(); };
+            Box.LostFocus += delegate { Restyle(); };
+            Box.MouseEnter += delegate { hover = true; Restyle(); };
+            Box.MouseLeave += delegate { hover = false; Restyle(); };
+            Controls.Add(Box);
+            Restyle();
+            Fit();
+        }
+
+        Color Fill
+        {
+            get
+            {
+                if (!Enabled) return Color.FromArgb(245, 245, 245);
+                return hover && !Box.Focused ? Color.FromArgb(249, 249, 249) : Color.White;
+            }
+        }
+
+        void Restyle()
+        {
+            if (Box.BackColor != Fill) Box.BackColor = Fill;
+            Invalidate();
+        }
+
+        float Unit { get { return Font.Height / 18f; } }       // 1 at 100 % scaling, grows with the font
+
+        /// <summary>The size follows from the font, so it is right at every scaling of Windows.</summary>
+        void Fit()
+        {
+            int pad = (int)Math.Round(8 * Unit);
+            int text = TextRenderer.MeasureText(widest, Font, Size.Empty, TextFormatFlags.NoPadding).Width + (int)Math.Round(6 * Unit);
+            int unitW = TextRenderer.MeasureText(unit, Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+            Size = new Size(pad + text + unitW + pad, Box.PreferredHeight + (int)Math.Round(7 * Unit));
+            Box.SetBounds(pad, (Height - Box.PreferredHeight) / 2, text, Box.PreferredHeight);
+        }
+
+        protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); Fit(); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Fit(); }
+        protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); hover = false; Restyle(); }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Restyle(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Restyle(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { Box.Focus(); base.OnMouseDown(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            bool focus = Enabled && Box.Focused;
+            using (System.Drawing.Drawing2D.GraphicsPath p = IconButton.Rounded(new Rectangle(0, 0, Width - 1, Height - 1),
+                Math.Max(3, (int)Math.Round(4 * Unit))))
+            {
+                using (Brush b = new SolidBrush(Fill)) g.FillPath(b, p);
+                using (Pen pen = new Pen(Color.FromArgb(213, 213, 213))) g.DrawPath(pen, p);
+                if (Enabled)
+                {
+                    // the line at the bottom follows the round corners
+                    float line = focus ? Math.Max(2f, 2 * Unit) : 1f;
+                    g.SetClip(new RectangleF(0, Height - line - 0.5f, Width, line + 1));
+                    Color c = focus ? Color.FromArgb(0, 95, 184) : Color.FromArgb(134, 134, 134);
+                    if (focus) using (Brush b = new SolidBrush(c)) g.FillPath(b, p);
+                    using (Pen pen = new Pen(c)) g.DrawPath(pen, p);
+                    g.ResetClip();
+                }
+            }
+            Rectangle u = new Rectangle(Box.Right, Box.Top, Width - Box.Right, Box.Height);
+            TextRenderer.DrawText(g, unit, Font, u, Enabled ? Color.FromArgb(96, 96, 96) : Color.FromArgb(160, 160, 160),
+                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding);
         }
     }
 
@@ -2854,7 +2946,8 @@ namespace GuckerlHelper
         readonly ComboBox cbQuality = new ComboBox();
         readonly ComboBox cbScreen = new ComboBox();
         readonly TrackBar zoom = new TrackBar();
-        readonly TextBox zoomBox = new TextBox();      // the zoom as a number, can be typed in
+        readonly FluentField zoomField = new FluentField("x", "10,00");
+        readonly TextBox zoomBox;               // the zoom as a number, can be typed in (the text of zoomField)
         readonly ToolTip zoomTip = new ToolTip();
         readonly CheckBox chkMute = new CheckBox();
         readonly CheckBox chkStream = new CheckBox();
@@ -2932,29 +3025,22 @@ namespace GuckerlHelper
             zoom.AutoSize = false;
             zoom.Height = 30;
             zoom.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            zoomBox.Width = 48;
+            zoomBox = zoomField.Box;
             zoomBox.MaxLength = 8;
-            zoomBox.TextAlign = HorizontalAlignment.Right;
-            zoomBox.Anchor = AnchorStyles.Left;
-            Label zoomUnit = new Label();
-            zoomUnit.Text = "x";
-            zoomUnit.AutoSize = true;
-            zoomUnit.Margin = new Padding(0, 0, 3, 0);
-            zoomUnit.Anchor = AnchorStyles.Left;
+            zoomField.Anchor = AnchorStyles.Right;
+            zoomField.Margin = new Padding(6, 0, 0, 0);
             TableLayoutPanel zp = new TableLayoutPanel();
-            zp.ColumnCount = 3;
+            zp.ColumnCount = 2;
             zp.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            zp.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             zp.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             zp.RowCount = 1;
             zp.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             zp.AutoSize = true;
             zp.Margin = new Padding(0);
             zp.Controls.Add(zoom, 0, 0);
-            zp.Controls.Add(zoomBox, 1, 0);
-            zp.Controls.Add(zoomUnit, 2, 0);
+            zp.Controls.Add(zoomField, 1, 0);
             inputs.Add(zoom);
-            inputs.Add(zoomBox);
+            inputs.Add(zoomField);
             AddRow("Zoom", zp);
 
             chkMute.Text = "Ton stumm schalten";
@@ -2988,7 +3074,7 @@ namespace GuckerlHelper
                 touched.Remove("zoom");
                 settleUntil = DateTime.Now.AddSeconds(3);
                 cbSize.Enabled = false;
-                zoom.Enabled = zoomBox.Enabled = false;
+                zoom.Enabled = zoomField.Enabled = false;
                 Say("Kamera wird gewechselt …", Color.DimGray);
                 Queue("camera", cbCamera.SelectedIndex.ToString());
             };
@@ -3488,7 +3574,7 @@ namespace GuckerlHelper
                 bool canZoom = zoomMax > zoomMin;
                 zoomNow = zcur;
                 if (zoom.Enabled != canZoom) zoom.Enabled = canZoom;
-                if (zoomBox.Enabled != canZoom) zoomBox.Enabled = canZoom;
+                if (zoomField.Enabled != canZoom) zoomField.Enabled = canZoom;
                 PlaceZoom();
                 ShowZoom(false);
                 string tip = "Zahl von " + ZoomText(zoomMin) + " bis " + ZoomText(zoomMax) + " eingeben und Enter drücken";
