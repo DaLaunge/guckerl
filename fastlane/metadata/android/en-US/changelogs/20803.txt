@@ -1,0 +1,1 @@
+App: all switches are at the top of the menu now, the selections follow below them.

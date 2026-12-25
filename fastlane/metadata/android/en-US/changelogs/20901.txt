@@ -1,0 +1,1 @@
+PC helper: the number field of the zoom now looks like a Windows 11 input field.

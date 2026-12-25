@@ -2747,7 +2747,7 @@ namespace GuckerlHelper
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
         }
 
-        static System.Drawing.Drawing2D.GraphicsPath Rounded(Rectangle r, int radius)
+        internal static System.Drawing.Drawing2D.GraphicsPath Rounded(Rectangle r, int radius)
         {
             int d = radius * 2;
             System.Drawing.Drawing2D.GraphicsPath p = new System.Drawing.Drawing2D.GraphicsPath();
@@ -2757,6 +2757,98 @@ namespace GuckerlHelper
             p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             p.CloseFigure();
             return p;
+        }
+    }
+
+    /// <summary>
+    /// A small input field in the style of Windows 11: rounded, white, with a darker line at the bottom that gets the
+    /// accent colour while the user types. A unit such as "x" stands behind the text inside the field.
+    /// </summary>
+    class FluentField : Control
+    {
+        public readonly TextBox Box = new TextBox();
+        readonly string unit;
+        readonly string widest;         // the longest text that has to fit
+        bool hover;
+
+        public FluentField(string unit, string widest)
+        {
+            this.unit = unit;
+            this.widest = widest;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw | ControlStyles.SupportsTransparentBackColor, true);
+            SetStyle(ControlStyles.Selectable, false);
+            BackColor = Color.Transparent;
+            Cursor = Cursors.IBeam;
+            Box.BorderStyle = BorderStyle.None;
+            Box.TextAlign = HorizontalAlignment.Right;
+            Box.GotFocus += delegate { Restyle(); };
+            Box.LostFocus += delegate { Restyle(); };
+            Box.MouseEnter += delegate { hover = true; Restyle(); };
+            Box.MouseLeave += delegate { hover = false; Restyle(); };
+            Controls.Add(Box);
+            Restyle();
+            Fit();
+        }
+
+        Color Fill
+        {
+            get
+            {
+                if (!Enabled) return Color.FromArgb(245, 245, 245);
+                return hover && !Box.Focused ? Color.FromArgb(249, 249, 249) : Color.White;
+            }
+        }
+
+        void Restyle()
+        {
+            if (Box.BackColor != Fill) Box.BackColor = Fill;
+            Invalidate();
+        }
+
+        float Unit { get { return Font.Height / 18f; } }       // 1 at 100 % scaling, grows with the font
+
+        /// <summary>The size follows from the font, so it is right at every scaling of Windows.</summary>
+        void Fit()
+        {
+            int pad = (int)Math.Round(8 * Unit);
+            int text = TextRenderer.MeasureText(widest, Font, Size.Empty, TextFormatFlags.NoPadding).Width + (int)Math.Round(6 * Unit);
+            int unitW = TextRenderer.MeasureText(unit, Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+            Size = new Size(pad + text + unitW + pad, Box.PreferredHeight + (int)Math.Round(7 * Unit));
+            Box.SetBounds(pad, (Height - Box.PreferredHeight) / 2, text, Box.PreferredHeight);
+        }
+
+        protected override void OnFontChanged(EventArgs e) { base.OnFontChanged(e); Fit(); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); Fit(); }
+        protected override void OnEnabledChanged(EventArgs e) { base.OnEnabledChanged(e); hover = false; Restyle(); }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Restyle(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Restyle(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { Box.Focus(); base.OnMouseDown(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            bool focus = Enabled && Box.Focused;
+            using (System.Drawing.Drawing2D.GraphicsPath p = IconButton.Rounded(new Rectangle(0, 0, Width - 1, Height - 1),
+                Math.Max(3, (int)Math.Round(4 * Unit))))
+            {
+                using (Brush b = new SolidBrush(Fill)) g.FillPath(b, p);
+                using (Pen pen = new Pen(Color.FromArgb(213, 213, 213))) g.DrawPath(pen, p);
+                if (Enabled)
+                {
+                    // the line at the bottom follows the round corners
+                    float line = focus ? Math.Max(2f, 2 * Unit) : 1f;
+                    g.SetClip(new RectangleF(0, Height - line - 0.5f, Width, line + 1));
+                    Color c = focus ? Color.FromArgb(0, 95, 184) : Color.FromArgb(134, 134, 134);
+                    if (focus) using (Brush b = new SolidBrush(c)) g.FillPath(b, p);
+                    using (Pen pen = new Pen(c)) g.DrawPath(pen, p);
+                    g.ResetClip();
+                }
+            }
+            Rectangle u = new Rectangle(Box.Right, Box.Top, Width - Box.Right, Box.Height);
+            TextRenderer.DrawText(g, unit, Font, u, Enabled ? Color.FromArgb(96, 96, 96) : Color.FromArgb(160, 160, 160),
+                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding);
         }
     }
 
@@ -2854,7 +2946,9 @@ namespace GuckerlHelper
         readonly ComboBox cbQuality = new ComboBox();
         readonly ComboBox cbScreen = new ComboBox();
         readonly TrackBar zoom = new TrackBar();
-        readonly Label zoomValue = new Label();
+        readonly FluentField zoomField = new FluentField("x", "10,00");
+        readonly TextBox zoomBox;               // the zoom as a number, can be typed in (the text of zoomField)
+        readonly ToolTip zoomTip = new ToolTip();
         readonly CheckBox chkMute = new CheckBox();
         readonly CheckBox chkStream = new CheckBox();
         readonly CheckBox chkLevel = new CheckBox();
@@ -2873,6 +2967,7 @@ namespace GuckerlHelper
         bool sendRunning, busy, zoomDirty;
         DateTime lastPoll = DateTime.MinValue, settleUntil = DateTime.MinValue;
         double zoomMin = 1, zoomMax = 1;
+        double zoomNow = 1;                     // the exact value; the slider only has 100 steps
         int generation;                         // grows with every change of the phone: late answers of the old one are ignored
         int row;
 
@@ -2930,9 +3025,10 @@ namespace GuckerlHelper
             zoom.AutoSize = false;
             zoom.Height = 30;
             zoom.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            zoomValue.AutoSize = true;
-            zoomValue.Anchor = AnchorStyles.Left;
-            zoomValue.MinimumSize = new Size(52, 0);
+            zoomBox = zoomField.Box;
+            zoomBox.MaxLength = 8;
+            zoomField.Anchor = AnchorStyles.Right;
+            zoomField.Margin = new Padding(6, 0, 0, 0);
             TableLayoutPanel zp = new TableLayoutPanel();
             zp.ColumnCount = 2;
             zp.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
@@ -2942,8 +3038,9 @@ namespace GuckerlHelper
             zp.AutoSize = true;
             zp.Margin = new Padding(0);
             zp.Controls.Add(zoom, 0, 0);
-            zp.Controls.Add(zoomValue, 1, 0);
+            zp.Controls.Add(zoomField, 1, 0);
             inputs.Add(zoom);
+            inputs.Add(zoomField);
             AddRow("Zoom", zp);
 
             chkMute.Text = "Ton stumm schalten";
@@ -2977,7 +3074,7 @@ namespace GuckerlHelper
                 touched.Remove("zoom");
                 settleUntil = DateTime.Now.AddSeconds(3);
                 cbSize.Enabled = false;
-                zoom.Enabled = false;
+                zoom.Enabled = zoomField.Enabled = false;
                 Say("Kamera wird gewechselt …", Color.DimGray);
                 Queue("camera", cbCamera.SelectedIndex.ToString());
             };
@@ -3015,20 +3112,28 @@ namespace GuckerlHelper
                 if (zoomDirty)
                 {
                     zoomDirty = false;
-                    Queue("zoom", ZoomValue().ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+                    Queue("zoom", zoomNow.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
                 }
                 else zoomTimer.Stop();
             };
             zoom.Scroll += delegate
             {
-                Touch("zoom");
-                ShowZoom();
-                zoomDirty = true;
-                if (!zoomTimer.Enabled) zoomTimer.Start();
+                zoomNow = zoomMin + (zoomMax - zoomMin) * zoom.Value / 100.0;
+                SendZoom();
+            };
+            zoomBox.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; TypedZoom(); zoomBox.SelectAll(); }
+                else if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; ShowZoom(true); zoomBox.SelectAll(); }
+            };
+            zoomBox.Leave += delegate
+            {
+                // also called when the box is switched off because the phone is gone: then nothing is sent
+                if (zoomBox.Enabled) TypedZoom(); else ShowZoom(true);
             };
 
             SetInputs(false);
-            ShowZoom();
+            ShowZoom(true);
         }
 
         void AddRow(string label, Control c)
@@ -3071,15 +3176,52 @@ namespace GuckerlHelper
             return touched.TryGetValue(key, out t) && (DateTime.Now - t).TotalSeconds < 4;
         }
 
-        double ZoomValue()
+        void SendZoom()
         {
-            return zoomMin + (zoomMax - zoomMin) * zoom.Value / 100.0;
+            Touch("zoom");
+            ShowZoom(true);
+            zoomDirty = true;
+            if (!zoomTimer.Enabled) zoomTimer.Start();
         }
 
-        void ShowZoom()
+        /// <summary>Takes over what was typed into the zoom box: with comma or point, limited to what the camera can do.</summary>
+        void TypedZoom()
         {
-            string t = ZoomValue().ToString("0.0", System.Globalization.CultureInfo.CurrentCulture) + "x";
-            if (zoomValue.Text != t) zoomValue.Text = t;
+            if (!zoomBox.Modified) return;
+            string t = zoomBox.Text.Trim().TrimEnd('x', 'X').Trim().Replace(',', '.');
+            double z;
+            if (!double.TryParse(t, System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture, out z) || double.IsNaN(z))
+            {
+                ShowZoom(true);
+                Say("Bitte beim Zoom eine Zahl eingeben, zum Beispiel 1,5.", Color.DarkRed);
+                return;
+            }
+            zoomNow = Math.Max(zoomMin, Math.Min(zoomMax, Math.Round(z, 2)));
+            PlaceZoom();
+            SendZoom();
+        }
+
+        /// <summary>Moves the slider to the current value.</summary>
+        void PlaceZoom()
+        {
+            if (zoomMax <= zoomMin) return;
+            int pos = Math.Max(0, Math.Min(100, (int)Math.Round((zoomNow - zoomMin) / (zoomMax - zoomMin) * 100)));
+            if (zoom.Value != pos) zoom.Value = pos;
+        }
+
+        /// <summary>force = false: what the user is typing right now stays.</summary>
+        void ShowZoom(bool force)
+        {
+            if (!force && zoomBox.Enabled && zoomBox.Focused && zoomBox.Modified) return;
+            string t = ZoomText(zoomNow);
+            if (zoomBox.Text != t) zoomBox.Text = t;
+            zoomBox.Modified = false;
+        }
+
+        static string ZoomText(double z)
+        {
+            return z.ToString("0.0#", System.Globalization.CultureInfo.CurrentCulture);
         }
 
         void SetInputs(bool on)
@@ -3111,6 +3253,7 @@ namespace GuckerlHelper
             lock (sendLock) { pending.Clear(); }
             zoomDirty = false;
             zoomTimer.Stop();
+            ShowZoom(true);                          // a number typed for the other phone is dropped
             lastPoll = DateTime.MinValue;
             settleUntil = DateTime.MinValue;
             foreach (ComboBox b in new ComboBox[] { cbCamera, cbSize, cbQuality, cbScreen }) { b.Items.Clear(); b.SelectedIndex = -1; }
@@ -3429,13 +3572,13 @@ namespace GuckerlHelper
                 zoomMin = zmin;
                 zoomMax = Math.Max(zmax, zmin);
                 bool canZoom = zoomMax > zoomMin;
+                zoomNow = zcur;
                 if (zoom.Enabled != canZoom) zoom.Enabled = canZoom;
-                if (canZoom)
-                {
-                    int pos = Math.Max(0, Math.Min(100, (int)Math.Round((zcur - zoomMin) / (zoomMax - zoomMin) * 100)));
-                    if (zoom.Value != pos) zoom.Value = pos;
-                }
-                ShowZoom();
+                if (zoomField.Enabled != canZoom) zoomField.Enabled = canZoom;
+                PlaceZoom();
+                ShowZoom(false);
+                string tip = "Zahl von " + ZoomText(zoomMin) + " bis " + ZoomText(zoomMax) + " eingeben und Enter drücken";
+                if (zoomTip.GetToolTip(zoomBox) != tip) zoomTip.SetToolTip(zoomBox, tip);
             }
         }
     }

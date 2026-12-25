@@ -1,0 +1,1 @@
+App: Der Schalter „Beim Hochfahren starten“ heißt jetzt „Autostart“ und steht im Menü neben „Fernsteuern“.

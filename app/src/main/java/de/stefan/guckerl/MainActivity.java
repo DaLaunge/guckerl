@@ -323,6 +323,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         // standard: on and dimmed
         screenMode = prefs.getInt("screenmode", 0);
         kiosk = Kiosk.isOwner(this);
+        if (b == null && getIntent() != null && getIntent().getBooleanExtra(BootReceiver.EXTRA_BOOT, false)) wakeAfterBoot();
         // the setup program hands over the update address: adb shell am start -n de.stefan.guckerl/.MainActivity --es updateurl http://pc:9001
         String giv = getIntent() != null ? getIntent().getStringExtra("updateurl") : null;
         if (giv != null) prefs.edit().putString("updateurl", Updater.normalize(giv)).apply();
@@ -406,7 +407,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         crossView.setVisibility(prefs.getBoolean("cross", true) ? View.VISIBLE : View.GONE);
         previewBox.addView(crossView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-        levelOn = prefs.getBoolean("level", false);
+        levelOn = prefs.getBoolean("level", true);
         levelView = new LevelView(this);
         levelView.setVisibility(levelOn ? View.VISIBLE : View.GONE);
         previewBox.addView(levelView, new FrameLayout.LayoutParams(
@@ -458,15 +459,67 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         nameView.setSingleLine(true);
         content.addView(nameView);
 
-        nameButton = dropButton();
-        nameButton.setText("Name: " + camName + "  ✎");
-        nameButton.setOnClickListener(v -> askName());
-        content.addView(nameButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
+        // the switches come first, the buttons that open a selection below them
         LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         spLp.topMargin = dp(8);
+        LinearLayout switchRow = new LinearLayout(this);
+        switchRow.setOrientation(LinearLayout.HORIZONTAL);
+        switchRow.setGravity(Gravity.CENTER_VERTICAL);
+        showFps = prefs.getBoolean("fps", true);
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        swLp.rightMargin = dp(6);
+        LinearLayout.LayoutParams swLp2 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        switchRow.addView(switchItem("FPS", showFps, on -> {
+            showFps = on;
+            prefs.edit().putBoolean("fps", on).apply();
+            showStatus();
+        }), swLp);
+        switchRow.addView(switchItem("Fadenkreuz", prefs.getBoolean("cross", true), on -> {
+            prefs.edit().putBoolean("cross", on).apply();
+            crossView.setVisibility(on ? View.VISIBLE : View.GONE);
+        }), swLp2);
+        content.addView(switchRow, spLp);
+
+        LinearLayout switchRow2 = new LinearLayout(this);
+        switchRow2.setOrientation(LinearLayout.HORIZONTAL);
+        switchRow2.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams swLp3 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        swLp3.rightMargin = dp(6);
+        switchRow2.addView(switchItem("Wasserwaage", levelOn, on -> setLevel(on)), swLp3);
+        switchRow2.addView(switchItem("Ton komprimieren", prefs.getBoolean("aac", true), on -> {
+            prefs.edit().putBoolean("aac", on).apply();
+            MjpegServer sv = server;
+            if (sv != null) sv.setAudioCompressed(on);
+            flash(on ? "Ton komprimiert (ca. 64 kbit/s). Quelle in OBS neu laden"
+                    : "Ton unkomprimiert (768 kbit/s). Quelle in OBS neu laden", on ? 0xFF2E7D32 : 0xFF455A64);
+        }), new LinearLayout.LayoutParams(0, dp(46), 1f));
+        content.addView(switchRow2, spLp);
+
+        LinearLayout switchRow3 = new LinearLayout(this);
+        switchRow3.setOrientation(LinearLayout.HORIZONTAL);
+        switchRow3.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams swLp4 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        if (!kiosk) swLp4.rightMargin = dp(6);
+        remoteAllowed = prefs.getBoolean("remote", true);
+        switchRow3.addView(switchItem("Fernsteuern", remoteAllowed, on -> {
+            remoteAllowed = on;
+            prefs.edit().putBoolean("remote", on).apply();
+            flash(on ? "Der PC darf Kamera, Aufl\u00F6sung und mehr \u00E4ndern" : "Fernsteuerung aus", on ? 0xFF2E7D32 : 0xFF455A64);
+        }), swLp4);
+        if (!kiosk) {   // a kiosk phone starts Guckerl by itself anyway
+            LinearLayout bootRow = (LinearLayout) switchItem("Autostart",
+                    prefs.getBoolean(BootReceiver.PREF_BOOT, false) && BootReceiver.allowed(this), this::bootSwitchChanged);
+            bootSwitch = (android.widget.Switch) bootRow.getChildAt(1);
+            switchRow3.addView(bootRow, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        }
+        content.addView(switchRow3, spLp);
+
+        nameButton = dropButton();
+        nameButton.setText("Name: " + camName + "  ✎");
+        nameButton.setOnClickListener(v -> askName());
+        content.addView(nameButton, spLp);
+
         keepButton = dropButton();
         keepButton.setOnClickListener(v -> setScreenMode((screenMode + 1) % 3, null));
         content.addView(keepButton, spLp);
@@ -518,49 +571,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             updateButtonText();
             content.addView(updateButton, spLp);
         }
-
-        LinearLayout switchRow = new LinearLayout(this);
-        switchRow.setOrientation(LinearLayout.HORIZONTAL);
-        switchRow.setGravity(Gravity.CENTER_VERTICAL);
-        showFps = prefs.getBoolean("fps", true);
-        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(0, dp(46), 1f);
-        swLp.rightMargin = dp(6);
-        LinearLayout.LayoutParams swLp2 = new LinearLayout.LayoutParams(0, dp(46), 1f);
-        switchRow.addView(switchItem("FPS", showFps, on -> {
-            showFps = on;
-            prefs.edit().putBoolean("fps", on).apply();
-            showStatus();
-        }), swLp);
-        switchRow.addView(switchItem("Fadenkreuz", prefs.getBoolean("cross", true), on -> {
-            prefs.edit().putBoolean("cross", on).apply();
-            crossView.setVisibility(on ? View.VISIBLE : View.GONE);
-        }), swLp2);
-        content.addView(switchRow, spLp);
-
-        LinearLayout switchRow2 = new LinearLayout(this);
-        switchRow2.setOrientation(LinearLayout.HORIZONTAL);
-        switchRow2.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams swLp3 = new LinearLayout.LayoutParams(0, dp(46), 1f);
-        swLp3.rightMargin = dp(6);
-        switchRow2.addView(switchItem("Wasserwaage", levelOn, on -> setLevel(on)), swLp3);
-        switchRow2.addView(switchItem("Ton komprimieren", prefs.getBoolean("aac", false), on -> {
-            prefs.edit().putBoolean("aac", on).apply();
-            MjpegServer sv = server;
-            if (sv != null) sv.setAudioCompressed(on);
-            flash(on ? "Ton komprimiert (ca. 64 kbit/s). Quelle in OBS neu laden"
-                    : "Ton unkomprimiert (768 kbit/s). Quelle in OBS neu laden", on ? 0xFF2E7D32 : 0xFF455A64);
-        }), new LinearLayout.LayoutParams(0, dp(46), 1f));
-        content.addView(switchRow2, spLp);
-
-        LinearLayout.LayoutParams remoteLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
-        remoteLp.topMargin = dp(8);
-        remoteAllowed = prefs.getBoolean("remote", true);
-        content.addView(switchItem("Fernsteuern", remoteAllowed, on -> {
-            remoteAllowed = on;
-            prefs.edit().putBoolean("remote", on).apply();
-            flash(on ? "Der PC darf Kamera, Aufl\u00F6sung und mehr \u00E4ndern" : "Fernsteuerung aus", on ? 0xFF2E7D32 : 0xFF455A64);
-        }), remoteLp);
 
         LinearLayout helpRow = new LinearLayout(this);
         helpRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1131,6 +1141,82 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
+    // ---- start after the phone has booted: needs the permission "display over other apps", see BootReceiver ----
+
+    private android.widget.Switch bootSwitch;
+    private boolean bootGuard;               // the switch is being set by the app, not by the user
+    private boolean bootPending;             // the user is in the settings to give the permission
+
+    private void setBootSwitch(boolean on) {
+        if (bootSwitch == null) return;
+        bootGuard = true;
+        bootSwitch.setChecked(on);
+        bootGuard = false;
+    }
+
+    private void setBoot(boolean on) {
+        prefs.edit().putBoolean(BootReceiver.PREF_BOOT, on).apply();
+        flash(on ? "Guckerl startet nach dem Hochfahren von selbst" : "Kein Start beim Hochfahren",
+                on ? 0xFF2E7D32 : 0xFF455A64);
+    }
+
+    private void bootSwitchChanged(boolean on) {
+        if (bootGuard) return;
+        if (!on || BootReceiver.allowed(this)) {
+            setBoot(on);
+            return;
+        }
+        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Erlaubnis nötig")
+                .setMessage("Android lässt Guckerl nur dann von selbst starten, wenn es „Über anderen Apps einblenden“ darf."
+                        + "\n\nSchalte das auf der nächsten Seite für Guckerl ein und komm dann hierher zurück."
+                        + "\n\nIst der Schalter dort gesperrt: In den Android-Einstellungen unter Apps > Guckerl oben rechts auf"
+                        + " die drei Punkte tippen und „Eingeschränkte Einstellungen zulassen“ wählen."
+                        + "\n\nMit PIN oder Muster startet Guckerl erst, nachdem du das Handy entsperrt hast.")
+                .setPositiveButton("Einstellungen öffnen", (d, w) -> {
+                    bootPending = true;
+                    try {
+                        startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:" + getPackageName())));
+                    } catch (RuntimeException e) {
+                        bootPending = false;
+                        setBootSwitch(false);
+                        flash("Einstellung nicht gefunden", 0xFFC62828);
+                    }
+                })
+                .setNegativeButton("Abbrechen", (d, w) -> setBootSwitch(false))
+                .setOnCancelListener(d -> setBootSwitch(false))
+                .show();
+    }
+
+    /** Back in the app: was the permission given, or taken away in the meantime? */
+    private void checkBootPermission() {
+        if (bootSwitch == null) return;
+        boolean allowed = BootReceiver.allowed(this);
+        if (bootPending) {
+            bootPending = false;
+            if (allowed) setBoot(true);
+            else flash("Ohne die Erlaubnis geht es nicht", 0xFFC62828);
+        }
+        setBootSwitch(allowed && prefs.getBoolean(BootReceiver.PREF_BOOT, false));
+    }
+
+    /**
+     * Started by BootReceiver: the screen may have gone off already, and without a PIN the swipe lock screen would cover
+     * the app, so the camera would not start. A phone with PIN or pattern keeps its lock screen.
+     */
+    private void wakeAfterBoot() {
+        android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        if (km == null || km.isKeyguardSecure()) return;
+        if (Build.VERSION.SDK_INT >= 27) {
+            setTurnScreenOn(true);
+            km.requestDismissKeyguard(this, null);
+        } else {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                    | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
+        }
+    }
+
     private View switchItem(String label, boolean checked, java.util.function.Consumer<Boolean> onChange) {
         final LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1650,6 +1736,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         acquireWifiLock();
         if (textureView.isAvailable()) openCamera();
         updateInfo();
+        checkBootPermission();
     }
 
     private boolean quitting;
@@ -2204,7 +2291,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             server = new MjpegServer(PORT);
             server.setInfoName(camName);
             server.setVersion(versionName());
-            server.setAudioCompressed(prefs.getBoolean("aac", false));
+            server.setAudioCompressed(prefs.getBoolean("aac", true));
             server.setControl(control);
             server.start();
         } catch (Exception e) {
@@ -2776,7 +2863,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + " Antippen weckt ihn. Das spart Strom und Hitze; die App streamt weiter."
                         + " Der Button \"Bildschirm\" im Men\u00FC schaltet bei jedem Tippen weiter: an und abgedunkelt, dauerhaft hell,"
                         + " oder der Bildschirm darf ausgehen (dann pausiert die Kamera)."
-                        + BSN + BSN + "Wasserwaage (waagerechte Linie): Im Men\u00FC einschaltbar. Die Linie bleibt waagerecht, egal wie du das Handy neigst oder"
+                        + (kiosk ? "" : BSN + BSN + "Neustart: Mit dem Schalter \"Autostart\" im Men\u00FC \u00F6ffnet sich Guckerl nach"
+                        + " dem Einschalten des Handys von selbst und sendet. Android braucht daf\u00FCr einmalig die Erlaubnis"
+                        + " \u201E\u00DCber anderen Apps einblenden\u201C. Mit PIN oder Muster startet Guckerl erst nach dem Entsperren.")
+                        + BSN + BSN + "Wasserwaage (waagerechte Linie): Im Men\u00FC ein- und ausschaltbar. Die Linie bleibt waagerecht, egal wie du das Handy neigst oder"
                         + " drehst, mit Neigung und Verdrehung als Zahl. So richtest du die Kamera gerade aus. Sie erscheint nur hier und im"
                         + " Hilfsprogramm, nicht im Strom f\u00FCr OBS.", 14, 0xFFFFFFFF);
         showSheet("Mit OBS verbinden", body, "Feste IP-Adresse", this::showFixedIpHelp);

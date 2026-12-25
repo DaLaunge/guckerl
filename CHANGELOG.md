@@ -4,6 +4,36 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.9.1] - 2026-12-25
+
+### Changed
+- PC helper: the number field of the zoom looks like an input field of Windows 11 (rounded, line at the bottom in the accent colour while typing, the "x" inside the field).
+
+## [2.9.0] - 2026-12-25
+
+### Added
+- PC helper: tab "Handy", the zoom can be typed in as a number next to the slider (comma or point, up to two decimals, Enter or leaving the field sends it, Esc undoes). Values outside the range of the camera are limited to it.
+
+## [2.8.3] - 2026-12-25
+
+### Changed
+- App: in the menu all switches are at the top now, below the addresses; the selections (name, screen, camera, resolution, quality, frame rate) follow below them.
+
+## [2.8.2] - 2026-12-25
+
+### Changed
+- App: "Ton komprimieren" (AAC audio) and "Wasserwaage" are on by default now. A phone on which a switch was already used keeps its setting.
+
+## [2.8.1] - 2026-12-25
+
+### Changed
+- App: the menu switch "Beim Hochfahren starten" is called "Autostart" now and shares one row with "Fernsteuern".
+
+## [2.8.0] - 2026-12-25
+
+### Added
+- App: menu switch "Beim Hochfahren starten" for ordinary phones (it existed in 1.11.0 only). Guckerl then opens itself after the phone has booted and begins to stream. Android 10 and newer need "Über anderen Apps einblenden" for that; the switch leads to the setting. With a PIN or pattern Android waits for the first unlock; without one the screen is turned on and the swipe lock screen is dismissed. On a kiosk phone the switch is not shown, Guckerl starts there anyway. New permission: RECEIVE_BOOT_COMPLETED.
+
 ## [2.7.4] - 2026-12-20
 
 ### Changed

@@ -1,0 +1,1 @@
+PC helper: the zoom can now also be typed in as a number in the tab "Handy".

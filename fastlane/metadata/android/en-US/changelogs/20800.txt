@@ -1,0 +1,1 @@
+App: new menu switch "Beim Hochfahren starten" (start on boot). Guckerl opens itself after the phone has started. It asks once for "display over other apps".

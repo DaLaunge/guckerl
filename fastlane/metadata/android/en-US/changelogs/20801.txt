@@ -1,0 +1,1 @@
+App: the start on boot switch is now called "Autostart" and sits next to "Fernsteuern" in the menu.
