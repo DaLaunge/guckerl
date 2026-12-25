@@ -323,6 +323,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         // standard: on and dimmed
         screenMode = prefs.getInt("screenmode", 0);
         kiosk = Kiosk.isOwner(this);
+        if (b == null && getIntent() != null && getIntent().getBooleanExtra(BootReceiver.EXTRA_BOOT, false)) wakeAfterBoot();
         // the setup program hands over the update address: adb shell am start -n de.stefan.guckerl/.MainActivity --es updateurl http://pc:9001
         String giv = getIntent() != null ? getIntent().getStringExtra("updateurl") : null;
         if (giv != null) prefs.edit().putString("updateurl", Updater.normalize(giv)).apply();
@@ -561,6 +562,13 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             prefs.edit().putBoolean("remote", on).apply();
             flash(on ? "Der PC darf Kamera, Aufl\u00F6sung und mehr \u00E4ndern" : "Fernsteuerung aus", on ? 0xFF2E7D32 : 0xFF455A64);
         }), remoteLp);
+
+        if (!kiosk) {   // a kiosk phone starts Guckerl by itself anyway
+            LinearLayout bootRow = (LinearLayout) switchItem("Beim Hochfahren starten",
+                    prefs.getBoolean(BootReceiver.PREF_BOOT, false) && BootReceiver.allowed(this), this::bootSwitchChanged);
+            bootSwitch = (android.widget.Switch) bootRow.getChildAt(1);
+            content.addView(bootRow, remoteLp);
+        }
 
         LinearLayout helpRow = new LinearLayout(this);
         helpRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1131,6 +1139,82 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
+    // ---- start after the phone has booted: needs the permission "display over other apps", see BootReceiver ----
+
+    private android.widget.Switch bootSwitch;
+    private boolean bootGuard;               // the switch is being set by the app, not by the user
+    private boolean bootPending;             // the user is in the settings to give the permission
+
+    private void setBootSwitch(boolean on) {
+        if (bootSwitch == null) return;
+        bootGuard = true;
+        bootSwitch.setChecked(on);
+        bootGuard = false;
+    }
+
+    private void setBoot(boolean on) {
+        prefs.edit().putBoolean(BootReceiver.PREF_BOOT, on).apply();
+        flash(on ? "Guckerl startet nach dem Hochfahren von selbst" : "Kein Start beim Hochfahren",
+                on ? 0xFF2E7D32 : 0xFF455A64);
+    }
+
+    private void bootSwitchChanged(boolean on) {
+        if (bootGuard) return;
+        if (!on || BootReceiver.allowed(this)) {
+            setBoot(on);
+            return;
+        }
+        new android.app.AlertDialog.Builder(this, android.app.AlertDialog.THEME_DEVICE_DEFAULT_DARK)
+                .setTitle("Erlaubnis nötig")
+                .setMessage("Android lässt Guckerl nur dann von selbst starten, wenn es „Über anderen Apps einblenden“ darf."
+                        + "\n\nSchalte das auf der nächsten Seite für Guckerl ein und komm dann hierher zurück."
+                        + "\n\nIst der Schalter dort gesperrt: In den Android-Einstellungen unter Apps > Guckerl oben rechts auf"
+                        + " die drei Punkte tippen und „Eingeschränkte Einstellungen zulassen“ wählen."
+                        + "\n\nMit PIN oder Muster startet Guckerl erst, nachdem du das Handy entsperrt hast.")
+                .setPositiveButton("Einstellungen öffnen", (d, w) -> {
+                    bootPending = true;
+                    try {
+                        startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                android.net.Uri.parse("package:" + getPackageName())));
+                    } catch (RuntimeException e) {
+                        bootPending = false;
+                        setBootSwitch(false);
+                        flash("Einstellung nicht gefunden", 0xFFC62828);
+                    }
+                })
+                .setNegativeButton("Abbrechen", (d, w) -> setBootSwitch(false))
+                .setOnCancelListener(d -> setBootSwitch(false))
+                .show();
+    }
+
+    /** Back in the app: was the permission given, or taken away in the meantime? */
+    private void checkBootPermission() {
+        if (bootSwitch == null) return;
+        boolean allowed = BootReceiver.allowed(this);
+        if (bootPending) {
+            bootPending = false;
+            if (allowed) setBoot(true);
+            else flash("Ohne die Erlaubnis geht es nicht", 0xFFC62828);
+        }
+        setBootSwitch(allowed && prefs.getBoolean(BootReceiver.PREF_BOOT, false));
+    }
+
+    /**
+     * Started by BootReceiver: the screen may have gone off already, and without a PIN the swipe lock screen would cover
+     * the app, so the camera would not start. A phone with PIN or pattern keeps its lock screen.
+     */
+    private void wakeAfterBoot() {
+        android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+        if (km == null || km.isKeyguardSecure()) return;
+        if (Build.VERSION.SDK_INT >= 27) {
+            setTurnScreenOn(true);
+            km.requestDismissKeyguard(this, null);
+        } else {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                    | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
+        }
+    }
+
     private View switchItem(String label, boolean checked, java.util.function.Consumer<Boolean> onChange) {
         final LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -1650,6 +1734,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         acquireWifiLock();
         if (textureView.isAvailable()) openCamera();
         updateInfo();
+        checkBootPermission();
     }
 
     private boolean quitting;
@@ -2776,6 +2861,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + " Antippen weckt ihn. Das spart Strom und Hitze; die App streamt weiter."
                         + " Der Button \"Bildschirm\" im Men\u00FC schaltet bei jedem Tippen weiter: an und abgedunkelt, dauerhaft hell,"
                         + " oder der Bildschirm darf ausgehen (dann pausiert die Kamera)."
+                        + (kiosk ? "" : BSN + BSN + "Neustart: Mit dem Schalter \"Beim Hochfahren starten\" im Men\u00FC \u00F6ffnet sich Guckerl nach"
+                        + " dem Einschalten des Handys von selbst und sendet. Android braucht daf\u00FCr einmalig die Erlaubnis"
+                        + " \u201E\u00DCber anderen Apps einblenden\u201C. Mit PIN oder Muster startet Guckerl erst nach dem Entsperren.")
                         + BSN + BSN + "Wasserwaage (waagerechte Linie): Im Men\u00FC einschaltbar. Die Linie bleibt waagerecht, egal wie du das Handy neigst oder"
                         + " drehst, mit Neigung und Verdrehung als Zahl. So richtest du die Kamera gerade aus. Sie erscheint nur hier und im"
                         + " Hilfsprogramm, nicht im Strom f\u00FCr OBS.", 14, 0xFFFFFFFF);

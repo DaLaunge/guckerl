@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.8.0] - 2026-12-25
+
+### Added
+- App: menu switch "Beim Hochfahren starten" for ordinary phones (it existed in 1.11.0 only). Guckerl then opens itself after the phone has booted and begins to stream. Android 10 and newer need "Über anderen Apps einblenden" for that; the switch leads to the setting. With a PIN or pattern Android waits for the first unlock; without one the screen is turned on and the swipe lock screen is dismissed. On a kiosk phone the switch is not shown, Guckerl starts there anyway. New permission: RECEIVE_BOOT_COMPLETED.
+
 ## [2.7.4] - 2026-12-20
 
 ### Changed
