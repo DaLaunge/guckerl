@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.8.1] - 2026-12-25
+
+### Changed
+- App: the menu switch "Beim Hochfahren starten" is called "Autostart" now and shares one row with "Fernsteuern".
+
 ## [2.8.0] - 2026-12-25
 
 ### Added

@@ -553,22 +553,24 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }), new LinearLayout.LayoutParams(0, dp(46), 1f));
         content.addView(switchRow2, spLp);
 
-        LinearLayout.LayoutParams remoteLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(52));
-        remoteLp.topMargin = dp(8);
+        LinearLayout switchRow3 = new LinearLayout(this);
+        switchRow3.setOrientation(LinearLayout.HORIZONTAL);
+        switchRow3.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams swLp4 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        if (!kiosk) swLp4.rightMargin = dp(6);
         remoteAllowed = prefs.getBoolean("remote", true);
-        content.addView(switchItem("Fernsteuern", remoteAllowed, on -> {
+        switchRow3.addView(switchItem("Fernsteuern", remoteAllowed, on -> {
             remoteAllowed = on;
             prefs.edit().putBoolean("remote", on).apply();
             flash(on ? "Der PC darf Kamera, Aufl\u00F6sung und mehr \u00E4ndern" : "Fernsteuerung aus", on ? 0xFF2E7D32 : 0xFF455A64);
-        }), remoteLp);
-
+        }), swLp4);
         if (!kiosk) {   // a kiosk phone starts Guckerl by itself anyway
-            LinearLayout bootRow = (LinearLayout) switchItem("Beim Hochfahren starten",
+            LinearLayout bootRow = (LinearLayout) switchItem("Autostart",
                     prefs.getBoolean(BootReceiver.PREF_BOOT, false) && BootReceiver.allowed(this), this::bootSwitchChanged);
             bootSwitch = (android.widget.Switch) bootRow.getChildAt(1);
-            content.addView(bootRow, remoteLp);
+            switchRow3.addView(bootRow, new LinearLayout.LayoutParams(0, dp(46), 1f));
         }
+        content.addView(switchRow3, spLp);
 
         LinearLayout helpRow = new LinearLayout(this);
         helpRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2861,7 +2863,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + " Antippen weckt ihn. Das spart Strom und Hitze; die App streamt weiter."
                         + " Der Button \"Bildschirm\" im Men\u00FC schaltet bei jedem Tippen weiter: an und abgedunkelt, dauerhaft hell,"
                         + " oder der Bildschirm darf ausgehen (dann pausiert die Kamera)."
-                        + (kiosk ? "" : BSN + BSN + "Neustart: Mit dem Schalter \"Beim Hochfahren starten\" im Men\u00FC \u00F6ffnet sich Guckerl nach"
+                        + (kiosk ? "" : BSN + BSN + "Neustart: Mit dem Schalter \"Autostart\" im Men\u00FC \u00F6ffnet sich Guckerl nach"
                         + " dem Einschalten des Handys von selbst und sendet. Android braucht daf\u00FCr einmalig die Erlaubnis"
                         + " \u201E\u00DCber anderen Apps einblenden\u201C. Mit PIN oder Muster startet Guckerl erst nach dem Entsperren.")
                         + BSN + BSN + "Wasserwaage (waagerechte Linie): Im Men\u00FC einschaltbar. Die Linie bleibt waagerecht, egal wie du das Handy neigst oder"

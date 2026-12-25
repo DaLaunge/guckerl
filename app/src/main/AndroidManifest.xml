@@ -9,7 +9,7 @@
     <!-- "App aktualisieren" in the PC helper: install a newer Guckerl; later updates may run without a question -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
-    <!-- "Beim Hochfahren starten": hear that the phone has started -->
+    <!-- "Autostart": hear that the phone has started -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- "Über anderen Apps einblenden": lets Guckerl open itself after booting and after an update from the PC helper -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />

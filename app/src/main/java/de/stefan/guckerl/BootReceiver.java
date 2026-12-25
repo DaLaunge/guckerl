@@ -9,7 +9,7 @@ import android.os.Build;
 import android.provider.Settings;
 
 /**
- * Opens Guckerl after the phone has started, when the switch "Beim Hochfahren starten" is on. A kiosk phone does not need
+ * Opens Guckerl after the phone has started, when the switch "Autostart" is on. A kiosk phone does not need
  * this, there Guckerl is the home app. With a PIN or pattern Android sends this broadcast only after the first unlock.
  */
 public class BootReceiver extends BroadcastReceiver {
