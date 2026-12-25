@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.9.0] - 2026-12-25
+
+### Added
+- PC helper: tab "Handy", the zoom can be typed in as a number next to the slider (comma or point, up to two decimals, Enter or leaving the field sends it, Esc undoes). Values outside the range of the camera are limited to it.
+
 ## [2.8.3] - 2026-12-25
 
 ### Changed

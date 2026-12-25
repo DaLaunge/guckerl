@@ -2854,7 +2854,8 @@ namespace GuckerlHelper
         readonly ComboBox cbQuality = new ComboBox();
         readonly ComboBox cbScreen = new ComboBox();
         readonly TrackBar zoom = new TrackBar();
-        readonly Label zoomValue = new Label();
+        readonly TextBox zoomBox = new TextBox();      // the zoom as a number, can be typed in
+        readonly ToolTip zoomTip = new ToolTip();
         readonly CheckBox chkMute = new CheckBox();
         readonly CheckBox chkStream = new CheckBox();
         readonly CheckBox chkLevel = new CheckBox();
@@ -2873,6 +2874,7 @@ namespace GuckerlHelper
         bool sendRunning, busy, zoomDirty;
         DateTime lastPoll = DateTime.MinValue, settleUntil = DateTime.MinValue;
         double zoomMin = 1, zoomMax = 1;
+        double zoomNow = 1;                     // the exact value; the slider only has 100 steps
         int generation;                         // grows with every change of the phone: late answers of the old one are ignored
         int row;
 
@@ -2930,20 +2932,29 @@ namespace GuckerlHelper
             zoom.AutoSize = false;
             zoom.Height = 30;
             zoom.Anchor = AnchorStyles.Left | AnchorStyles.Right;
-            zoomValue.AutoSize = true;
-            zoomValue.Anchor = AnchorStyles.Left;
-            zoomValue.MinimumSize = new Size(52, 0);
+            zoomBox.Width = 48;
+            zoomBox.MaxLength = 8;
+            zoomBox.TextAlign = HorizontalAlignment.Right;
+            zoomBox.Anchor = AnchorStyles.Left;
+            Label zoomUnit = new Label();
+            zoomUnit.Text = "x";
+            zoomUnit.AutoSize = true;
+            zoomUnit.Margin = new Padding(0, 0, 3, 0);
+            zoomUnit.Anchor = AnchorStyles.Left;
             TableLayoutPanel zp = new TableLayoutPanel();
-            zp.ColumnCount = 2;
+            zp.ColumnCount = 3;
             zp.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+            zp.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             zp.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
             zp.RowCount = 1;
             zp.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             zp.AutoSize = true;
             zp.Margin = new Padding(0);
             zp.Controls.Add(zoom, 0, 0);
-            zp.Controls.Add(zoomValue, 1, 0);
+            zp.Controls.Add(zoomBox, 1, 0);
+            zp.Controls.Add(zoomUnit, 2, 0);
             inputs.Add(zoom);
+            inputs.Add(zoomBox);
             AddRow("Zoom", zp);
 
             chkMute.Text = "Ton stumm schalten";
@@ -2977,7 +2988,7 @@ namespace GuckerlHelper
                 touched.Remove("zoom");
                 settleUntil = DateTime.Now.AddSeconds(3);
                 cbSize.Enabled = false;
-                zoom.Enabled = false;
+                zoom.Enabled = zoomBox.Enabled = false;
                 Say("Kamera wird gewechselt …", Color.DimGray);
                 Queue("camera", cbCamera.SelectedIndex.ToString());
             };
@@ -3015,20 +3026,28 @@ namespace GuckerlHelper
                 if (zoomDirty)
                 {
                     zoomDirty = false;
-                    Queue("zoom", ZoomValue().ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+                    Queue("zoom", zoomNow.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
                 }
                 else zoomTimer.Stop();
             };
             zoom.Scroll += delegate
             {
-                Touch("zoom");
-                ShowZoom();
-                zoomDirty = true;
-                if (!zoomTimer.Enabled) zoomTimer.Start();
+                zoomNow = zoomMin + (zoomMax - zoomMin) * zoom.Value / 100.0;
+                SendZoom();
+            };
+            zoomBox.KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; TypedZoom(); zoomBox.SelectAll(); }
+                else if (e.KeyCode == Keys.Escape) { e.SuppressKeyPress = true; ShowZoom(true); zoomBox.SelectAll(); }
+            };
+            zoomBox.Leave += delegate
+            {
+                // also called when the box is switched off because the phone is gone: then nothing is sent
+                if (zoomBox.Enabled) TypedZoom(); else ShowZoom(true);
             };
 
             SetInputs(false);
-            ShowZoom();
+            ShowZoom(true);
         }
 
         void AddRow(string label, Control c)
@@ -3071,15 +3090,52 @@ namespace GuckerlHelper
             return touched.TryGetValue(key, out t) && (DateTime.Now - t).TotalSeconds < 4;
         }
 
-        double ZoomValue()
+        void SendZoom()
         {
-            return zoomMin + (zoomMax - zoomMin) * zoom.Value / 100.0;
+            Touch("zoom");
+            ShowZoom(true);
+            zoomDirty = true;
+            if (!zoomTimer.Enabled) zoomTimer.Start();
         }
 
-        void ShowZoom()
+        /// <summary>Takes over what was typed into the zoom box: with comma or point, limited to what the camera can do.</summary>
+        void TypedZoom()
         {
-            string t = ZoomValue().ToString("0.0", System.Globalization.CultureInfo.CurrentCulture) + "x";
-            if (zoomValue.Text != t) zoomValue.Text = t;
+            if (!zoomBox.Modified) return;
+            string t = zoomBox.Text.Trim().TrimEnd('x', 'X').Trim().Replace(',', '.');
+            double z;
+            if (!double.TryParse(t, System.Globalization.NumberStyles.AllowDecimalPoint,
+                System.Globalization.CultureInfo.InvariantCulture, out z) || double.IsNaN(z))
+            {
+                ShowZoom(true);
+                Say("Bitte beim Zoom eine Zahl eingeben, zum Beispiel 1,5.", Color.DarkRed);
+                return;
+            }
+            zoomNow = Math.Max(zoomMin, Math.Min(zoomMax, Math.Round(z, 2)));
+            PlaceZoom();
+            SendZoom();
+        }
+
+        /// <summary>Moves the slider to the current value.</summary>
+        void PlaceZoom()
+        {
+            if (zoomMax <= zoomMin) return;
+            int pos = Math.Max(0, Math.Min(100, (int)Math.Round((zoomNow - zoomMin) / (zoomMax - zoomMin) * 100)));
+            if (zoom.Value != pos) zoom.Value = pos;
+        }
+
+        /// <summary>force = false: what the user is typing right now stays.</summary>
+        void ShowZoom(bool force)
+        {
+            if (!force && zoomBox.Enabled && zoomBox.Focused && zoomBox.Modified) return;
+            string t = ZoomText(zoomNow);
+            if (zoomBox.Text != t) zoomBox.Text = t;
+            zoomBox.Modified = false;
+        }
+
+        static string ZoomText(double z)
+        {
+            return z.ToString("0.0#", System.Globalization.CultureInfo.CurrentCulture);
         }
 
         void SetInputs(bool on)
@@ -3111,6 +3167,7 @@ namespace GuckerlHelper
             lock (sendLock) { pending.Clear(); }
             zoomDirty = false;
             zoomTimer.Stop();
+            ShowZoom(true);                          // a number typed for the other phone is dropped
             lastPoll = DateTime.MinValue;
             settleUntil = DateTime.MinValue;
             foreach (ComboBox b in new ComboBox[] { cbCamera, cbSize, cbQuality, cbScreen }) { b.Items.Clear(); b.SelectedIndex = -1; }
@@ -3429,13 +3486,13 @@ namespace GuckerlHelper
                 zoomMin = zmin;
                 zoomMax = Math.Max(zmax, zmin);
                 bool canZoom = zoomMax > zoomMin;
+                zoomNow = zcur;
                 if (zoom.Enabled != canZoom) zoom.Enabled = canZoom;
-                if (canZoom)
-                {
-                    int pos = Math.Max(0, Math.Min(100, (int)Math.Round((zcur - zoomMin) / (zoomMax - zoomMin) * 100)));
-                    if (zoom.Value != pos) zoom.Value = pos;
-                }
-                ShowZoom();
+                if (zoomBox.Enabled != canZoom) zoomBox.Enabled = canZoom;
+                PlaceZoom();
+                ShowZoom(false);
+                string tip = "Zahl von " + ZoomText(zoomMin) + " bis " + ZoomText(zoomMax) + " eingeben und Enter drücken";
+                if (zoomTip.GetToolTip(zoomBox) != tip) zoomTip.SetToolTip(zoomBox, tip);
             }
         }
     }

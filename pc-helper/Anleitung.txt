@@ -173,6 +173,9 @@ Alles wirkt sofort, wenn du es verstellst. Es gibt kein OK mehr.
               automatische Umschaltung zwischen USB und WLAN (alles, was Bild und Ton für OBS betrifft)
    Programm   Autostart mit Windows, Kiosk einrichten, Firewall prüfen, Update-Ordner für Handys
 
+Den Zoom kannst du mit dem Regler einstellen oder daneben als Zahl eintippen (zum Beispiel 1,5) und mit
+Enter bestätigen.
+
 Im Reiter "Handy" fragt das Programm das Handy alle drei Sekunden ab, Änderungen am Handy erscheinen also
 auch hier. Was du gerade selbst verstellt hast, bleibt dabei stehen. Beim Wechsel von Kamera, Auflösung
 oder Bildrate steht das Bild kurz still. Im großen Vorschaufenster springt die Taste C zu diesem Reiter.
