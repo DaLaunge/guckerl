@@ -407,7 +407,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         crossView.setVisibility(prefs.getBoolean("cross", true) ? View.VISIBLE : View.GONE);
         previewBox.addView(crossView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT, Gravity.CENTER));
-        levelOn = prefs.getBoolean("level", false);
+        levelOn = prefs.getBoolean("level", true);
         levelView = new LevelView(this);
         levelView.setVisibility(levelOn ? View.VISIBLE : View.GONE);
         previewBox.addView(levelView, new FrameLayout.LayoutParams(
@@ -544,7 +544,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         LinearLayout.LayoutParams swLp3 = new LinearLayout.LayoutParams(0, dp(46), 1f);
         swLp3.rightMargin = dp(6);
         switchRow2.addView(switchItem("Wasserwaage", levelOn, on -> setLevel(on)), swLp3);
-        switchRow2.addView(switchItem("Ton komprimieren", prefs.getBoolean("aac", false), on -> {
+        switchRow2.addView(switchItem("Ton komprimieren", prefs.getBoolean("aac", true), on -> {
             prefs.edit().putBoolean("aac", on).apply();
             MjpegServer sv = server;
             if (sv != null) sv.setAudioCompressed(on);
@@ -2291,7 +2291,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             server = new MjpegServer(PORT);
             server.setInfoName(camName);
             server.setVersion(versionName());
-            server.setAudioCompressed(prefs.getBoolean("aac", false));
+            server.setAudioCompressed(prefs.getBoolean("aac", true));
             server.setControl(control);
             server.start();
         } catch (Exception e) {
@@ -2866,7 +2866,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + (kiosk ? "" : BSN + BSN + "Neustart: Mit dem Schalter \"Autostart\" im Men\u00FC \u00F6ffnet sich Guckerl nach"
                         + " dem Einschalten des Handys von selbst und sendet. Android braucht daf\u00FCr einmalig die Erlaubnis"
                         + " \u201E\u00DCber anderen Apps einblenden\u201C. Mit PIN oder Muster startet Guckerl erst nach dem Entsperren.")
-                        + BSN + BSN + "Wasserwaage (waagerechte Linie): Im Men\u00FC einschaltbar. Die Linie bleibt waagerecht, egal wie du das Handy neigst oder"
+                        + BSN + BSN + "Wasserwaage (waagerechte Linie): Im Men\u00FC ein- und ausschaltbar. Die Linie bleibt waagerecht, egal wie du das Handy neigst oder"
                         + " drehst, mit Neigung und Verdrehung als Zahl. So richtest du die Kamera gerade aus. Sie erscheint nur hier und im"
                         + " Hilfsprogramm, nicht im Strom f\u00FCr OBS.", 14, 0xFFFFFFFF);
         showSheet("Mit OBS verbinden", body, "Feste IP-Adresse", this::showFixedIpHelp);

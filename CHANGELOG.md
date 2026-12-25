@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.8.2] - 2026-12-25
+
+### Changed
+- App: "Ton komprimieren" (AAC audio) and "Wasserwaage" are on by default now. A phone on which a switch was already used keeps its setting.
+
 ## [2.8.1] - 2026-12-25
 
 ### Changed

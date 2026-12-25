@@ -15,14 +15,14 @@ RepoType: git
 Repo: https://github.com/DaLaunge/guckerl.git
 
 Builds:
-  - versionName: '2.8.1'
-    versionCode: 20801
-    commit: v2.8.1
+  - versionName: '2.8.2'
+    versionCode: 20802
+    commit: v2.8.2
     subdir: app
     gradle:
       - yes
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: '2.8.1'
-CurrentVersionCode: 20801
+CurrentVersion: '2.8.2'
+CurrentVersionCode: 20802

@@ -1,0 +1,1 @@
+App: compressed audio and the spirit level are on by default now. A switch you have already used keeps its setting.
