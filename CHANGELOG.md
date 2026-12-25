@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.8.3] - 2026-12-25
+
+### Changed
+- App: in the menu all switches are at the top now, below the addresses; the selections (name, screen, camera, resolution, quality, frame rate) follow below them.
+
 ## [2.8.2] - 2026-12-25
 
 ### Changed

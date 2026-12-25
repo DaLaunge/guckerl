@@ -459,67 +459,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         nameView.setSingleLine(true);
         content.addView(nameView);
 
-        nameButton = dropButton();
-        nameButton.setText("Name: " + camName + "  ✎");
-        nameButton.setOnClickListener(v -> askName());
-        content.addView(nameButton, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-
+        // the switches come first, the buttons that open a selection below them
         LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         spLp.topMargin = dp(8);
-        keepButton = dropButton();
-        keepButton.setOnClickListener(v -> setScreenMode((screenMode + 1) % 3, null));
-        content.addView(keepButton, spLp);
-
-        camButton = dropButton();
-        camButton.setOnClickListener(v -> {
-            List<String> labels = new ArrayList<>();
-            for (Cam c : cams) labels.add(c.label);
-            pick("Kamera", labels, camIndex, i -> {
-                if (i != camIndex) {
-                    camIndex = i;
-                    sizeIndex = -1;
-                    saveCamChoice();
-                    updateCamButton();
-                    restartCamera();
-                }
-            });
-        });
-        updateCamButton();
-        content.addView(camButton, spLp);
-
-        sizeButton = dropButton();
-        sizeButton.setOnClickListener(v -> pick("Auflösung", sizeLabels, sizeIndex, i -> {
-            if (i != sizeIndex) {
-                sizeIndex = i;
-                saveSizeChoice();
-                restartCamera();
-            }
-        }));
-        content.addView(sizeButton, spLp);
-
-        qualityButton = dropButton();
-        qualityButton.setOnClickListener(v -> pick("Bildqualit\u00E4t",
-                java.util.Arrays.asList("Auto (empfohlen)", "Hoch (90)", "Mittel (75)", "Niedrig (55)"),
-                qualityIndex(), i -> setQualityMode(QUALITY_MODES[i])));
-        updateQualityButton();
-        content.addView(qualityButton, spLp);
-
-        camFpsButton = dropButton();
-        camFpsButton.setOnClickListener(v -> pick("Kamera-Bildrate",
-                java.util.Arrays.asList("Bis 60 FPS (fl\u00FCssiger, braucht Licht)", "30 FPS (ruhig, auch bei wenig Licht)"),
-                camFpsCap >= 60 ? 0 : 1, i -> setCamFps(i == 0 ? 60 : 30)));
-        updateCamFpsButton();
-        content.addView(camFpsButton, spLp);
-
-        if (kiosk) {
-            updateButton = dropButton();
-            updateButton.setOnClickListener(v -> askUpdateUrl());
-            updateButtonText();
-            content.addView(updateButton, spLp);
-        }
-
         LinearLayout switchRow = new LinearLayout(this);
         switchRow.setOrientation(LinearLayout.HORIZONTAL);
         switchRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -571,6 +514,63 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             switchRow3.addView(bootRow, new LinearLayout.LayoutParams(0, dp(46), 1f));
         }
         content.addView(switchRow3, spLp);
+
+        nameButton = dropButton();
+        nameButton.setText("Name: " + camName + "  ✎");
+        nameButton.setOnClickListener(v -> askName());
+        content.addView(nameButton, spLp);
+
+        keepButton = dropButton();
+        keepButton.setOnClickListener(v -> setScreenMode((screenMode + 1) % 3, null));
+        content.addView(keepButton, spLp);
+
+        camButton = dropButton();
+        camButton.setOnClickListener(v -> {
+            List<String> labels = new ArrayList<>();
+            for (Cam c : cams) labels.add(c.label);
+            pick("Kamera", labels, camIndex, i -> {
+                if (i != camIndex) {
+                    camIndex = i;
+                    sizeIndex = -1;
+                    saveCamChoice();
+                    updateCamButton();
+                    restartCamera();
+                }
+            });
+        });
+        updateCamButton();
+        content.addView(camButton, spLp);
+
+        sizeButton = dropButton();
+        sizeButton.setOnClickListener(v -> pick("Auflösung", sizeLabels, sizeIndex, i -> {
+            if (i != sizeIndex) {
+                sizeIndex = i;
+                saveSizeChoice();
+                restartCamera();
+            }
+        }));
+        content.addView(sizeButton, spLp);
+
+        qualityButton = dropButton();
+        qualityButton.setOnClickListener(v -> pick("Bildqualit\u00E4t",
+                java.util.Arrays.asList("Auto (empfohlen)", "Hoch (90)", "Mittel (75)", "Niedrig (55)"),
+                qualityIndex(), i -> setQualityMode(QUALITY_MODES[i])));
+        updateQualityButton();
+        content.addView(qualityButton, spLp);
+
+        camFpsButton = dropButton();
+        camFpsButton.setOnClickListener(v -> pick("Kamera-Bildrate",
+                java.util.Arrays.asList("Bis 60 FPS (fl\u00FCssiger, braucht Licht)", "30 FPS (ruhig, auch bei wenig Licht)"),
+                camFpsCap >= 60 ? 0 : 1, i -> setCamFps(i == 0 ? 60 : 30)));
+        updateCamFpsButton();
+        content.addView(camFpsButton, spLp);
+
+        if (kiosk) {
+            updateButton = dropButton();
+            updateButton.setOnClickListener(v -> askUpdateUrl());
+            updateButtonText();
+            content.addView(updateButton, spLp);
+        }
 
         LinearLayout helpRow = new LinearLayout(this);
         helpRow.setOrientation(LinearLayout.HORIZONTAL);

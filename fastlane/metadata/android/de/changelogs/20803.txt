@@ -1,0 +1,1 @@
+App: Im Menü stehen jetzt alle Schalter oben, die Auswahlfelder folgen darunter.
