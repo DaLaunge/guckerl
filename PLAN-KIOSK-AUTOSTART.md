@@ -264,3 +264,15 @@ Hier bitte laufend festhalten, was umgesetzt und an welchem Gerät getestet wurd
 ### 2026-11-28 - Version 1.24.0: Neustart vom PC
 
 - Fenster 'Handy fernsteuern': Knopf 'Handy neu starten' (nur Kiosk-Handys, dpm.reboot). Gebaut, am Handy noch nicht getestet.
+
+- 2026-11-28: Neustart vom PC (1.24.0) am Galaxy S21 vom Benutzer erfolgreich getestet; Selbst-Update 1.23.5 -> 1.24.0 ebenfalls erfolgreich.
+
+### 2026-11-28 - S21 Einschalten bei Strom: Bestandsaufnahme (nur gelesen)
+
+- SM-G991B, CSC MOB, Android 15, One UI 7.0, Bootloader G991BXXSJHZC2, gesperrt, Knox 0x0, sys.oem_unlock_allowed=1.
+- /system und /vendor: ext4, nur lesbar, dynamische Partitionen, praktisch voll (kein erofs).
+- Ladeprogramm: /system/etc/init/init.sec-charger.rc, 'service lpm /system/bin/lpm', class sec-charger, user root, critical.
+- Update-Pakete com.wssyncmldm und com.sec.android.soagent vorhanden und aktiv.
+- Kein belegter Weg fuer dieses Modell gefunden. ddybing/samsung-autoboot: ein Commit, S21/Android 15 nicht genannt, ungetestet.
+
+- 2026-11-28: Auf dem S21 per adb deaktiviert (disable-user): com.wssyncmldm, com.sec.android.soagent; geprueft, keine Prozesse. Rueckgaengig: adb shell pm enable <paket>. Ob damit jedes Update verhindert wird, ist nicht belegt; Verhalten nach Neustart noch nicht geprueft.
