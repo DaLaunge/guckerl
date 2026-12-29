@@ -4,6 +4,14 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.15.1] - 2026-12-29
+
+### Fixed
+- Viewer page of the phone: the sound no longer lags many seconds behind (since the switch to AAC in 2.11.0).
+
+### Changed
+- PC helper: "Automatisch zwischen USB und WLAN umschalten" is on at every start; switching it off lasts until the program is closed.
+
 ## [2.15.0] - 2026-12-29
 
 ### Removed

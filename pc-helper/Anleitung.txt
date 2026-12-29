@@ -99,7 +99,8 @@ das Bild stockt nur kurz.
      (bei USB-Tethering und beim Handy-Hotspot ist das Handy selbst der Zugang).
    - Das Häkchen "Automatisch zwischen USB und WLAN umschalten" unter der Liste
      lässt sich ausschalten. Dann leitet das Programm OBS wie früher direkt zum
-     Handy weiter (ohne Umschalten). Das ist nur für Sonderfälle gedacht.
+     Handy weiter (ohne Umschalten und ohne Synchronität). Das ist nur für Sonderfälle gedacht und gilt bis zum
+     Beenden des Programms; beim nächsten Start ist das Häkchen wieder gesetzt.
    - Neue Version starten: Beende vorher das alte Programm ("Programm beenden"),
      sonst bekommt es die Meldungen der Handys und die neue Version sieht nichts.
 

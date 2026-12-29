@@ -23,11 +23,34 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** Minimal HTTP server: /video (MJPEG stream), /snapshot (single JPEG), / (viewer page). */
 public class MjpegServer {
+    /**
+     * The sound of the viewer page. An audio element that loads a live stream by itself collects a fixed amount before it
+     * starts and never catches up: with AAC (8 KB per second) that is many seconds. So the page feeds the element itself
+     * (Media Source, which works without https) and jumps forward whenever it falls more than 0.6 s behind.
+     */
+    private static final String PAGE_SOUND =
+            "var a=document.getElementById('a');"
+            + "function plain(){a.src='/audio';}"
+            + "if(!window.MediaSource||!MediaSource.isTypeSupported('audio/aac'))plain();else{"
+            + "var ms=new MediaSource(),q=[],sb;a.src=URL.createObjectURL(ms);"
+            + "function feed(){if(sb.updating)return;var b=sb.buffered,n=b.length;"
+            + "if(n){var end=b.end(n-1);"
+            + "if(end-a.currentTime>0.6||a.currentTime<b.start(n-1))a.currentTime=Math.max(b.start(n-1),end-0.25);"
+            + "if(a.currentTime-b.start(0)>20){sb.remove(0,a.currentTime-5);return;}"
+            + "if(a.paused)a.play().catch(function(){});}"
+            + "if(q.length)sb.appendBuffer(q.shift());}"
+            + "ms.addEventListener('sourceopen',function(){sb=ms.addSourceBuffer('audio/aac');"
+            + "sb.addEventListener('updateend',feed);"
+            + "fetch('/audio',{cache:'no-store'}).then(function(r){"
+            + "if((r.headers.get('content-type')||'').indexOf('aac')<0){plain();return;}"
+            + "var rd=r.body.getReader();(function pump(){rd.read().then(function(x){"
+            + "if(x.done)return;q.push(x.value);feed();pump();});})();});},{once:true});}";
+
     private static final String PAGE =
             "<!doctype html><html><head><meta charset=utf-8><title>Guckerl</title></head>"
             + "<body style='margin:0;background:#000'>"
             + "<img src='/video' style='width:100vw;height:100vh;object-fit:contain'>"
-            + "<audio src='/audio' autoplay></audio></body></html>";
+            + "<audio id=a autoplay></audio><script>" + PAGE_SOUND + "</script></body></html>";
 
     public static final int AUDIO_RATE = 48000;
 

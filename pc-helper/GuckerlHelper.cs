@@ -344,7 +344,7 @@ namespace GuckerlHelper
         public static string UdpError;
         public static string HttpError;
         public static int Redirects;        // browser or media sources of OBS that connected (the preview does not count)
-        public static bool DirectMode;      // true = redirect to the phone without switching (the old behaviour)
+        public static bool DirectMode;      // true = redirect to the phone without switching; not saved: every start begins with switching
         /// <summary>The sound in the page for OBS. An audio element buffers a live stream like a file (seconds, and it never
         /// catches up again), so the page plays the sound itself with Web Audio and a small buffer of about 120 ms: what is
         /// further ahead than that is dropped, so the delay cannot grow. AAC is decoded with WebCodecs; where that is not
@@ -4140,12 +4140,6 @@ namespace GuckerlHelper
             SetInt("Lens_" + slug, Math.Max(0, Math.Min(100, value)));
         }
 
-        public static bool DirectMode
-        {
-            get { return GetInt("DirectMode", 0) != 0; }
-            set { SetInt("DirectMode", value ? 1 : 0); }
-        }
-
         /// <summary>Is the setup guide at the top hidden? -1 = not decided yet (hidden by itself once the setup is done).</summary>
         public static int StepsHidden
         {
@@ -4366,7 +4360,6 @@ namespace GuckerlHelper
             autoSwitch.CheckedChanged += delegate
             {
                 Hub.DirectMode = !autoSwitch.Checked;
-                Settings.DirectMode = Hub.DirectMode;
             };
             Controls.Add(autoSwitch);
 
@@ -5660,7 +5653,6 @@ namespace GuckerlHelper
             // remote control each need one
             ServicePointManager.DefaultConnectionLimit = 64;
             if (!Settings.Volatile) Autostart.FollowRename();
-            Hub.DirectMode = Settings.DirectMode;
             Hub.SyncMs = Settings.SyncMs;
             Hub.GridOn = Settings.GridOn;
             Hub.LevelOn = Settings.LevelOn;
