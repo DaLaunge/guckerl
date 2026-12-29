@@ -213,8 +213,8 @@ und gilt für die gewählte Kamera:
      die um 180° andere Stellung.
    - Schloss-Knopf neben der Vorschau: sperrt die Ausrichtung so, wie das Bild gerade angezeigt wird (liegt das
      Handy quer, wird die passende Quer-Stellung gewählt). Nochmal drücken: wieder "Automatisch".
-   - Am Handy gibt es ebenfalls einen Schloss-Knopf (zwischen Mute und Menü): er sperrt die Ausrichtung des
-     Handy-Bildschirms so, wie sie gerade ist.
+   - Am Handy gibt es ebenfalls einen Schloss-Knopf (zwischen Mute und Menü): er sperrt das Bild so, wie es
+     gerade ist (quer oder hochkant), und den Bildschirm dazu. Eine Sperre hier im Programm geht vor.
    - In OBS die Browser-Quelle auf zum Beispiel 1080 x 1920 stellen, dann füllt das Bild sie aus.
    - Wie beim Fischauge-Ausgleich nur mit der automatischen USB/WLAN-Umschaltung.
    - Der Bildschirm des Handys dreht sich wie bei jeder App mit (Einstellung und Drehsperre von Android).

@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.13.0] - 2026-12-29
+
+### Changed
+- The lock button in the app now pins the picture that reaches the PC (landscape or upright), together with the screen. Unlocked, the picture follows the phone as before. A lock set in the PC helper goes first.
+
 ## [2.12.0] - 2026-12-29
 
 ### Changed

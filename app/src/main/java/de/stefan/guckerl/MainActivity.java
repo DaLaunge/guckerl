@@ -103,6 +103,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private volatile boolean levelOn;
     // tilt from the gravity sensor: for the picture in the stream (sensor orientation) and for the phone's own screen
     private volatile float tiltRoll = Float.NaN, tiltPitch = Float.NaN, screenRoll = Float.NaN;
+    private volatile int pictureQuarter;        // quarter turns (clockwise) that level the picture, as the PC helper counts
+    private volatile int lockedQuarter = -1;    // the same, pinned by the lock button (-1: the picture follows the phone)
     private volatile int sensorOrientation = 90;
     private android.hardware.SensorManager sensors;
     private android.hardware.SensorEventListener tiltListener;
@@ -629,18 +631,21 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
         lockView = new LockView(this);
         uiLocked = prefs.contains("orientlock");
+        lockedQuarter = uiLocked ? prefs.getInt("picturelock", -1) : -1;
         lockView.locked = uiLocked;
         lockView.setOnClickListener(v -> {
             uiLocked = !uiLocked;
             if (uiLocked) {
                 int now = currentOrientation();
-                prefs.edit().putInt("orientlock", now).apply();
+                lockedQuarter = pictureQuarter;
+                prefs.edit().putInt("orientlock", now).putInt("picturelock", lockedQuarter).apply();
                 setRequestedOrientation(now);
-                flash(portraitScreen() ? "Ausrichtung gesperrt: Hochformat" : "Ausrichtung gesperrt: Querformat", 0xFFEF6C00);
+                flash(lockedQuarter % 2 == 1 ? "Bild gesperrt: hochkant" : "Bild gesperrt: quer", 0xFFEF6C00);
             } else {
-                prefs.edit().remove("orientlock").apply();
+                lockedQuarter = -1;
+                prefs.edit().remove("orientlock").remove("picturelock").apply();
                 setRequestedOrientation(freeOrientation());
-                flash("Ausrichtung frei", 0xFF455A64);
+                flash("Bild folgt dem Handy", 0xFF455A64);
             }
             lockView.locked = uiLocked;
             lockView.invalidate();
@@ -1863,6 +1868,12 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         // roll of the picture in the stream: its axes sit in the phone as the sensor orientation says
         // the front camera looks the other way: its sensor counts the other way round, and left and right are swapped
         tiltRoll = front ? -rollFor(x, y, n, (360 - sensorOrientation) % 360) : rollFor(x, y, n, sensorOrientation);
+        // the same rule as in the PC helper: not while looking almost straight down, and only near a quarter turn
+        if (!Float.isNaN(tiltRoll) && Math.abs(tiltPitch) <= 70f) {
+            double turns = -tiltRoll / 90.0;
+            int nearest = (int) Math.round(turns);
+            if (Math.abs(turns - nearest) < 0.39) pictureQuarter = ((nearest % 4) + 4) % 4;
+        }
         // roll on the phone's screen: the preview is turned upright for the display rotation
         int rot = getWindowManager().getDefaultDisplay().getRotation();
         int screenDeg = rot == Surface.ROTATION_90 ? 90 : (rot == Surface.ROTATION_180 ? 180 : (rot == Surface.ROTATION_270 ? 270 : 0));
@@ -2531,7 +2542,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream(w * h / 4);
             new android.graphics.YuvImage(nv21, ImageFormat.NV21, w, h, null)
                     .compressToJpeg(new Rect(0, 0, w, h), quality.quality(), bos);
-            byte[] jpg = TiltTag.embed(bos.toByteArray(), tiltRoll, tiltPitch);
+            byte[] jpg = TiltTag.embed(bos.toByteArray(), tiltRoll, tiltPitch, lockedQuarter);
             MjpegServer cur = server;
             if (cur == null) return;
             synchronized (publishLock) {

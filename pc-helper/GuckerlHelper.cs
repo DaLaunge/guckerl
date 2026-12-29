@@ -29,6 +29,14 @@ namespace GuckerlHelper
     {
         public static bool Read(byte[] jpg, out float roll, out float pitch)
         {
+            int locked;
+            return Read(jpg, out roll, out pitch, out locked);
+        }
+
+        /// <param name="locked">quarter turns pinned by the lock button on the phone, -1 = not locked</param>
+        public static bool Read(byte[] jpg, out float roll, out float pitch, out int locked)
+        {
+            locked = -1;
             roll = float.NaN;
             pitch = float.NaN;
             bool has = false;
@@ -53,6 +61,7 @@ namespace GuckerlHelper
                                 System.Globalization.CultureInfo.InvariantCulture, out v)) continue;
                             if (part[0] == 'r') roll = v;
                             else if (part[0] == 'p') pitch = v;
+                            else if (part[0] == 'l' && v >= 0 && v <= 3) locked = (int)v;
                         }
                     }
                     break;
@@ -100,6 +109,12 @@ namespace GuckerlHelper
 
         public int Update(int mode, float roll, float pitch)
         {
+            return Update(mode, roll, pitch, -1);
+        }
+
+        /// <param name="phoneLock">the lock on the phone (-1 = free); a lock set here in the helper goes first</param>
+        public int Update(int mode, float roll, float pitch, int phoneLock)
+        {
             // looking down almost flat, the roll jumps around: keep what we have
             if (!float.IsNaN(roll) && !(Math.Abs(pitch) > 70f))
             {
@@ -113,7 +128,7 @@ namespace GuckerlHelper
             else if (mode == 2) shown = 1;          // locked: upright, turned clockwise
             else if (mode == 3) shown = 3;          // locked: upright, turned counter-clockwise
             else if (mode == 4) shown = 2;          // locked: landscape, turned by 180 degrees
-            else shown = auto;
+            else shown = phoneLock >= 0 ? phoneLock : auto;
             return shown;
         }
     }
@@ -1587,8 +1602,9 @@ namespace GuckerlHelper
                         bytes += f.Length;
                         frames++;
                         float roll, pitch;
-                        FrameTilt.Read(f, out roll, out pitch);
-                        int quarters = orientation.Update(cam.Orient, roll, pitch);
+                        int phoneLock;
+                        FrameTilt.Read(f, out roll, out pitch, out phoneLock);
+                        int quarters = orientation.Update(cam.Orient, roll, pitch, phoneLock);
                         Publish(cam.Lens != 0 || quarters != 0 ? lensFix.Apply(f, cam.Lens, quarters) : f, captureUs);
 
                         double secs = (DateTime.Now - since).TotalSeconds;
