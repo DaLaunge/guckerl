@@ -1,0 +1,1 @@
+PC helper: preview and stream merged into one check box.

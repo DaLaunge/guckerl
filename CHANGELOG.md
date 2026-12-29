@@ -4,6 +4,43 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [3.0.0] - 2026-12-29
+
+### Changed
+- All phones stay in sync (picture and sound), and the PC helper has one tidy settings page; the changes are listed under 2.15.2 to 2.27.0.
+- PC helper: "Verbunden mit" reads "Angezeigt wird".
+
+## [2.27.0] - 2026-12-29
+
+### Changed
+- PC helper: the "Vorschau" check box is gone, "Stream" covers it; the preview alone is switched off with "Vorschau-FPS" 0.
+
+## [2.26.0] - 2026-12-29
+
+### Changed
+- One "Wasserwaage" switch for the PC helper and all phones: the line is shown everywhere or nowhere.
+- PC helper: all check boxes stand in one grid.
+
+## [2.25.2] - 2026-12-29
+
+### Changed
+- PC helper: the value fields are narrower and all flush, the drop-down lists are equally wide.
+
+## [2.25.1] - 2026-12-29
+
+### Changed
+- PC helper: all sliders stand together above the drop-down lists and check boxes; "Zweitstart" is now "Instanzen".
+
+## [2.25.0] - 2026-12-29
+
+### Changed
+- PC helper: the picture quality is stepless from 25 to 90, "Auto" on the very right (phones with 2.25.0; older ones keep the steps).
+
+## [2.24.0] - 2026-12-29
+
+### Changed
+- PC helper: the picture quality is a slider (55, 75, 90 and "Auto" on the very right).
+
 ## [2.23.2] - 2026-12-29
 
 ### Fixed

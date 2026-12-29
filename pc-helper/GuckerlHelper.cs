@@ -2831,6 +2831,58 @@ namespace GuckerlHelper
         }
     }
 
+    /// <summary>One switch for the level line: on the PC and on every phone it is either shown or not. The switch on the PC
+    /// sets all phones; switching it on a phone switches the PC and with it the other phones.</summary>
+    static class LevelSync
+    {
+        static readonly Dictionary<string, bool> seen = new Dictionary<string, bool>();   // what each phone had last time
+        static DateTime last;
+        static bool shown;              // the PC's setting at the last round
+        static int running;
+
+        /// <summary>Called from the window's timer; looks at the phones every 3 seconds, at once after a change on the PC.</summary>
+        public static void Tick()
+        {
+            if (running > 0 || (Hub.LevelOn == shown && (DateTime.Now - last).TotalSeconds < 3)) return;
+            last = DateTime.Now;
+            shown = Hub.LevelOn;
+            foreach (KeyValuePair<string, Cam> s in Hub.Snapshot())
+            {
+                if ((DateTime.Now - s.Value.Seen).TotalSeconds >= 12) { lock (seen) seen.Remove(s.Key); continue; }
+                string slug = s.Key;
+                Cam cam = s.Value;
+                Interlocked.Increment(ref running);
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try { One(slug, cam); }
+                    finally { Interlocked.Decrement(ref running); }
+                });
+            }
+        }
+
+        static void One(string slug, Cam cam)
+        {
+            string state = PhoneControl.Request(cam, "GET", "/control/state");
+            if (state == null || !state.StartsWith("enabled=1")) return;
+            int at = state.IndexOf("\nlevel=", StringComparison.Ordinal);
+            if (at < 0 || at + 7 >= state.Length) return;
+            bool phone = state[at + 7] == '1';
+            lock (seen)
+            {
+                bool before;
+                if (seen.TryGetValue(slug, out before) && phone != before && phone != Hub.LevelOn)
+                {
+                    Hub.LevelOn = phone;            // switched on the phone: the PC and the others follow
+                    Settings.LevelOn = phone;
+                }
+                seen[slug] = phone;
+            }
+            bool want = Hub.LevelOn;
+            if (phone != want && PhoneControl.Request(cam, "POST", "/control/set?level=" + (want ? "1" : "0")) != null)
+                lock (seen) seen[slug] = want;
+        }
+    }
+
     /// <summary>Talks to the phone's remote control (/control/state and /control/set) over the best connection.</summary>
     static class PhoneControl
     {
@@ -2899,20 +2951,23 @@ namespace GuckerlHelper
         readonly Label status = new Label();
         readonly ComboBox cbCamera = new ComboBox();
         readonly TrackBar sizeSlider = new TrackBar();               // left small, right large
-        readonly FluentField sizeField = new FluentField("", "10,00");   // the picture's height
+        readonly FluentField sizeField = new FluentField("", "0000");   // the picture's height
         string[] sizeNames = new string[0];                          // as the phone lists them: the largest first
         readonly TrackBar camFps = new TrackBar();                  // one position per rate the app offers
         static readonly int[] CamRates = { 10, 15, 20, 30, 60 };     // as FpsPicker.RATES in the app
-        readonly FluentField camFpsField = new FluentField("", "10,00");
-        readonly ComboBox cbQuality = new ComboBox();
+        readonly FluentField camFpsField = new FluentField("", "0000");
+        readonly TrackBar qualitySlider = new TrackBar();            // low on the left, automatic on the very right
+        readonly FluentField qualityField = new FluentField("", "0000");
+        string[] qualityNames = new string[0];                       // as the phone lists them: automatic first
+        bool qualityFree;                       // the phone takes any value: the slider runs from 25 to 90, then automatic
+        const int QualityLow = 25, QualityHigh = 90, QualityAuto = QualityHigh + 1;
         readonly ComboBox cbScreen = new ComboBox();
         readonly TrackBar zoom = new TrackBar();
-        readonly FluentField zoomField = new FluentField("", "10,00");
+        readonly FluentField zoomField = new FluentField("", "0000");
         readonly TextBox zoomBox;               // the zoom as a number, can be typed in (the text of zoomField)
         readonly ToolTip zoomTip = new ToolTip();
         readonly CheckBox chkMute = new CheckBox();
         readonly CheckBox chkStream = new CheckBox();
-        readonly CheckBox chkLevel = new CheckBox();
         readonly Button reboot = new Button();
         readonly Button appUpdate = new Button();
         readonly TextBox nameBox = new TextBox();
@@ -2994,7 +3049,16 @@ namespace GuckerlHelper
             inputs.Add(camFpsField);
             AddRow("FPS", MainForm.Pair(camFps, camFpsField));
             zoomTip.SetToolTip(camFps, "10, 15, 20, 30 oder 60 Bilder pro Sekunde. 60 fällt bei wenig Licht auf 30; unter 30 werden Bilder weggelassen.");
-            AddRow("Qualität", cbQuality);
+            qualitySlider.Minimum = 0;
+            qualitySlider.Maximum = 0;
+            qualitySlider.LargeChange = 1;
+            qualitySlider.TickStyle = TickStyle.None;
+            qualitySlider.AutoSize = false;
+            qualitySlider.Height = 26;
+            qualityField.Box.MaxLength = 4;
+            inputs.Add(qualitySlider);
+            inputs.Add(qualityField);
+            AddRow("Qualität", MainForm.Pair(qualitySlider, qualityField));
             AddRow("Display", cbScreen);
 
             zoom.Minimum = 0;
@@ -3005,29 +3069,15 @@ namespace GuckerlHelper
             zoom.Anchor = AnchorStyles.Left | AnchorStyles.Right;
             zoomBox = zoomField.Box;
             zoomBox.MaxLength = 8;
-            zoomField.Anchor = AnchorStyles.Right;
-            zoomField.Margin = new Padding(6, 0, 0, 0);
-            TableLayoutPanel zp = new TableLayoutPanel();
-            zp.ColumnCount = 2;
-            zp.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-            zp.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-            zp.RowCount = 1;
-            zp.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            zp.AutoSize = true;
-            zp.Margin = new Padding(0);
-            zp.Controls.Add(zoom, 0, 0);
-            zp.Controls.Add(zoomField, 1, 0);
             inputs.Add(zoom);
             inputs.Add(zoomField);
-            AddRow("Zoom", zp);
+            AddRow("Zoom", MainForm.Pair(zoom, zoomField));
 
             chkMute.Text = "Ton stumm";
             chkStream.Text = "Stream";
-            chkLevel.Text = "Linie am Handy";
             zoomTip.SetToolTip(chkStream, "Stream senden (aus = Bild pausiert)");
-            zoomTip.SetToolTip(chkLevel, "Waagerechte Linie auf dem Handy-Bildschirm");
-            foreach (CheckBox c in new CheckBox[] { chkMute, chkStream, chkLevel }) inputs.Add(c);
-            AddChecks(chkMute, chkStream, chkLevel);
+            foreach (CheckBox c in new CheckBox[] { chkMute, chkStream }) inputs.Add(c);
+            AddChecks(chkMute, chkStream);
 
             reboot.Text = "Neustart …";
             reboot.AutoSize = true;
@@ -3072,11 +3122,11 @@ namespace GuckerlHelper
             {
                 if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; TypedCamFps(); }
             };
-            cbQuality.SelectionChangeCommitted += delegate
+            qualitySlider.Scroll += delegate { Touch("quality"); ShowQuality(); SendQuality(); };
+            qualityField.Box.Leave += delegate { TypedQuality(); };
+            qualityField.Box.KeyDown += delegate(object sender, KeyEventArgs e)
             {
-                if (cbQuality.SelectedIndex < 0) return;
-                Touch("quality");
-                Queue("quality", cbQuality.SelectedIndex.ToString());
+                if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; TypedQuality(); }
             };
             cbScreen.SelectionChangeCommitted += delegate
             {
@@ -3086,7 +3136,6 @@ namespace GuckerlHelper
             };
             chkMute.Click += delegate { Touch("mute"); Queue("mute", chkMute.Checked ? "1" : "0"); };
             chkStream.Click += delegate { Touch("stream"); Queue("stream", chkStream.Checked ? "1" : "0"); };
-            chkLevel.Click += delegate { Touch("level"); Queue("level", chkLevel.Checked ? "1" : "0"); };
 
             // the zoom is sent while the slider is dragged, but at most about seven times a second
             zoomTimer.Interval = 150;
@@ -3135,15 +3184,24 @@ namespace GuckerlHelper
             {
                 c.Font = new Font("Segoe UI", 10f);
                 c.AutoSize = true;
-                c.Margin = new Padding(0, 0, 14, 0);
+                c.Margin = new Padding(3, 3, 6, 3);
             }
-            FlowLayoutPanel f = new FlowLayoutPanel();
-            f.AutoSize = true;
-            f.WrapContents = false;
-            f.Controls.AddRange(boxes);
-            AddWide(f, false);
-            RowCount = row;
+            if (checks == null)
+            {
+                checks = new TableLayoutPanel();
+                checks.ColumnCount = 2;
+                for (int i = 0; i < 2; i++) checks.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+                checks.AutoSize = true;
+                AddWide(checks, true);
+                checks.Margin = new Padding(0, 4, 0, 4);
+                RowCount = row;
+            }
+            for (int i = 0; i < boxes.Length; i++) checks.Controls.Add(boxes[i], i, checkRows);
+            checkRows++;
         }
+
+        TableLayoutPanel checks;            // one grid for all check boxes, so they stand in line
+        int checkRows;
 
         public void AddButtons(params Button[] buttons)
         {
@@ -3156,6 +3214,42 @@ namespace GuckerlHelper
         }
 
         public Button RebootButton { get { return reboot; } }
+
+        /// <summary>Sorts the rows by kind: name on top, then all sliders, the drop-down lists, the check boxes, the buttons.
+        /// Rows of one kind keep the order in which they were added.</summary>
+        public void GroupRows()
+        {
+            SuspendLayout();
+            List<Control[]>[] groups = new List<Control[]>[5];
+            for (int i = 0; i < groups.Length; i++) groups[i] = new List<Control[]>();
+            for (int r = 0; r < row; r++)
+            {
+                Control first = GetControlFromPosition(0, r), second = GetControlFromPosition(1, r);
+                if (first == null) continue;
+                Control main = second == null || second == first ? first : second;
+                int kind = main is ComboBox ? 2 : Holds(main, typeof(TrackBar)) ? 1 : Holds(main, typeof(CheckBox)) ? 3
+                    : main == status || Holds(main, typeof(TextBox)) ? 0 : 4;
+                groups[kind].Add(new Control[] { first, main == first ? null : main });
+            }
+            Controls.Clear();
+            int at = 0;
+            foreach (List<Control[]> group in groups)
+                foreach (Control[] pair in group)
+                {
+                    Controls.Add(pair[0], 0, at);
+                    if (pair[1] != null) Controls.Add(pair[1], 1, at);
+                    else SetColumnSpan(pair[0], 2);
+                    at++;
+                }
+            ResumeLayout(true);
+        }
+
+        static bool Holds(Control c, Type kind)
+        {
+            if (kind.IsInstanceOfType(c)) return true;
+            foreach (Control child in c.Controls) if (Holds(child, kind)) return true;
+            return false;
+        }
 
         void AddRow(string label, Control c)
         {
@@ -3173,6 +3267,7 @@ namespace GuckerlHelper
             {
                 box.DropDownStyle = ComboBoxStyle.DropDownList;
                 inputs.Add(box);
+                combos.Add(box);
             }
             c.Anchor = box != null ? AnchorStyles.Left : AnchorStyles.Left | AnchorStyles.Right;
             c.Margin = new Padding(3, 2, 3, 2);
@@ -3181,16 +3276,24 @@ namespace GuckerlHelper
             row++;
         }
 
-        /// <summary>A drop-down list only as wide as its longest entry, so neither the box nor the open list sticks out.</summary>
-        public static void FitCombo(ComboBox box)
+        readonly List<ComboBox> combos = new List<ComboBox>();
+
+        /// <summary>All drop-down lists are equally wide: as wide as the longest entry of any of them.</summary>
+        public void FitCombos()
         {
+            if (combos.Count == 0) return;
+            float unit = combos[0].Font.Height / 18f;
             int text = 0;
-            foreach (object item in box.Items) text = Math.Max(text, TextRenderer.MeasureText(item.ToString(), box.Font).Width);
-            float unit = box.Font.Height / 18f;
+            foreach (ComboBox box in combos)
+                foreach (object item in box.Items) text = Math.Max(text, TextRenderer.MeasureText(item.ToString(), box.Font).Width);
             int w = Math.Max((int)(140 * unit), text + SystemInformation.VerticalScrollBarWidth + (int)(6 * unit));
-            if (box.Parent != null && box.Parent.Width > box.Left + 100) w = Math.Min(w, box.Parent.Width - box.Left - 4);
-            if (box.Width != w) box.Width = w;
-            if (box.DropDownWidth != w) box.DropDownWidth = w;
+            foreach (ComboBox box in combos)
+                if (box.Parent != null && box.Parent.Width > box.Left + 100) w = Math.Min(w, box.Parent.Width - box.Left - 4);
+            foreach (ComboBox box in combos)
+            {
+                if (box.Width != w) box.Width = w;
+                if (box.DropDownWidth != w) box.DropDownWidth = w;
+            }
         }
 
         void AddWide(Control c, bool stretch)
@@ -3209,6 +3312,101 @@ namespace GuckerlHelper
         {
             DateTime t;
             return touched.TryGetValue(key, out t) && (DateTime.Now - t).TotalSeconds < 4;
+        }
+
+        int qualitySent = -1;                   // the slider position the phone has
+
+        string QualityAt(int pos) { return qualityNames[qualityNames.Length - 1 - pos]; }
+
+        /// <summary>"Hoch (90)" shows as 90, the automatic entry as "Auto".</summary>
+        static string QualityShort(string name)
+        {
+            System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(name, @"\((\d+)\)");
+            return m.Success ? m.Groups[1].Value : name.Length == 0 ? "" : "Auto";
+        }
+
+        void FillQualities(string list, int index)
+        {
+            qualityFree = false;
+            qualityNames = list.Length == 0 ? new string[0] : list.Split('|');
+            if (qualitySlider.Minimum != 0) qualitySlider.Minimum = 0;
+            int max = Math.Max(0, qualityNames.Length - 1);
+            if (qualitySlider.Maximum != max) qualitySlider.Maximum = max;
+            qualitySent = index >= 0 && index < qualityNames.Length ? qualityNames.Length - 1 - index : -1;
+            int pos = qualitySent >= 0 ? qualitySent : max;
+            if (qualitySlider.Value != pos) qualitySlider.Value = pos;
+            if (!qualityField.Box.Focused) ShowQuality();
+        }
+
+        /// <summary>A phone that takes any value (0 = automatic).</summary>
+        void FillQualityValue(int value)
+        {
+            qualityFree = true;
+            if (qualitySlider.Maximum != QualityAuto) qualitySlider.Maximum = QualityAuto;
+            if (qualitySlider.Minimum != QualityLow) qualitySlider.Minimum = QualityLow;
+            qualitySlider.LargeChange = 5;
+            int pos = value <= 0 ? QualityAuto : Math.Max(QualityLow, Math.Min(QualityHigh, value));
+            qualitySent = pos;
+            if (qualitySlider.Value != pos) qualitySlider.Value = pos;
+            if (!qualityField.Box.Focused) ShowQuality();
+        }
+
+        void ShowQuality()
+        {
+            if (qualityFree)
+            {
+                string shown = qualitySlider.Value == QualityAuto ? "Auto" : qualitySlider.Value.ToString();
+                if (qualityField.Box.Text != shown) qualityField.Box.Text = shown;
+                zoomTip.SetToolTip(qualitySlider, "Bildqualität 25 bis 90, ganz rechts automatisch");
+                return;
+            }
+            string name = qualityNames.Length == 0 ? "" : QualityAt(qualitySlider.Value);
+            string t = QualityShort(name);
+            if (qualityField.Box.Text != t) qualityField.Box.Text = t;
+            if (zoomTip.GetToolTip(qualitySlider) != name) zoomTip.SetToolTip(qualitySlider, name);
+        }
+
+        void SendQuality()
+        {
+            if (!qualitySlider.Enabled || (!qualityFree && qualityNames.Length == 0) || qualitySlider.Value == qualitySent) return;
+            qualitySent = qualitySlider.Value;
+            Touch("quality");
+            if (qualityFree) Queue("qvalue", (qualitySlider.Value == QualityAuto ? 0 : qualitySlider.Value).ToString());
+            else Queue("quality", (qualityNames.Length - 1 - qualitySlider.Value).ToString());
+        }
+
+        /// <summary>"auto" or a number; an old app gets the nearest fixed quality.</summary>
+        void TypedQuality()
+        {
+            if (qualityFree && qualitySlider.Enabled)
+            {
+                string typed = qualityField.Box.Text.Trim();
+                int n;
+                if (typed.StartsWith("a", StringComparison.OrdinalIgnoreCase)) qualitySlider.Value = QualityAuto;
+                else if (int.TryParse(typed, out n)) qualitySlider.Value = Math.Max(QualityLow, Math.Min(QualityHigh, n));
+                SendQuality();
+                ShowQuality();
+                return;
+            }
+            if (!qualitySlider.Enabled || qualityNames.Length == 0) return;
+            string t = qualityField.Box.Text.Trim();
+            int v, best = -1;
+            if (t.StartsWith("a", StringComparison.OrdinalIgnoreCase)) best = qualityNames.Length - 1;
+            else if (int.TryParse(t, out v))
+            {
+                int off = int.MaxValue;
+                for (int i = 0; i < qualityNames.Length; i++)
+                {
+                    int q;
+                    if (int.TryParse(QualityShort(QualityAt(i)), out q) && Math.Abs(q - v) < off) { best = i; off = Math.Abs(q - v); }
+                }
+            }
+            if (best >= 0)
+            {
+                qualitySlider.Value = best;
+                SendQuality();
+            }
+            ShowQuality();
         }
 
         int sizeSent = -1;                      // the slider position the phone has
@@ -3371,8 +3569,9 @@ namespace GuckerlHelper
             ShowZoom(true);                          // a number typed for the other phone is dropped
             lastPoll = DateTime.MinValue;
             settleUntil = DateTime.MinValue;
-            foreach (ComboBox b in new ComboBox[] { cbCamera, cbQuality, cbScreen }) { b.Items.Clear(); b.SelectedIndex = -1; }
+            foreach (ComboBox b in new ComboBox[] { cbCamera, cbScreen }) { b.Items.Clear(); b.SelectedIndex = -1; }
             FillSizes("", -1);
+            FillQualities("", -1);
             camFps.Value = 0;
             camFpsField.Box.Text = "";
             phoneName = nameBox.Text = "";
@@ -3601,7 +3800,7 @@ namespace GuckerlHelper
             });
         }
 
-        static void Fill(ComboBox box, string list, int index)
+        void Fill(ComboBox box, string list, int index)
         {
             if (box.DroppedDown) return;                 // the user is choosing right now
             string[] items = list.Length == 0 ? new string[0] : list.Split('|');
@@ -3612,7 +3811,7 @@ namespace GuckerlHelper
                 box.Items.Clear();
                 box.Items.AddRange(items);
             }
-            FitCombo(box);
+            FitCombos();
             int idx = index >= 0 && index < box.Items.Count ? index : -1;
             if (box.SelectedIndex != idx) box.SelectedIndex = idx;
         }
@@ -3652,7 +3851,7 @@ namespace GuckerlHelper
             string ver = d.ContainsKey("version") ? d["version"] : "";
             string err = d.ContainsKey("error") ? d["error"] : "";
             if (err.Length > 0) Say("Handy meldet: " + err, Color.DarkOrange);
-            else Say("Verbunden mit " + who + " (App " + ver + ")", Color.DarkGreen);
+            else Say("Angezeigt wird " + who + " (App " + ver + ")", Color.DarkGreen);
             canRename = IntOf(d, "canrename", 0) == 1;
             SetInputs(true);
             if (d.ContainsKey("name"))
@@ -3668,7 +3867,11 @@ namespace GuckerlHelper
             // only what the user has not touched just now is taken over from the phone
             if (!Fresh("camera")) Fill(cbCamera, d.ContainsKey("cameras") ? d["cameras"] : "", IntOf(d, "camera", -1));
             if (!Fresh("size") && !Fresh("camera")) FillSizes(d.ContainsKey("sizes") ? d["sizes"] : "", IntOf(d, "size", -1));
-            if (!Fresh("quality")) Fill(cbQuality, d.ContainsKey("qualities") ? d["qualities"] : "", IntOf(d, "quality", -1));
+            if (!Fresh("quality"))
+            {
+                if (d.ContainsKey("qvalue")) FillQualityValue(IntOf(d, "qvalue", 0));
+                else FillQualities(d.ContainsKey("qualities") ? d["qualities"] : "", IntOf(d, "quality", -1));
+            }
             if (!Fresh("screen")) Fill(cbScreen, d.ContainsKey("screens") ? d["screens"] : "", IntOf(d, "screen", -1));
             if (!Fresh("camfps"))
             {
@@ -3678,7 +3881,6 @@ namespace GuckerlHelper
             }
             if (!Fresh("mute") && chkMute.Checked != (IntOf(d, "muted", 0) != 0)) chkMute.Checked = !chkMute.Checked;
             if (!Fresh("stream") && chkStream.Checked != (IntOf(d, "streaming", 1) != 0)) chkStream.Checked = !chkStream.Checked;
-            if (!Fresh("level") && chkLevel.Checked != (IntOf(d, "level", 0) != 0)) chkLevel.Checked = !chkLevel.Checked;
             double zmin = 1, zmax = 1, zcur = 1;
             System.Globalization.NumberStyles f = System.Globalization.NumberStyles.Float;
             System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
@@ -4363,15 +4565,14 @@ namespace GuckerlHelper
         Label previewTitle = new Label();
         Label previewStatus = new Label();
         Label previewNote = new Label();
-        CheckBox previewCheck = new CheckBox();
         Label previewStats = new Label();
         Label previewHint = new Label();
         Label smoothNote = new Label();
         TrackBar smoothSlider = new TrackBar();
-        readonly FluentField smoothField = new FluentField("", "10,00");
+        readonly FluentField smoothField = new FluentField("", "0000");
         TextBox smoothBox { get { return smoothField.Box; } }
         TrackBar fpsSlider = new TrackBar();
-        readonly FluentField fpsField = new FluentField("", "10,00");
+        readonly FluentField fpsField = new FluentField("", "0000");
         TextBox fpsBox { get { return fpsField.Box; } }
         System.Windows.Forms.Timer fpsDebounce = new System.Windows.Forms.Timer();
         int fpsValue = 15;          // 0 = no stream, 1..60 = frames per second, 61 = unlimited
@@ -4386,7 +4587,7 @@ namespace GuckerlHelper
         PhonePanel phone = new PhonePanel();
         string wantSelect;                  // select this phone as soon as it appears (after renaming it)
         TrackBar lensSlider = new TrackBar();
-        readonly FluentField lensField = new FluentField("", "10,00");
+        readonly FluentField lensField = new FluentField("", "0000");
         TextBox lensBox { get { return lensField.Box; } }
         Button firewallBtn = new Button();
         Cam lensCam;
@@ -4576,12 +4777,6 @@ namespace GuckerlHelper
             };
 
 
-            previewCheck.Text = "Vorschau";
-            previewCheck.AutoSize = true;
-            previewCheck.Checked = true;
-            previewCheck.Location = new Point(814, 440);
-            Controls.Add(previewCheck);
-
             gridCheck.Text = "Raster";
             gridCheck.AutoSize = false;
             gridCheck.Checked = Hub.GridOn;
@@ -4605,7 +4800,7 @@ namespace GuckerlHelper
                 pic.Invalidate();
             };
             Controls.Add(levelCheck);
-            tips.SetToolTip(levelCheck, "Eine Linie, die immer waagerecht bleibt, wie die Wasserwaage im Handy sie sieht, dazu Neigung und Verdrehung als Zahl. Nur im Hilfsprogramm, nicht im Strom für OBS.");
+            tips.SetToolTip(levelCheck, "Eine Linie, die immer waagerecht bleibt, wie die Wasserwaage im Handy sie sieht, dazu Neigung und Verdrehung als Zahl. Gilt für dieses Programm und alle Handys; nicht im Strom für OBS.");
             tips.SetToolTip(gridCheck, "Quadrate vom Mittelpunkt aus, gestrichelt. Acht Quadrate über die Bildbreite: ein Billardtisch (1:2) passt als 4 x 8 Quadrate hinein.");
 
             previewNote.ForeColor = Color.DimGray;
@@ -4835,7 +5030,7 @@ namespace GuckerlHelper
             tips.SetToolTip(smoothBox, smoothNote.Text);
 
             tips.SetToolTip(gridCheck, tips.GetToolTip(gridCheck) + " Nur im Hilfsprogramm, nicht im Bild für OBS.");
-            phone.AddChecks(gridCheck, levelCheck, previewCheck);
+            phone.AddChecks(gridCheck, levelCheck);
 
             autoSwitch.Text = "USB/WLAN auto";
             auto.Text = "Autostart";
@@ -4853,8 +5048,8 @@ namespace GuckerlHelper
             {
                 if (startModeBox.SelectedIndex >= 0) Settings.StartMode = startModeBox.SelectedIndex;
             };
-            phone.AddExtra("Zweitstart", startModeBox);
-            PhonePanel.FitCombo(startModeBox);
+            phone.AddExtra("Instanzen", startModeBox);
+            phone.FitCombos();
             tips.SetToolTip(startModeBox, "Wenn Guckerl Helper schon läuft (gilt beim nächsten Start). Mehrere Instanzen: Nur die zuerst "
                 + "gestartete bedient die OBS-Adressen (Port " + Hub.HttpPort + "), die weiteren zeigen Vorschau und Einstellungen.");
             firewallBtn.Text = "Firewall prüfen …";
@@ -4863,6 +5058,7 @@ namespace GuckerlHelper
             firewallBtn.Click += delegate { CheckFirewall(false); };
             phone.AddButtons(firewallBtn, phone.RebootButton);
             tips.SetToolTip(firewallBtn, "Firewall prüfen und freigeben, falls die Handys das Programm nicht finden");
+            phone.GroupRows();
         }
 
         void ShowLens()
@@ -5301,7 +5497,7 @@ namespace GuckerlHelper
             bool open = Visible && WindowState != FormWindowState.Minimized;
             string url = null;
             Cam cam = null;
-            if (previewCheck.Checked && open && fpsValue > 0 && list.SelectedItems.Count > 0)
+            if (open && fpsValue > 0 && list.SelectedItems.Count > 0)
             {
                 string key = list.SelectedItems[0].Tag as string;
                 lock (Hub.Cams)
@@ -5345,12 +5541,7 @@ namespace GuckerlHelper
             string state = rl != null ? rl.State : pv.State;
             bool ok = previewUrl != null && state == "ok";
             int silent = Environment.TickCount - (rl != null ? rl.LastFrameTick : pv.LastFrameTick);
-            if (!previewCheck.Checked)
-            {
-                previewStatus.ForeColor = Color.Gray;
-                previewStatus.Text = "Vorschau ausgeschaltet.";
-            }
-            else if (fpsValue == 0)
+            if (fpsValue == 0)
             {
                 previewStatus.ForeColor = Color.Gray;
                 previewStatus.Text = "Kein Stream (0 FPS): Das Handy sendet nichts.";
@@ -5526,6 +5717,7 @@ namespace GuckerlHelper
             }
             if (gridCheck.Checked != Hub.GridOn) gridCheck.Checked = Hub.GridOn;
             if (levelCheck.Checked != Hub.LevelOn) levelCheck.Checked = Hub.LevelOn;
+            LevelSync.Tick();
             ApplySmoothToControls();
             string sel = list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as string : null;
             // update the rows in place: clearing and refilling the list every second made it flicker

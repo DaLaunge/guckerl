@@ -544,7 +544,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         qualityButton = dropButton();
         qualityButton.setOnClickListener(v -> pick("Bildqualit\u00E4t",
                 java.util.Arrays.asList("Auto (empfohlen)", "Hoch (90)", "Mittel (75)", "Niedrig (55)"),
-                qualityIndex(), i -> setQualityMode(QUALITY_MODES[i])));
+                quality.mode() == QUALITY_MODES[qualityIndex()] ? qualityIndex() : -1, i -> setQualityMode(QUALITY_MODES[i])));
         updateQualityButton();
         content.addView(qualityButton, spLp);
 
@@ -1236,11 +1236,14 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         return b;
     }
 
+    /** The list entry of the chosen quality; a value set from the PC in between counts as the nearest one. */
     private int qualityIndex() {
-        for (int i = 0; i < QUALITY_MODES.length; i++) {
-            if (QUALITY_MODES[i] == quality.mode()) return i;
+        int mode = quality.mode(), best = 0;
+        if (mode == 0) return 0;
+        for (int i = 1; i < QUALITY_MODES.length; i++) {
+            if (best == 0 || Math.abs(QUALITY_MODES[i] - mode) < Math.abs(QUALITY_MODES[best] - mode)) best = i;
         }
-        return 0;
+        return best;
     }
 
     private void setQualityMode(int mode) {
@@ -1251,7 +1254,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
     private void updateQualityButton() {
         String[] names = {"Auto", "Hoch", "Mittel", "Niedrig"};
-        qualityButton.setText("Qualit\u00E4t: " + names[qualityIndex()] + "  \u25BE");
+        int mode = quality.mode();
+        String name = mode == QUALITY_MODES[qualityIndex()] ? names[qualityIndex()] : String.valueOf(mode);
+        qualityButton.setText("Qualit\u00E4t: " + name + "  \u25BE");
     }
 
     private Button dropButton() {
@@ -1948,6 +1953,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         sb.append("sizes=").append(join(sizeLabels)).append('\n');
         sb.append("camfps=").append(camFpsCap).append('\n');
         sb.append("quality=").append(qualityIndex()).append('\n');
+        sb.append("qvalue=").append(quality.mode()).append('\n');    // 0 = automatic
         sb.append("qualities=Auto (empfohlen)|Hoch (90)|Mittel (75)|Niedrig (55)\n");
         sb.append("screen=").append(screenMode).append('\n');
         sb.append("screens=Bildschirm an, wird abgedunkelt (Standard)|Bildschirm an, bleibt hell")
@@ -2053,6 +2059,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         if ((v = q.get("quality")) != null) {
             int i = intOf(v, -1);
             if (i >= 0 && i < QUALITY_MODES.length) setQualityMode(QUALITY_MODES[i]);
+        }
+        if ((v = q.get("qvalue")) != null) {             // any quality, 0 = automatic
+            int n = intOf(v, -1);
+            if (n == 0 || (n >= QualityController.MIN && n <= QualityController.MAX)) setQualityMode(n);
         }
         if ((v = q.get("screen")) != null) {
             int i = intOf(v, -1);

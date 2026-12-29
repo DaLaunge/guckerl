@@ -155,8 +155,8 @@ Handy auf 0,5 Grad genau gerade, wird die Linie grün. Liegt die Linie parallel 
 steht die Kamera gerade und nicht verdreht zum Tisch. Der Tisch muss dafür nicht in der Mitte sein.
 
 Einschalten: im Hilfsprogramm mit dem Haken "Wasserwaage" (im Vorschaufenster die
-Taste L), am Handy im Menü mit "Wasserwaage". Beides ist unabhängig voneinander. Im
-Einstellungen kann die Linie am Handy vom PC aus geschaltet werden.
+Taste L) oder am Handy im Menü mit "Wasserwaage". Beides gilt zusammen: Die Linie ist
+überall zu sehen (Hilfsprogramm und alle Handys) oder nirgends.
 
 Die Linie wird nur am Handy-Bildschirm und im Hilfsprogramm gezeichnet. Das Bild für OBS bleibt unverändert.
 Das Handy schickt nur die zwei Zahlen unsichtbar mit. Dafür braucht das Handy die Version 1.19 oder neuer.
@@ -167,10 +167,9 @@ Rechts unter der Vorschau sitzen alle Einstellungen auf einer Seite; die oberen 
 links in der Liste gewählt hast. Alles wirkt sofort, wenn du es verstellst. Neben jedem Schieberegler kannst du
 den Wert auch eintippen und mit Enter bestätigen. Erklärungen erscheinen, wenn du mit der Maus darauf zeigst.
 
-   Handy      Name, Kamera, Auflösung (bis 4K, wenn die Kamera es kann), Kamera-Bildrate (10, 15, 20, 30, 60), Qualität, Display, Zoom, Ton stumm, Stream,
-              Linie am Handy
-   Programm   Fischauge ausgleichen, Bildrate der Vorschau, Puffer (Synchronität), Raster, Wasserwaage, Vorschau,
-              automatische USB/WLAN-Umschaltung, Autostart, Zweitstart, Firewall prüfen, Neustart (nur Kiosk-Handys)
+   Handy      Name, Kamera, Auflösung (bis 4K, wenn die Kamera es kann), Kamera-Bildrate (10, 15, 20, 30, 60), Qualität, Display, Zoom, Ton stumm, Stream
+   Programm   Fischauge ausgleichen, Bildrate der Vorschau, Puffer (Synchronität), Raster, Wasserwaage,
+              automatische USB/WLAN-Umschaltung, Autostart, Instanzen, Firewall prüfen, Neustart (nur Kiosk-Handys)
 
 Den Zoom kannst du mit dem Regler einstellen oder daneben als Zahl eintippen (zum Beispiel 1,5) und mit
 Enter bestätigen.

@@ -1,0 +1,1 @@
+PC helper: picture quality with a slider.
