@@ -1,0 +1,1 @@
+Sound is always compressed (AAC); the switch for it is gone.

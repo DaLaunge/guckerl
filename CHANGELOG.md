@@ -4,6 +4,14 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.11.0] - 2026-12-29
+
+### Changed
+- The sound is always compressed (AAC), also with capture times for the PC helper. Only a phone without a usable AAC encoder still sends uncompressed WAV.
+
+### Removed
+- App: the menu switch "Ton komprimieren".
+
 ## [2.10.0] - 2026-12-29
 
 ### Added

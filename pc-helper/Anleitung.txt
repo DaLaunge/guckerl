@@ -231,7 +231,7 @@ untereinander synchron, und Bild und Ton passen zusammen.
    - "nicht synchron (App aktualisieren)": Auf diesem Handy läuft eine ältere App.
    - In OBS für jede Kamera eine Browser-Quelle mit der Adresse aus diesem Programm verwenden und
      "Audio über OBS steuern" einschalten. Medienquellen puffern selbst und bleiben nicht sicher synchron.
-   - Der Ton wird dafür immer unkomprimiert übertragen.
+   - Der Ton wird immer komprimiert (AAC) übertragen.
 
 Das gilt nur, solange die automatische USB/WLAN-Umschaltung eingeschaltet ist.
 

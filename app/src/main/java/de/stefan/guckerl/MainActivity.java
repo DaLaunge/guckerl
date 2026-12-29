@@ -485,15 +485,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         switchRow2.setOrientation(LinearLayout.HORIZONTAL);
         switchRow2.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams swLp3 = new LinearLayout.LayoutParams(0, dp(46), 1f);
-        swLp3.rightMargin = dp(6);
         switchRow2.addView(switchItem("Wasserwaage", levelOn, on -> setLevel(on)), swLp3);
-        switchRow2.addView(switchItem("Ton komprimieren", prefs.getBoolean("aac", true), on -> {
-            prefs.edit().putBoolean("aac", on).apply();
-            MjpegServer sv = server;
-            if (sv != null) sv.setAudioCompressed(on);
-            flash(on ? "Ton komprimiert (ca. 64 kbit/s). Quelle in OBS neu laden"
-                    : "Ton unkomprimiert (768 kbit/s). Quelle in OBS neu laden", on ? 0xFF2E7D32 : 0xFF455A64);
-        }), new LinearLayout.LayoutParams(0, dp(46), 1f));
         content.addView(switchRow2, spLp);
 
         LinearLayout switchRow3 = new LinearLayout(this);
@@ -2302,7 +2294,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             server = new MjpegServer(PORT);
             server.setInfoName(camName);
             server.setVersion(versionName());
-            server.setAudioCompressed(prefs.getBoolean("aac", true));
             server.setControl(control);
             server.start();
         } catch (Exception e) {

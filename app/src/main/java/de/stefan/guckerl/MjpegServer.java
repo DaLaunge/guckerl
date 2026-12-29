@@ -71,7 +71,6 @@ public class MjpegServer {
         control = c;
     }
 
-    private volatile boolean audioCompressed;   // /audio delivers AAC instead of WAV (new connections)
     private volatile boolean aacFailed;         // the phone has no usable AAC encoder: stay with WAV
     private AacEncoder aacEncoder;              // only touched by the audio thread (publishAudio)
     private final int port;
@@ -130,33 +129,37 @@ public class MjpegServer {
         return clients.get();
     }
 
-    /** true: /audio delivers compressed AAC (about 64 kbit/s), false: uncompressed WAV (768 kbit/s). */
-    public void setAudioCompressed(boolean compressed) {
-        audioCompressed = compressed;
-    }
-
     /** The clock of all capture times: microseconds since the phone booted. The helper reads it from /time. */
     static long nowUs() {
         return SystemClock.elapsedRealtimeNanos() / 1000;
     }
 
+    /** Sound goes out as AAC (about 64 kbit/s); only a phone without a usable encoder sends uncompressed WAV. */
     public void publishAudio(byte[] pcm, long timeUs) {
-        offerAll(audioClients, pcm);
-        if (!timedClients.isEmpty()) {
-            // 8 bytes capture time of the first sample, 4 bytes length, then the samples
-            offerAll(timedClients, ByteBuffer.allocate(12 + pcm.length).putLong(timeUs).putInt(pcm.length).put(pcm).array());
-        }
-        if (!aacClients.isEmpty() && !aacFailed) {
+        offerAll(audioClients, pcm);                                        // only filled after the encoder failed
+        boolean wanted = !aacClients.isEmpty() || !timedClients.isEmpty();
+        if (wanted && !aacFailed) {
             try {
                 if (aacEncoder == null) aacEncoder = new AacEncoder(AUDIO_RATE, 64000);
-                for (byte[] frame : aacEncoder.encode(pcm)) offerAll(aacClients, frame);
+                for (AacEncoder.Frame f : aacEncoder.encode(pcm, timeUs)) {
+                    offerAll(aacClients, f.data);
+                    offerTimed(f.data, f.timeUs);
+                }
             } catch (Exception e) {
-                aacFailed = true;                // viewers get WAV from now on (they reconnect)
+                aacFailed = true;                // listeners get WAV from now on (they reconnect)
                 releaseEncoder();
             }
-        } else if (aacClients.isEmpty()) {
+        } else if (aacFailed) {
+            offerTimed(pcm, timeUs);
+        } else {
             releaseEncoder();
         }
+    }
+
+    /** 8 bytes capture time, 4 bytes length, then the sound. */
+    private void offerTimed(byte[] data, long timeUs) {
+        if (timedClients.isEmpty()) return;
+        offerAll(timedClients, ByteBuffer.allocate(12 + data.length).putLong(timeUs).putInt(data.length).put(data).array());
     }
 
     private void releaseEncoder() {
@@ -245,7 +248,7 @@ public class MjpegServer {
     }
 
     private void streamAudio(OutputStream out) throws IOException {
-        if (audioCompressed && !aacFailed) {
+        if (!aacFailed) {
             streamAac(out);
             return;
         }
@@ -285,18 +288,16 @@ public class MjpegServer {
         }
     }
 
-    /**
-     * Uncompressed sound with capture times. Always PCM, also when "Ton komprimieren" is on: an AAC encoder delays the
-     * sound by an amount of its own, which would spoil the synchronisation of several phones.
-     */
+    /** The same sound with capture times, for the PC helper. */
     private void streamTimedAudio(OutputStream out) throws IOException {
-        out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/x-guckerl-audio\r\nCache-Control: no-cache\r\n"
-                + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        boolean wav = aacFailed;
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/x-guckerl-audio; codec=" + (wav ? "wav" : "aac")
+                + "\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
         out.flush();
         BlockingQueue<byte[]> q = new LinkedBlockingQueue<>(100);
         timedClients.add(q);
         try {
-            while (running) {
+            while (running && aacFailed == wav) {
                 byte[] chunk;
                 try {
                     chunk = q.poll(2, TimeUnit.SECONDS);
@@ -318,7 +319,7 @@ public class MjpegServer {
         BlockingQueue<byte[]> q = new LinkedBlockingQueue<>(200);
         aacClients.add(q);
         try {
-            while (running && !aacFailed && audioCompressed) {
+            while (running && !aacFailed) {
                 byte[] chunk;
                 try {
                     chunk = q.poll(2, TimeUnit.SECONDS);

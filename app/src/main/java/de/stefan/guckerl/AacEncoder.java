@@ -18,7 +18,22 @@ import java.util.List;
 public class AacEncoder {
     private static final int[] RATES = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000};
 
+    /** Samples of silence an AAC-LC encoder puts in front: what a player hears is this much older than the frame. */
+    private static final int PRIMING = 2048;
+
+    /** A finished AAC frame and the capture time of the sound a player gets out of it. */
+    public static final class Frame {
+        public final long timeUs;
+        public final byte[] data;
+
+        Frame(long timeUs, byte[] data) {
+            this.timeUs = timeUs;
+            this.data = data;
+        }
+    }
+
     private final MediaCodec codec;
+    private long frames;
     private final int rateIndex;
     private final int rate;
     private long samples;
@@ -46,9 +61,12 @@ public class AacEncoder {
         }
     }
 
-    /** Feeds PCM and returns the finished AAC frames (each with ADTS header); may be empty at first. */
-    public List<byte[]> encode(byte[] pcm) {
-        List<byte[]> out = new ArrayList<>();
+    /**
+     * Feeds PCM recorded at timeUs and returns the finished AAC frames (each with ADTS header); may be empty at first.
+     */
+    public List<Frame> encode(byte[] pcm, long timeUs) {
+        List<Frame> out = new ArrayList<>();
+        long startUs = timeUs - samples * 1000000L / rate;      // when the first sample ever fed was recorded
         int offset = 0;
         while (offset < pcm.length) {
             int in = codec.dequeueInputBuffer(10000);
@@ -71,7 +89,7 @@ public class AacEncoder {
                 writeAdts(frame, info.size + 7);
                 ob.position(info.offset);
                 ob.get(frame, 7, info.size);
-                out.add(frame);
+                out.add(new Frame(startUs + (frames++ * 1024 - PRIMING) * 1000000L / rate, frame));
             }
             codec.releaseOutputBuffer(idx, false);
         }

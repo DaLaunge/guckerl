@@ -1,0 +1,1 @@
+Der Ton wird immer komprimiert (AAC) übertragen; der Schalter dafür entfällt.

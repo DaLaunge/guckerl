@@ -507,33 +507,52 @@ namespace GuckerlHelper
     return pump();
   }
   var clockOff = null;
-  function playAt(f, due) {
+  function playAt(f, due, rate) {
     var sample = ctx.currentTime - Date.now() / 1000;
     if (clockOff === null || Math.abs(sample - clockOff) > 0.1) { clockOff = sample; next = 0; }
     else clockOff += (sample - clockOff) * 0.02;
     var at = due / 1000 + clockOff - (ctx.baseLatency || 0), speed = 1;
     if (next && Math.abs(next - at) < 0.03) { speed = 1 + Math.max(-0.005, Math.min(0.005, (next - at) * 0.5)); at = next; }
     if (at < ctx.currentTime) { next = 0; return; }
-    var b = ctx.createBuffer(1, f.length, 48000);
+    var b = ctx.createBuffer(1, f.length, rate);
     b.getChannelData(0).set(f);
     var s = ctx.createBufferSource();
     s.buffer = b; s.playbackRate.value = speed; s.connect(ctx.destination); s.start(at);
     next = at + b.duration / speed;
   }
-  function timed(rd) {
-    var buf = new Uint8Array(0);
+  function timed(rd, packed) {
+    var buf = new Uint8Array(0), dec = null, dues = [], t = 0, bad = false;
+    function out(f, due, rate) { if (due === 0) { play(f, rate); clockOff = null; } else playAt(f, due, rate); }
+    if (packed) {
+      // every AAC frame gives one piece of sound, so the times to play them wait in line
+      if (!window.AudioDecoder || !window.EncodedAudioChunk) { fallback(); return Promise.resolve(); }
+      dec = new AudioDecoder({
+        output: function (a) {
+          var f = new Float32Array(a.numberOfFrames), r = a.sampleRate;
+          a.copyTo(f, { planeIndex: 0, format: 'f32-planar' }); a.close(); out(f, dues.shift() || 0, r);
+        },
+        error: function () { bad = true; fallback(); }
+      });
+      dec.configure({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 1 });
+    }
     function pump() {
       return rd.read().then(function (x) {
-        if (x.done) return;
+        if (x.done || bad) { if (dec) { try { dec.close(); } catch (e) {} } return; }
         var m = new Uint8Array(buf.length + x.value.length); m.set(buf); m.set(x.value, buf.length); buf = m;
         var i = 0;
         while (i + 12 <= buf.length) {
           var v = new DataView(buf.buffer, buf.byteOffset + i, 12);
           var due = v.getUint32(0) * 4294967296 + v.getUint32(4), len = v.getUint32(8);
           if (i + 12 + len > buf.length) break;
-          var i16 = new Int16Array(buf.slice(i + 12, i + 12 + len).buffer), f = new Float32Array(i16.length);
-          for (var k = 0; k < i16.length; k++) f[k] = i16[k] / 32768;
-          if (due === 0) { play(f, 48000); clockOff = null; } else playAt(f, due);
+          if (dec) {
+            dues.push(due);
+            dec.decode(new EncodedAudioChunk({ type: 'key', timestamp: t, data: buf.slice(i + 12, i + 12 + len) }));
+            t += 1024 * 1e6 / 48000;
+          } else {
+            var i16 = new Int16Array(buf.slice(i + 12, i + 12 + len).buffer), f = new Float32Array(i16.length);
+            for (var k = 0; k < i16.length; k++) f[k] = i16[k] / 32768;
+            out(f, due, 48000);
+          }
           i += 12 + len;
         }
         buf = buf.slice(i);
@@ -547,7 +566,7 @@ namespace GuckerlHelper
     if (dead) return;
     fetch('audio?ts=1', { cache: 'no-store' }).then(function (r) {
       var type = (r.headers.get('content-type') || '').toLowerCase(), rd = r.body.getReader();
-      if (type.indexOf('x-guckerl-audio') >= 0) return timed(rd);
+      if (type.indexOf('x-guckerl-audio') >= 0) return timed(rd, type.indexOf('codec=aac') >= 0);
       return (type.indexOf('aac') >= 0 ? aac(rd) : wav(rd));
     }).catch(function () {}).then(function () { if (!dead) setTimeout(start, 1000); });
   }
@@ -1717,7 +1736,7 @@ namespace GuckerlHelper
             }
             try
             {
-                // the format is what the phone delivers (WAV, or AAC when "Ton komprimiert" is on)
+                // the format is what the phone delivers (AAC; WAV from a phone without an AAC encoder or an old app)
                 DateTime end = DateTime.Now.AddSeconds(10);
                 while (audioType == null && DateTime.Now < end) Thread.Sleep(50);
                 string type = audioType ?? "audio/wav";
@@ -1725,7 +1744,7 @@ namespace GuckerlHelper
                 {
                     // the page for OBS gets the sound at once, each piece with the moment it has to be heard
                     lock (audioLock) { audioClients.Remove(q); timedClients.Add(q); }
-                    type = "application/x-guckerl-audio";
+                    type = "application/x-guckerl-audio; codec=" + (type == "audio/aac" ? "aac" : "wav");
                 }
                 c.Response.ContentType = type;
                 c.Response.SendChunked = true;
@@ -1778,11 +1797,11 @@ namespace GuckerlHelper
             Buffer.BlockCopy(pcm, 0, framed, 12, pcm.Length);
             lock (audioLock)
             {
-                // sent ahead of time, so a burst after a stall has to fit in: up to 200 pieces of 20 ms
+                // sent ahead of time, so a burst after a stall has to fit in: up to 100 pieces of about 20 ms
                 foreach (BlockingCollection<byte[]> q in timedClients)
                 {
                     byte[] drop;
-                    if (q.Count >= 100) q.TryTake(out drop);
+                    if (q.Count >= q.BoundedCapacity) q.TryTake(out drop);
                     q.TryAdd(framed);
                 }
             }
@@ -1874,7 +1893,7 @@ namespace GuckerlHelper
                 {
                     string ct = (resp.ContentType ?? "").ToLowerInvariant();
                     bool timed = ct.StartsWith("application/x-guckerl-audio");
-                    string type = ct.StartsWith("audio/aac") ? "audio/aac" : "audio/wav";
+                    string type = ct.StartsWith("audio/aac") || ct.Contains("codec=aac") ? "audio/aac" : "audio/wav";
                     if (audioType != null && (audioType != type || audioTimed != timed)) Broadcast(null);    // format changed
                     if (!timed && type == "audio/wav")
                     {
