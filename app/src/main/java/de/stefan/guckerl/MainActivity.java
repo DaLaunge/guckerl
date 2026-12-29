@@ -223,7 +223,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private long lastIdleFrame;
     private android.util.Range<Integer> fpsRange;
     private static final int ENCODERS = 3;
-    private int camFpsCap = 60;
+    private volatile int camFpsCap = 60;      // the chosen rate, one of FpsPicker.RATES
+    private long frameDue;                     // camera time from which the next picture is wanted (rates below 30)
     private Button camFpsButton;
     private FrameLayout.LayoutParams previewLp, menuLp, columnLp;
     private LinearLayout buttonColumn;
@@ -312,7 +313,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             getWindow().setAttributes(wlp);
         }
         quality.setMode(prefs.getInt("quality", 0));
-        camFpsCap = prefs.getInt("camfps", 60);
+        camFpsCap = FpsPicker.snap(prefs.getInt("camfps", 60));
         // screen mode: 0 = stays on and is dimmed when somebody watches, 1 = stays on and bright, 2 = may switch off
         // standard: on and dimmed
         screenMode = prefs.getInt("screenmode", 0);
@@ -548,9 +549,17 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         content.addView(qualityButton, spLp);
 
         camFpsButton = dropButton();
-        camFpsButton.setOnClickListener(v -> pick("Kamera-Bildrate",
-                java.util.Arrays.asList("Bis 60 FPS (fl\u00FCssiger, braucht Licht)", "30 FPS (ruhig, auch bei wenig Licht)"),
-                camFpsCap >= 60 ? 0 : 1, i -> setCamFps(i == 0 ? 60 : 30)));
+        camFpsButton.setOnClickListener(v -> {
+            java.util.List<String> names = new java.util.ArrayList<>();
+            int chosen = 0;
+            for (int i = 0; i < FpsPicker.RATES.length; i++) {
+                int r = FpsPicker.RATES[i];
+                names.add(r == 60 ? "Bis 60 FPS (fl\u00FCssiger, braucht Licht)"
+                        : r == 30 ? "30 FPS (ruhig, auch bei wenig Licht)" : r + " FPS (weniger Daten)");
+                if (r == camFpsCap) chosen = i;
+            }
+            pick("Kamera-Bildrate", names, chosen, i -> setCamFps(FpsPicker.RATES[i]));
+        });
         updateCamFpsButton();
         content.addView(camFpsButton, spLp);
 
@@ -1381,7 +1390,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         sizeLabels = new ArrayList<>();
         for (Size z : sizes) {
             String name = "";
-            if (z.getWidth() == 1920) name = "  (Full HD)";
+            if (z.getWidth() == 3840) name = "  (4K)";
+            else if (z.getWidth() == 2560) name = "  (QHD)";
+            else if (z.getWidth() == 1920) name = "  (Full HD)";
             else if (z.getWidth() == 1280) name = "  (HD)";
             sizeLabels.add(z.getWidth() + " \u00D7 " + z.getHeight() + name);
         }
@@ -1935,7 +1946,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         sb.append("cameras=").append(join(camLabels)).append('\n');
         sb.append("size=").append(sizeIndex).append('\n');
         sb.append("sizes=").append(join(sizeLabels)).append('\n');
-        sb.append("camfps=").append(camFpsCap >= 60 ? 60 : 30).append('\n');
+        sb.append("camfps=").append(camFpsCap).append('\n');
         sb.append("quality=").append(qualityIndex()).append('\n');
         sb.append("qualities=Auto (empfohlen)|Hoch (90)|Mittel (75)|Niedrig (55)\n");
         sb.append("screen=").append(screenMode).append('\n');
@@ -2036,8 +2047,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             }
         }
         if ((v = q.get("camfps")) != null) {
-            int cap = intOf(v, 0) >= 60 ? 60 : 30;
-            if ((cap >= 60) != (camFpsCap >= 60)) setCamFps(cap);
+            int cap = FpsPicker.snap(intOf(v, 60));
+            if (cap != camFpsCap) setCamFps(cap);
         }
         if ((v = q.get("quality")) != null) {
             int i = intOf(v, -1);
@@ -2338,10 +2349,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         List<Size> all = new ArrayList<>(Arrays.asList(map.getOutputSizes(ImageFormat.YUV_420_888)));
         List<Size> wide = new ArrayList<>();
         for (Size s : all) {
-            if (s.getWidth() <= 1920 && s.getWidth() >= 640 && s.getWidth() * 9 == s.getHeight() * 16) wide.add(s);
+            if (s.getWidth() <= 3840 && s.getWidth() >= 640 && s.getWidth() * 9 == s.getHeight() * 16) wide.add(s);
         }
         if (wide.isEmpty()) {
-            for (Size s : all) if (s.getWidth() <= 1920 && s.getWidth() >= 640) wide.add(s);
+            for (Size s : all) if (s.getWidth() <= 3840 && s.getWidth() >= 640) wide.add(s);
         }
         if (wide.isEmpty()) wide = all;
         Collections.sort(wide, (a, b) -> b.getWidth() * b.getHeight() - a.getWidth() * a.getHeight());
@@ -2367,7 +2378,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private void startSession() {
         try {
             SurfaceTexture st = textureView.getSurfaceTexture();
-            st.setDefaultBufferSize(current.getWidth(), current.getHeight());
+            // the phone's own view stays at Full HD at most: a larger one next to the large stream is not supported everywhere
+            int viewWidth = Math.min(current.getWidth(), 1920);
+            st.setDefaultBufferSize(viewWidth, current.getHeight() * viewWidth / current.getWidth());
             Surface preview = new Surface(st);
             reader = ImageReader.newInstance(current.getWidth(), current.getHeight(), ImageFormat.YUV_420_888, ENCODERS + 2);
             reader.setOnImageAvailableListener(r -> {
@@ -2380,6 +2393,15 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 if (!wanted || inflight.get() >= ENCODERS) {
                     img.close();
                     return;
+                }
+                int rate = camFpsCap;
+                if (rate < 30) {
+                    long next = FpsPicker.nextDue(frameDue, img.getTimestamp(), rate);
+                    if (next < 0) {
+                        img.close();
+                        return;
+                    }
+                    frameDue = next;
                 }
                 inflight.incrementAndGet();
                 lastIdleFrame = now;
@@ -2413,6 +2435,14 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
                         @Override
                         public void onConfigureFailed(CameraCaptureSession s) {
+                            if (current.getWidth() > 1920) {      // this camera cannot do it after all: back to the default
+                                runOnUiThread(() -> {
+                                    prefs.edit().remove("size_" + cams.get(camIndex).label).apply();
+                                    sizeIndex = -1;
+                                    restartCamera();
+                                });
+                                return;
+                            }
                             runOnUiThread(() -> info.setText("Kamera-Session fehlgeschlagen."));
                         }
                     };
@@ -2507,7 +2537,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private android.util.Range<Integer> chooseFpsRange(CameraCharacteristics chars, StreamConfigurationMap map, Size size) {
         android.util.Range<Integer>[] ranges = chars.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
         if (ranges == null || ranges.length == 0) return null;
-        int cap = camFpsCap;
+        int cap = camFpsCap >= 60 ? 60 : 30;
         try {
             int m = FpsPicker.maxFps(map.getOutputMinFrameDuration(ImageFormat.YUV_420_888, size));
             if (m > 0) cap = Math.min(cap, m);
@@ -2524,14 +2554,15 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     }
 
     private void setCamFps(int cap) {
+        boolean cameraRateChanges = (cap >= 60) != (camFpsCap >= 60);
         camFpsCap = cap;
         prefs.edit().putInt("camfps", cap).apply();
         updateCamFpsButton();
-        restartCamera();
+        if (cameraRateChanges) restartCamera();
     }
 
     private void updateCamFpsButton() {
-        camFpsButton.setText("Kamera-Bildrate: " + (camFpsCap >= 60 ? "bis 60 FPS" : "30 FPS") + "  \u25BE");
+        camFpsButton.setText("Kamera-Bildrate: " + (camFpsCap >= 60 ? "bis 60 FPS" : camFpsCap + " FPS") + "  \u25BE");
     }
 
     private void readZoomLimits(CameraCharacteristics chars, boolean physical) {

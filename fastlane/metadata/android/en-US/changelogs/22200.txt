@@ -1,0 +1,1 @@
+Camera frame rate also 10, 15 and 20 pictures per second.

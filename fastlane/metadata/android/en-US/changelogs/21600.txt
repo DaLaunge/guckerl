@@ -1,0 +1,1 @@
+PC helper: a tidier window with shorter labels.

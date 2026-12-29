@@ -7,6 +7,27 @@ public final class FpsPicker {
     /** Below this rate the camera may slow down in dim light (so 60 fps becomes 30 fps instead of a dark picture). */
     private static final int DIM_LIGHT_FLOOR = 30;
 
+    /** The frame rates that can be chosen. The camera runs at 30 or 60; below 30 the app leaves pictures out. */
+    public static final int[] RATES = {10, 15, 20, 30, 60};
+
+    /** The offered rate that is closest to the wanted one. */
+    public static int snap(int wanted) {
+        int best = RATES[0];
+        for (int r : RATES) if (Math.abs(r - wanted) < Math.abs(best - wanted)) best = r;
+        return best;
+    }
+
+    /**
+     * Thins out the camera's pictures to a lower rate: pass the time of each picture and keep the returned value.
+     *
+     * @return the time the next picture is due, or -1 if this one is to be left out
+     */
+    public static long nextDue(long due, long timeNs, int rate) {
+        if (timeNs + 8_000_000L < due) return -1;      // a little early still counts, camera times are not exact
+        long step = 1_000_000_000L / rate;
+        return Math.max(due + step, timeNs + step / 2);
+    }
+
     private FpsPicker() {
     }
 

@@ -1,0 +1,1 @@
+PC-Programm: Mit eingestellter Verzögerung läuft OBS immer über das Programm, damit alles synchron bleibt.

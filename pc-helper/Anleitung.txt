@@ -98,7 +98,7 @@ das Bild stockt nur kurz.
      nicht ankommen: Es fragt zusätzlich bei den Netzwerk-Zugängen des PCs nach
      (bei USB-Tethering und beim Handy-Hotspot ist das Handy selbst der Zugang).
    - Das Häkchen "Automatisch zwischen USB und WLAN umschalten" unter der Liste
-     lässt sich ausschalten. Dann leitet das Programm OBS wie früher direkt zum
+     lässt sich ausschalten, wenn der Puffer auf 0 steht. Dann leitet das Programm OBS wie früher direkt zum
      Handy weiter (ohne Umschalten und ohne Synchronität). Das ist nur für Sonderfälle gedacht und gilt bis zum
      Beenden des Programms; beim nächsten Start ist das Häkchen wieder gesetzt.
    - Neue Version starten: Beende vorher das alte Programm ("Programm beenden"),
@@ -154,32 +154,30 @@ weit die Kamera nach unten schaut) und Verdrehung (wie schief das Bild steht) al
 Handy auf 0,5 Grad genau gerade, wird die Linie grün. Liegt die Linie parallel zur kurzen Bande des Tisches,
 steht die Kamera gerade und nicht verdreht zum Tisch. Der Tisch muss dafür nicht in der Mitte sein.
 
-Einschalten: im Hilfsprogramm mit dem Haken "Waagerechte Linie über der Vorschau" (im Vorschaufenster die
+Einschalten: im Hilfsprogramm mit dem Haken "Wasserwaage" (im Vorschaufenster die
 Taste L), am Handy im Menü mit "Wasserwaage". Beides ist unabhängig voneinander. Im
-Reiter "Handy" kann die Linie am Handy vom PC aus geschaltet werden.
+Einstellungen kann die Linie am Handy vom PC aus geschaltet werden.
 
 Die Linie wird nur am Handy-Bildschirm und im Hilfsprogramm gezeichnet. Das Bild für OBS bleibt unverändert.
 Das Handy schickt nur die zwei Zahlen unsichtbar mit. Dafür braucht das Handy die Version 1.19 oder neuer.
 
-DAS HAUPTFENSTER: EINSTELLUNGEN IN REITERN
+DAS HAUPTFENSTER: ALLE EINSTELLUNGEN AUF EINER SEITE
 ------------------------------------------
-Rechts unter der Vorschau sitzen die Einstellungen für die Kamera, die du links in der Liste gewählt hast.
-Alles wirkt sofort, wenn du es verstellst. Es gibt kein OK mehr.
+Rechts unter der Vorschau sitzen alle Einstellungen auf einer Seite; die oberen gelten für die Kamera, die du
+links in der Liste gewählt hast. Alles wirkt sofort, wenn du es verstellst. Neben jedem Schieberegler kannst du
+den Wert auch eintippen und mit Enter bestätigen. Erklärungen erscheinen, wenn du mit der Maus darauf zeigst.
 
-   Handy      Kamera (zum Beispiel Weitwinkel oder Frontkamera), Auflösung, Kamera-Bildrate, Bildqualität,
-              Handy-Bildschirm, Zoom, Ton stumm schalten, Stream senden oder pausieren, Linie am Handy,
-              Handy neu starten (nur Kiosk-Handys)
-   Bild       Fischauge ausgleichen (siehe unten), Raster und waagerechte Linie in der Vorschau
-   Vorschau   Vorschau ein- und ausschalten, Bildrate der Vorschau, gemeinsame Verzögerung (Synchronität),
-              automatische Umschaltung zwischen USB und WLAN (alles, was Bild und Ton für OBS betrifft)
-   Programm   Autostart mit Windows, Kiosk einrichten, Firewall prüfen, Update-Ordner für Handys
+   Handy      Name, Kamera, Auflösung (bis 4K, wenn die Kamera es kann), Kamera-Bildrate (10, 15, 20, 30, 60), Qualität, Display, Zoom, Ton stumm, Stream,
+              Linie am Handy
+   Programm   Fischauge ausgleichen, Bildrate der Vorschau, Puffer (Synchronität), Raster, Wasserwaage, Vorschau,
+              automatische USB/WLAN-Umschaltung, Autostart, Zweitstart, Firewall prüfen, Neustart (nur Kiosk-Handys)
 
 Den Zoom kannst du mit dem Regler einstellen oder daneben als Zahl eintippen (zum Beispiel 1,5) und mit
 Enter bestätigen.
 
-Im Reiter "Handy" fragt das Programm das Handy alle drei Sekunden ab, Änderungen am Handy erscheinen also
+Das Programm fragt das Programm das Handy alle drei Sekunden ab, Änderungen am Handy erscheinen also
 auch hier. Was du gerade selbst verstellt hast, bleibt dabei stehen. Beim Wechsel von Kamera, Auflösung
-oder Bildrate steht das Bild kurz still. Im großen Vorschaufenster springt die Taste C zu diesem Reiter.
+oder Bildrate steht das Bild kurz still. Im großen Vorschaufenster springt die Taste C zu diesen Einstellungen.
 
 Am Handy lässt sich das im Menü mit "Fernsteuern" ausschalten. Die Befehle gehen
 nur vom Hilfsprogramm aus, eine Webseite im Browser kann das Handy nicht umstellen. Das Handy muss dafür
@@ -188,7 +186,7 @@ offen sein (die App läuft nicht im Hintergrund).
 FISCHAUGE AUSGLEICHEN (VERZERRUNG DER WEITWINKELKAMERA)
 -------------------------------------------------------
 Eine Weitwinkelkamera, die von oben auf den Tisch schaut, biegt gerade Linien nach außen (Tonnenform).
-Im Reiter "Bild" gibt es dafür den Regler "Fischauge ausgleichen". Er rechnet die
+In den Einstellungen gibt es dafür den Regler "Fischauge ausgleichen". Er rechnet die
 Verzerrung im PC-Programm heraus, für jedes Handymodell und für jede Kamera getrennt:
 
    - 0 = aus. Zum Einstellen gleichzeitig die Vorschau mit dem Raster ansehen und den Regler so weit
@@ -211,14 +209,14 @@ Jedes Bild und jeder Ton trägt den Zeitpunkt, zu dem das Handy ihn aufgenommen 
 genau um die eingestellte Zeit später an OBS weiter, bei allen Kameras gleich. So bleiben mehrere Handys
 untereinander synchron, und Bild und Ton passen zusammen.
 
-   - "Synchron, Verzögerung": Standard 1500 ms. Größer verträgt längere Pausen im Netz. 0 = aus.
-   - Meldet das Programm "kommt zu spät", die Verzögerung erhöhen.
-   - "nicht synchron (App aktualisieren)": Auf diesem Handy läuft eine ältere App.
+   - "Puffer" (in Sekunden): Standard 1,5, höchstens 10. Größer verträgt längere Pausen im Netz. 0 = aus.
+   - Meldet das Programm "kommt zu spät", den Puffer erhöhen.
    - In OBS für jede Kamera eine Browser-Quelle mit der Adresse aus diesem Programm verwenden und
      "Audio über OBS steuern" einschalten. Medienquellen puffern selbst und bleiben nicht sicher synchron.
    - Der Ton wird immer komprimiert (AAC) übertragen.
 
-Das gilt nur, solange die automatische USB/WLAN-Umschaltung eingeschaltet ist.
+Solange ein Puffer eingestellt ist, bleibt die automatische USB/WLAN-Umschaltung eingeschaltet, weil nur
+dieses Programm die Handys abgleichen kann. Abschalten lässt sie sich erst bei Puffer 0.
 
 MEHR ALS 30 BILDER PRO SEKUNDE
 ------------------------------
@@ -287,8 +285,8 @@ WENN ETWAS NICHT KLAPPT
    - Autostart per Befehlszeile: GuckerlHelper-1.x.y.exe --autostart on  /  off
 
 Handy als Kiosk einrichten (optional)
-  Für Handys, die nur als Webcam dienen: Knopf "Kiosk einrichten" im Fenster (oder Symbol neben
-  der Uhr, Rechtsklick). Das Fenster erklärt die Vorbereitung am Handy und erledigt den Rest mit einem Klick.
+  Für Handys, die nur als Webcam dienen: Symbol neben der Uhr, Rechtsklick, "Handy als Kiosk
+  einrichten". Das Fenster erklärt die Vorbereitung am Handy und erledigt den Rest mit einem Klick.
   Die APK wird neben dem Programm oder im Ordner "Update" gesucht. Falls adb fehlt, bietet das Fenster den Download an.
 
 Kiosk vom PC aufheben (Notausgang)
@@ -312,7 +310,7 @@ findest du im Ordner "Quellcode".
 FENSTER
 -------
 Oben links stehen die Reiter "Vorschau" und "Anleitung", darunter die Liste der Handys. Die Anleitung ist zuerst offen und
-schaltet sich selbst auf die Vorschau um, sobald die Einrichtung fertig ist. Das Fenster lässt sich klein ziehen; die Reiter
+schaltet sich selbst auf die Vorschau um, sobald die Einrichtung fertig ist. Das Fenster lässt sich klein ziehen; die Einstellungen
 rechts bekommen dann einen Rollbalken.
 
 AKKU UND HANDYLISTE
@@ -322,12 +320,12 @@ ein Handy verschwindet nach etwa 12 Sekunden ohne Meldung und erscheint von selb
 
 APP VOM PC AUS AKTUALISIEREN
 ----------------------------
-Liegt neben dem Programm (oder im Ordner "Update") eine neuere APK als auf dem Handy läuft, erscheint im Reiter "Handy"
+Liegt neben dem Programm (oder im Ordner "Update") eine neuere APK als auf dem Handy läuft, erscheint im Einstellungen
 der Knopf "App auf x.y.z aktualisieren". Beim ersten Mal erlaubst du am Handy, dass Guckerl Apps installieren darf, und
 klickst am PC noch einmal. Dann am Handy "Installieren" antippen und Guckerl wieder öffnen. Ab Android 12 können spätere
 Updates ohne Nachfrage laufen. Die Fernsteuerung muss am Handy eingeschaltet sein.
 
 HANDY UMBENENNEN
 ----------------
-Im Reiter "Handy" den Namen ändern und "Ändern" (oder Enter) drücken. Dabei ändert sich auch die Adresse für OBS;
+Im Einstellungen den Namen ändern und "Ändern" (oder Enter) drücken. Dabei ändert sich auch die Adresse für OBS;
 trage sie danach in der Browser-Quelle neu ein.

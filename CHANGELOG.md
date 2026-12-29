@@ -4,6 +4,70 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.23.2] - 2026-12-29
+
+### Fixed
+- PC helper: the drop-down lists are only as wide as their entries and no longer reach out of the window.
+
+## [2.23.1] - 2026-12-29
+
+### Fixed
+- PC helper: labels, fields and sliders are lined up.
+
+## [2.23.0] - 2026-12-29
+
+### Added
+- Resolutions up to 4K (3840 × 2160), where the camera offers them. Large ones need much more network, phone and PC power.
+
+### Changed
+- PC helper: the resolution is a slider; a height can be typed in.
+
+## [2.22.0] - 2026-12-29
+
+### Added
+- Camera frame rate: 10, 15 and 20 pictures per second in addition to 30 and 60, in the app and as steps of the helper's slider. Below 30 the camera keeps running at 30 and the app leaves pictures out.
+
+### Removed
+- PC helper: the orange note "nicht synchron (App aktualisieren)"; the red version warning already says it.
+
+## [2.21.0] - 2026-12-29
+
+### Changed
+- PC helper: all settings on one page without tabs, with shorter labels; the camera frame rate (30 or 60) is a slider.
+
+## [2.20.0] - 2026-12-29
+
+### Changed
+- PC helper: the buffer can be up to 10 seconds (was 5), for weak or unsteady networks.
+
+## [2.19.0] - 2026-12-29
+
+### Changed
+- PC helper: smaller value fields with the units in the labels, the buffer is entered in seconds, and "Raster", "Wasserwaage", "Vorschau" share one line below the sliders.
+
+## [2.18.0] - 2026-12-29
+
+### Changed
+- PC helper: all sliders look alike, with the value to the right; every value can also be typed in (new for the fisheye correction).
+
+## [2.17.0] - 2026-12-29
+
+### Changed
+- PC helper: the tabs "Videoeinstellungen" and "Programm" are now one tab, "Settings".
+
+## [2.16.0] - 2026-12-29
+
+### Changed
+- PC helper: shorter labels "Raster", "Wasserwaage", "Vorschau" and "Puffer" (was "Synchron, Verzögerung").
+
+### Removed
+- PC helper window: the buttons "Kiosk einrichten" and "Update-Ordner für Handys öffnen" (both stay in the tray menu), the explanation below them and the program name on the tab "Programm".
+
+## [2.15.2] - 2026-12-29
+
+### Changed
+- PC helper: while a sync delay is set, OBS always gets the phones through the helper; the USB/WLAN switching can only be turned off with the delay at 0.
+
 ## [2.15.1] - 2026-12-29
 
 ### Fixed
