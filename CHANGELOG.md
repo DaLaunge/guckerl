@@ -4,6 +4,12 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.12.0] - 2026-12-29
+
+### Changed
+- App: the screen really turns now, following Android's rotation setting and rotation lock; held upright the buttons are at the bottom and the preview is tall. Before, the screen stayed landscape and only the buttons and the menu were turned. The stream is not affected.
+- App: the lock button pins the current screen position. A kiosk phone follows its sensor.
+
 ## [2.11.1] - 2026-12-29
 
 ### Changed

@@ -1,0 +1,1 @@
+Der Bildschirm dreht sich jetzt wirklich mit (Drehsperre von Android gilt).
