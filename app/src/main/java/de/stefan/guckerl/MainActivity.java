@@ -88,8 +88,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private TextView urlView, connectTop, connectBottom, micLabel;
     private MicView micView;
     private PlayView playView;
-    private LockView lockView;
-    private boolean uiLocked;       // the orientation of the screen is locked by the app's lock button
     private LinearLayout buttonsRow;
     private ScrollView sideScroll;
     private Button helpButton, collapseButton;
@@ -103,8 +101,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private volatile boolean levelOn;
     // tilt from the gravity sensor: for the picture in the stream (sensor orientation) and for the phone's own screen
     private volatile float tiltRoll = Float.NaN, tiltPitch = Float.NaN, screenRoll = Float.NaN;
-    private volatile int pictureQuarter;        // quarter turns (clockwise) that level the picture, as the PC helper counts
-    private volatile int lockedQuarter = -1;    // the same, pinned by the lock button (-1: the picture follows the phone)
     private volatile int sensorOrientation = 90;
     private android.hardware.SensorManager sensors;
     private android.hardware.SensorEventListener tiltListener;
@@ -322,8 +318,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         screenMode = prefs.getInt("screenmode", 0);
         kiosk = Kiosk.isOwner(this);
         // the screen turns like any app's: with Android's rotation setting and its rotation lock (a kiosk phone, whose
-        // settings cannot be reached, follows the sensor). The lock button of the app pins one position.
-        setRequestedOrientation(prefs.getInt("orientlock", freeOrientation()));
+        // settings cannot be reached, follows the sensor).
+        setRequestedOrientation(freeOrientation());
         if (b == null && getIntent() != null && getIntent().getBooleanExtra(BootReceiver.EXTRA_BOOT, false)) wakeAfterBoot();
         // the setup program hands over the update address: adb shell am start -n de.stefan.guckerl/.MainActivity --es updateurl http://pc:9001
         String giv = getIntent() != null ? getIntent().getStringExtra("updateurl") : null;
@@ -629,29 +625,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         collapseButton = roundButton("\u2261");
         collapseButton.setOnClickListener(v -> setMenu(!menuOpen));
 
-        lockView = new LockView(this);
-        uiLocked = prefs.contains("orientlock");
-        lockedQuarter = uiLocked ? prefs.getInt("picturelock", -1) : -1;
-        lockView.locked = uiLocked;
-        lockView.setOnClickListener(v -> {
-            uiLocked = !uiLocked;
-            if (uiLocked) {
-                int now = currentOrientation();
-                lockedQuarter = pictureQuarter;
-                prefs.edit().putInt("orientlock", now).putInt("picturelock", lockedQuarter).apply();
-                setRequestedOrientation(now);
-                flash(lockedQuarter % 2 == 1 ? "Bild gesperrt: hochkant" : "Bild gesperrt: quer", 0xFFEF6C00);
-            } else {
-                lockedQuarter = -1;
-                prefs.edit().remove("orientlock").remove("picturelock").apply();
-                setRequestedOrientation(freeOrientation());
-                flash("Bild folgt dem Handy", 0xFF455A64);
-            }
-            lockView.locked = uiLocked;
-            lockView.invalidate();
-            pulse(lockView);
-        });
-        for (View v : new View[]{playView, micView, lockView, collapseButton}) {
+        for (View v : new View[]{playView, micView, collapseButton}) {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(60), dp(60));
             lp.topMargin = dp(5);
             lp.bottomMargin = dp(5);
@@ -735,22 +709,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private int freeOrientation() {
         return kiosk ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
                 : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER;
-    }
-
-    private boolean portraitScreen() {
-        return getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_PORTRAIT;
-    }
-
-    /** The position the screen has now, as a fixed orientation. */
-    private int currentOrientation() {
-        int rot = getWindowManager().getDefaultDisplay().getRotation();
-        boolean first = rot == Surface.ROTATION_0 || rot == Surface.ROTATION_90;
-        if (portraitScreen()) {
-            return first ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT;
-        }
-        return first ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
     }
 
     /** Places the buttons and the menu: at the right edge on a wide screen, at the bottom on a tall one. */
@@ -1526,38 +1484,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
-    /** Lock for the orientation of the buttons and the menu: open lock = follows the phone, closed lock = stays as it is. */
-    private static class LockView extends View {
-        boolean locked;
-        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
-
-        LockView(Context c) {
-            super(c);
-        }
-
-        @Override
-        protected void onDraw(android.graphics.Canvas c) {
-            float w = getWidth(), h = getHeight();
-            p.setStyle(android.graphics.Paint.Style.FILL);
-            p.setColor(locked ? 0xFFEF6C00 : 0xFF546E7A);
-            c.drawCircle(w / 2, h / 2, Math.min(w, h) / 2, p);
-            p.setColor(0xFFFFFFFF);
-            c.drawRoundRect(new android.graphics.RectF(w * .3f, h * .46f, w * .7f, h * .76f), w * .06f, w * .06f, p);
-            p.setStyle(android.graphics.Paint.Style.STROKE);
-            p.setStrokeWidth(w * .07f);
-            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            if (locked) {
-                c.drawArc(new android.graphics.RectF(w * .36f, h * .2f, w * .64f, h * .6f), 180, 180, false, p);
-                c.drawLine(w * .36f, h * .4f, w * .36f, h * .48f, p);
-                c.drawLine(w * .64f, h * .4f, w * .64f, h * .48f, p);
-            } else {
-                c.drawArc(new android.graphics.RectF(w * .36f, h * .2f, w * .64f, h * .6f), 180, 180, false, p);
-                c.drawLine(w * .36f, h * .4f, w * .36f, h * .3f, p);
-                c.drawLine(w * .64f, h * .4f, w * .64f, h * .3f, p);
-            }
-        }
-    }
-
     // ---- lifecycle ----
 
     // ---- kiosk mode (only when Guckerl is device owner, see Kiosk) ----
@@ -1868,12 +1794,6 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         // roll of the picture in the stream: its axes sit in the phone as the sensor orientation says
         // the front camera looks the other way: its sensor counts the other way round, and left and right are swapped
         tiltRoll = front ? -rollFor(x, y, n, (360 - sensorOrientation) % 360) : rollFor(x, y, n, sensorOrientation);
-        // the same rule as in the PC helper: not while looking almost straight down, and only near a quarter turn
-        if (!Float.isNaN(tiltRoll) && Math.abs(tiltPitch) <= 70f) {
-            double turns = -tiltRoll / 90.0;
-            int nearest = (int) Math.round(turns);
-            if (Math.abs(turns - nearest) < 0.39) pictureQuarter = ((nearest % 4) + 4) % 4;
-        }
         // roll on the phone's screen: the preview is turned upright for the display rotation
         int rot = getWindowManager().getDefaultDisplay().getRotation();
         int screenDeg = rot == Surface.ROTATION_90 ? 90 : (rot == Surface.ROTATION_180 ? 180 : (rot == Surface.ROTATION_270 ? 270 : 0));
@@ -2542,7 +2462,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream(w * h / 4);
             new android.graphics.YuvImage(nv21, ImageFormat.NV21, w, h, null)
                     .compressToJpeg(new Rect(0, 0, w, h), quality.quality(), bos);
-            byte[] jpg = TiltTag.embed(bos.toByteArray(), tiltRoll, tiltPitch, lockedQuarter);
+            byte[] jpg = TiltTag.embed(bos.toByteArray(), tiltRoll, tiltPitch);
             MjpegServer cur = server;
             if (cur == null) return;
             synchronized (publishLock) {

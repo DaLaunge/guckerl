@@ -4,6 +4,16 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.15.0] - 2026-12-29
+
+### Removed
+- PC helper: the automatic turning of the picture and the list "Ausrichtung". OBS always gets the landscape picture; turn it there if needed.
+
+## [2.14.0] - 2026-12-29
+
+### Removed
+- The lock buttons in the app and in the PC helper (also the picture lock of 2.13.0). The screen follows Android's rotation setting; fixed picture orientations stay available in the helper's "Ausrichtung" list.
+
 ## [2.13.0] - 2026-12-29
 
 ### Changed

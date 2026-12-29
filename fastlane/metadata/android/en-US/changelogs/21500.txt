@@ -1,0 +1,1 @@
+The PC helper no longer turns the picture; turn it in OBS.

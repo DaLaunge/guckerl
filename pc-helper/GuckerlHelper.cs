@@ -29,14 +29,6 @@ namespace GuckerlHelper
     {
         public static bool Read(byte[] jpg, out float roll, out float pitch)
         {
-            int locked;
-            return Read(jpg, out roll, out pitch, out locked);
-        }
-
-        /// <param name="locked">quarter turns pinned by the lock button on the phone, -1 = not locked</param>
-        public static bool Read(byte[] jpg, out float roll, out float pitch, out int locked)
-        {
-            locked = -1;
             roll = float.NaN;
             pitch = float.NaN;
             bool has = false;
@@ -61,7 +53,6 @@ namespace GuckerlHelper
                                 System.Globalization.CultureInfo.InvariantCulture, out v)) continue;
                             if (part[0] == 'r') roll = v;
                             else if (part[0] == 'p') pitch = v;
-                            else if (part[0] == 'l' && v >= 0 && v <= 3) locked = (int)v;
                         }
                     }
                     break;
@@ -90,46 +81,6 @@ namespace GuckerlHelper
             Buffer.BlockCopy(b, 0, o, 6, b.Length);
             Buffer.BlockCopy(jpg, 2, o, 6 + b.Length, jpg.Length - 2);
             return o;
-        }
-    }
-
-    /// <summary>
-    /// Decides how many quarter turns (clockwise) the picture gets so that the horizon runs level. The phone's picture
-    /// always keeps its landscape shape; when the phone is held upright the horizon runs up and down in it.
-    /// Mode 0 follows the phone; the others are locks that ignore the sensors, one for each quarter turn:
-    /// 1 = 0 degrees (landscape), 2 = 90 (upright), 4 = 180 (landscape, the other way round), 3 = 270 (upright, the other way).
-    /// </summary>
-    class Orientation
-    {
-        int auto;           // quarter turns the phone's position asks for (with a dead zone, so it does not flutter)
-        int shown;          // quarter turns that are really used
-
-        public int Quarters { get { return shown; } }
-        public int Auto { get { return auto; } }
-
-        public int Update(int mode, float roll, float pitch)
-        {
-            return Update(mode, roll, pitch, -1);
-        }
-
-        /// <param name="phoneLock">the lock on the phone (-1 = free); a lock set here in the helper goes first</param>
-        public int Update(int mode, float roll, float pitch, int phoneLock)
-        {
-            // looking down almost flat, the roll jumps around: keep what we have
-            if (!float.IsNaN(roll) && !(Math.Abs(pitch) > 70f))
-            {
-                // the horizon shows turned clockwise by roll; turning the picture the other way makes it level
-                double want = -roll / 90.0;
-                int near = (int)Math.Round(want);
-                if (Math.Abs(want - near) < 0.39)           // within 35 degrees of a quarter turn: sure enough
-                    auto = ((near % 4) + 4) % 4;
-            }
-            if (mode == 1) shown = 0;               // locked: landscape, whatever the sensors say
-            else if (mode == 2) shown = 1;          // locked: upright, turned clockwise
-            else if (mode == 3) shown = 3;          // locked: upright, turned counter-clockwise
-            else if (mode == 4) shown = 2;          // locked: landscape, turned by 180 degrees
-            else shown = phoneLock >= 0 ? phoneLock : auto;
-            return shown;
         }
     }
 
@@ -183,21 +134,20 @@ namespace GuckerlHelper
         }
 
         /// <summary>The corrected picture as JPEG; the original if anything goes wrong.</summary>
-        public byte[] Apply(byte[] jpg, int strength, int quarters)
+        public byte[] Apply(byte[] jpg, int strength)
         {
             try
             {
                 float roll, pitch;
                 bool hasTilt = FrameTilt.Read(jpg, out roll, out pitch);
                 strength = Math.Max(-100, Math.Min(100, strength));
-                quarters = ((quarters % 4) + 4) % 4;
-                if (strength == 0 && quarters == 0) return jpg;
+                if (strength == 0) return jpg;
                 using (MemoryStream ms = new MemoryStream(jpg))
                 using (Bitmap src = new Bitmap(ms))
                 {
                     int w = src.Width, h = src.Height;
                     if (w < 16 || h < 16) return jpg;
-                    if (strength != 0) BuildMap(w, h, strength);
+                    BuildMap(w, h, strength);
                     int stride = w * 3;
                     byte[] a = new byte[stride * h];
                     BitmapData sd = src.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
@@ -208,11 +158,8 @@ namespace GuckerlHelper
                     }
                     finally { src.UnlockBits(sd); }
 
-                    byte[] b = a;
                     int[] mx = mapX, my = mapY;
-                    if (strength != 0)
-                    b = new byte[a.Length];
-                    if (strength != 0)
+                    byte[] b = new byte[a.Length];
                     Parallel.For(0, h, delegate(int y)
                     {
                         int row = y * w, o = y * stride;
@@ -229,38 +176,12 @@ namespace GuckerlHelper
                         }
                     });
 
-                    int ow = quarters % 2 == 1 ? h : w, oh = quarters % 2 == 1 ? w : h;
-                    if (quarters != 0)
+                    using (Bitmap dst = new Bitmap(w, h, PixelFormat.Format24bppRgb))
                     {
-                        // turn the picture clockwise by quarters x 90 degrees
-                        int ostride = ow * 3;
-                        byte[] t = new byte[ostride * oh];
-                        byte[] sb = b;
-                        int q = quarters, sw = w, sh = h;
-                        Parallel.For(0, oh, delegate(int yo)
-                        {
-                            int o = yo * ostride;
-                            for (int xo = 0; xo < ow; xo++, o += 3)
-                            {
-                                int sx, sy;
-                                if (q == 1) { sx = yo; sy = sh - 1 - xo; }
-                                else if (q == 2) { sx = sw - 1 - xo; sy = sh - 1 - yo; }
-                                else { sx = sw - 1 - yo; sy = xo; }
-                                int p = sy * stride + sx * 3;
-                                t[o] = sb[p];
-                                t[o + 1] = sb[p + 1];
-                                t[o + 2] = sb[p + 2];
-                            }
-                        });
-                        b = t;
-                        stride = ostride;
-                    }
-                    using (Bitmap dst = new Bitmap(ow, oh, PixelFormat.Format24bppRgb))
-                    {
-                        BitmapData dd = dst.LockBits(new Rectangle(0, 0, ow, oh), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+                        BitmapData dd = dst.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
                         try
                         {
-                            for (int y = 0; y < oh; y++)
+                            for (int y = 0; y < h; y++)
                                 Marshal.Copy(b, y * stride, new IntPtr(dd.Scan0.ToInt64() + (long)y * dd.Stride), stride);
                         }
                         finally { dst.UnlockBits(dd); }
@@ -270,13 +191,7 @@ namespace GuckerlHelper
                             ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 92L);
                             dst.Save(o, Jpeg(), ep);
                             byte[] res = o.ToArray();
-                            if (hasTilt)
-                            {
-                                // the picture is turned now, so the horizon is turned by the same amount
-                                float r2 = float.IsNaN(roll) ? roll : roll + quarters * 90f;
-                                if (!float.IsNaN(r2)) { while (r2 > 180f) r2 -= 360f; while (r2 <= -180f) r2 += 360f; }
-                                res = FrameTilt.Embed(res, r2, pitch);
-                            }
+                            if (hasTilt) res = FrameTilt.Embed(res, roll, pitch);   // saving anew loses the comment
                             return res;
                         }
                     }
@@ -311,7 +226,6 @@ namespace GuckerlHelper
         public string Version = "";     // the version the phone's app reports
         public string Battery = "";     // percent, with "+" while charging; empty: the app does not tell
         public volatile int Lens;       // fisheye correction of the picture for OBS, 0 (off) to 100 (strongest)
-        public volatile int Orient;     // 0 follows the phone's position; locks: 1 = 0, 2 = 90, 4 = 180, 3 = 270 degrees
         public readonly Dictionary<string, CamPath> Paths = new Dictionary<string, CamPath>();
         public Relay Relay;
 
@@ -738,7 +652,6 @@ namespace GuckerlHelper
                     c = new Cam();
                     c.Slug = slug;
                     c.Lens = Settings.Lens(slug);
-                    c.Orient = Settings.Orient(slug);
                     Cams[slug] = c;
                 }
                 c.Name = name;
@@ -763,12 +676,12 @@ namespace GuckerlHelper
         }
 
         /// <summary>A phone got a new name: the old entry leaves the list at once.</summary>
-        public static void Rename(string oldSlug, string slug, int lens, int orient)
+        public static void Rename(string oldSlug, string slug, int lens)
         {
             lock (Cams)
             {
                 Cam c;
-                if (Cams.TryGetValue(slug, out c)) { c.Lens = lens; c.Orient = orient; }
+                if (Cams.TryGetValue(slug, out c)) c.Lens = lens;
                 if (Cams.TryGetValue(oldSlug, out c))
                     foreach (CamPath p in c.Paths.Values) p.Seen = DateTime.MinValue;
             }
@@ -1270,8 +1183,6 @@ namespace GuckerlHelper
         volatile string audioType;      // what the phone delivers: "audio/wav" or "audio/aac" (null = not known yet)
 
         readonly LensFix lensFix = new LensFix();
-        readonly Orientation orientation = new Orientation();
-        public int Quarters { get { return orientation.Quarters; } }       // for the display in the window
 
         public Relay(Cam cam)
         {
@@ -1601,11 +1512,7 @@ namespace GuckerlHelper
                         prevTick = now;
                         bytes += f.Length;
                         frames++;
-                        float roll, pitch;
-                        int phoneLock;
-                        FrameTilt.Read(f, out roll, out pitch, out phoneLock);
-                        int quarters = orientation.Update(cam.Orient, roll, pitch, phoneLock);
-                        Publish(cam.Lens != 0 || quarters != 0 ? lensFix.Apply(f, cam.Lens, quarters) : f, captureUs);
+                        Publish(cam.Lens != 0 ? lensFix.Apply(f, cam.Lens) : f, captureUs);
 
                         double secs = (DateTime.Now - since).TotalSeconds;
                         if (secs >= 1.0)
@@ -3480,9 +3387,8 @@ namespace GuckerlHelper
             {
                 if (slug != oldSlug)
                 {
-                    // fisheye correction and orientation go with the phone to its new name
+                    // the fisheye correction goes with the phone to its new name
                     Settings.SetLens(slug, c.Lens);
-                    Settings.SetOrient(slug, c.Orient);
                 }
                 string answer = PhoneControl.Request(c, "POST", "/control/set?name=" + Uri.EscapeDataString(n));
                 Post(delegate
@@ -3495,7 +3401,7 @@ namespace GuckerlHelper
                     }
                     if (slug != oldSlug)
                     {
-                        Hub.Rename(oldSlug, slug, c.Lens, c.Orient);
+                        Hub.Rename(oldSlug, slug, c.Lens);
                         if (Renamed != null) Renamed(slug);
                     }
                     lastPoll = DateTime.MinValue;
@@ -4229,17 +4135,6 @@ namespace GuckerlHelper
             return Math.Max(0, Math.Min(100, GetInt("Lens_" + slug, 0)));
         }
 
-        /// <summary>Orientation of the picture per camera: 0 automatic, 1 landscape kept, 2 upright kept.</summary>
-        public static int Orient(string slug)
-        {
-            return Math.Max(0, Math.Min(4, GetInt("Orient_" + slug, 0)));
-        }
-
-        public static void SetOrient(string slug, int value)
-        {
-            SetInt("Orient_" + slug, Math.Max(0, Math.Min(4, value)));
-        }
-
         public static void SetLens(string slug, int value)
         {
             SetInt("Lens_" + slug, Math.Max(0, Math.Min(100, value)));
@@ -4332,7 +4227,6 @@ namespace GuckerlHelper
         Cam previewCam;
         CheckBox autoSwitch = new CheckBox();
         IconButton maxBtn = new IconButton();
-        IconButton lockBtn = new IconButton();
         TabControl tabs = new QuietTabs();
         PhonePanel phone = new PhonePanel();
         string wantSelect;                  // select this phone as soon as it appears (after renaming it)
@@ -4342,9 +4236,6 @@ namespace GuckerlHelper
         Button firewallBtn = new Button();
         Button updateBtn = new Button();
         Cam lensCam;
-        readonly ComboBox orientBox = new ComboBox();
-        readonly Label orientState = new Label();
-        bool orientSync;
         const int TabsH = 480;          // first size of the tabs; later they take the room the window gives them
         const int TabsMin = 200;
         readonly TabControl topTabs = new TabControl();     // above the list: preview and setup guide
@@ -4499,23 +4390,6 @@ namespace GuckerlHelper
             maxBtn.SetBounds(1082, 234, 32, 28);
             maxBtn.SetIcon("\uE740", "\u26F6");         // Full screen
             maxBtn.Click += delegate { OpenSelectedViewer(); };
-            lockBtn.SetBounds(1046, 234, 32, 28);
-            lockBtn.SetIcon("\uE785", "\uD83D\uDD13");   // Unlock; ShowOrient switches it to Lock
-            lockBtn.Click += delegate
-            {
-                Cam c = SelectedCam();
-                if (c == null) return;
-                if (c.Orient != 0) c.Orient = 0;
-                else
-                {
-                    int q = c.Relay != null ? c.Relay.Quarters : 0;
-                    c.Orient = new int[] { 1, 2, 4, 3 }[q & 3];       // locked the way the picture is shown right now
-                }
-                Settings.SetOrient(c.Slug, c.Orient);
-                ShowOrient(c);
-            };
-            tips.SetToolTip(lockBtn, "Ausrichtung sperren: das Bild bleibt so, wie es gerade angezeigt wird (quer oder hochkant). Nochmal drücken: wieder automatisch.");
-            Controls.Add(lockBtn);
             tips.SetToolTip(maxBtn, "Vorschau in eigenem, großem Fenster öffnen");
             tips.SetToolTip(pic, "Doppelklick: Vorschau in eigenem, großem Fenster öffnen");
             Controls.Add(maxBtn);
@@ -4881,31 +4755,6 @@ namespace GuckerlHelper
                 + "und in der Vorschau. 0 = aus, bei leichter Verzerrung meist 20 bis 40 %. Die Ecken werden dabei ein wenig abgeschnitten. "
                 + "Wirkt nur mit der automatischen USB/WLAN-Umschaltung.");
 
-            Label ot = new Label();
-            ot.Text = "Ausrichtung:";
-            Wrap(ot);
-            ot.Margin = new Padding(3, 6, 3, 0);
-            AddTo(b, ot, false);
-            orientBox.DropDownStyle = ComboBoxStyle.DropDownList;
-            orientBox.Items.AddRange(new object[] { "Automatisch (nach Lage des Handys)", "Sperren: quer (0°)", "Sperren: hochkant (90°)", "Sperren: quer, gedreht (180°)", "Sperren: hochkant (270°)" });
-            orientBox.SelectedIndex = 0;
-            orientBox.Enabled = false;
-            orientBox.SelectedIndexChanged += delegate
-            {
-                if (orientSync) return;
-                Cam c = SelectedCam();
-                if (c == null || orientBox.SelectedIndex < 0) return;
-                c.Orient = OrientModes[orientBox.SelectedIndex];
-                Settings.SetOrient(c.Slug, c.Orient);
-            };
-            AddTo(b, orientBox, true);
-            orientState.AutoSize = true;
-            orientState.ForeColor = Color.DimGray;
-            orientState.Margin = new Padding(3, 0, 3, 2);
-            AddTo(b, orientState, false);
-            tips.SetToolTip(orientBox, "Automatisch: Das Bild folgt der Lage des Handys. Sperren: Das Bild bleibt quer oder hochkant, "
-                + "egal was die Sensoren melden (zum Beispiel in der Draufsicht).");
-
             foreach (CheckBox cb in new CheckBox[] { gridCheck, levelCheck, previewCheck })
             {
                 Ui.FitCheck(cb, 360);
@@ -4985,31 +4834,6 @@ namespace GuckerlHelper
             tabs.SelectedIndexChanged += delegate { SyncTabs(); };
         }
 
-        static readonly int[] OrientModes = { 0, 1, 2, 4, 3 };     // the entries of the drop-down, in this order
-
-        void ShowOrient(Cam cm)
-        {
-            if (orientBox.DroppedDown) return;          // the user is choosing: setting the entry now would move the highlight back
-            orientSync = true;
-            if (orientBox.Enabled != (cm != null)) orientBox.Enabled = cm != null;
-            int want = cm == null ? 0 : Math.Max(0, Array.IndexOf(OrientModes, cm.Orient));
-            if (orientBox.SelectedIndex != want) orientBox.SelectedIndex = want;
-            orientSync = false;
-            if (lockBtn.Enabled != (cm != null)) lockBtn.Enabled = cm != null;
-            string look = cm == null ? "" : cm.Slug + "|" + cm.Orient;
-            if (look != lockLook)
-            {
-                lockLook = look;
-                // only when the picture of the button changes, not every second
-                bool locked = cm != null && cm.Orient != 0;
-                lockBtn.On = locked;
-                if (locked) lockBtn.SetIcon("\uE72E", "\uD83D\uDD12");     // Lock
-                else lockBtn.SetIcon("\uE785", "\uD83D\uDD13");            // Unlock
-            }
-        }
-
-        string lockLook;
-
         void ShowLens()
         {
             lensValue.Text = lensSlider.Value == 0 ? "aus" : lensSlider.Value + " %";
@@ -5026,10 +4850,6 @@ namespace GuckerlHelper
                 lensSlider.Value = sc != null ? sc.Lens : 0;
                 ShowLens();
             }
-            ShowOrient(sc);
-            Relay orl = sc != null ? sc.Relay : null;
-            string now = orl == null || Hub.DirectMode ? "" : (orl.Quarters % 2 == 1 ? "Gerade: hochkant" : "Gerade: quer");
-            if (now != orientState.Text) orientState.Text = now;
             phone.SetCam(sc);
             phone.Active = Visible && WindowState != FormWindowState.Minimized;   // also for the update button below the list
             phone.Tick();
@@ -5168,7 +4988,6 @@ namespace GuckerlHelper
                 if (topTabs.Height != inner + chrome) topTabs.Height = inner + chrome;
                 // the two buttons belong to the preview: right above the list, next to its title
                 maxBtn.SetBounds(Gap + leftW - 32, topTabs.Bottom + 6, 32, 28);
-                lockBtn.SetBounds(maxBtn.Left - 36, maxBtn.Top, 32, 28);
                 listTitle.SetBounds(Gap, topTabs.Bottom + 9, 400, 22);
                 list.Left = Gap;
                 list.Top = maxBtn.Bottom + 4;

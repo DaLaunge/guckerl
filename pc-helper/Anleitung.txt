@@ -199,26 +199,10 @@ Verzerrung im PC-Programm heraus, für jedes Handymodell und für jede Kamera ge
    - Das Entzerren kostet etwas Prozessorleistung. Bei 60 Bildern pro Sekunde in voller Auflösung kann
      ein schwacher PC nicht mitkommen; dann lieber auf 30 Bilder pro Sekunde gehen.
 
-HOCHKANT ODER QUER (AUSRICHTUNG)
--------------------------------
-Der Stream vom Handy bleibt immer gleich (quer). Das Handy schickt in jedem Bild mit, wie es gerade liegt,
-und das PC-Programm dreht das Bild entsprechend: Hältst du das Handy hochkant, ist das Bild für OBS und die
-Vorschau hochkant (zum Beispiel für Instagram-Videos). Das Aufklappfeld "Ausrichtung" steht im Reiter "Bild"
-und gilt für die gewählte Kamera:
-
-   - Automatisch: Das Bild folgt der Lage des Handys (in Schritten von 90 Grad, mit etwas Spielraum,
-     damit es nicht flattert). Liegt das Handy flach, bleibt die letzte Ausrichtung.
-   - Sperren in vier Stellungen: quer (0°), hochkant (90°), quer gedreht (180°) und hochkant (270°). Das Bild
-     bleibt dann so, was die Sensoren auch melden, zum Beispiel in der Draufsicht. Steht es auf dem Kopf, wähle
-     die um 180° andere Stellung.
-   - Schloss-Knopf neben der Vorschau: sperrt die Ausrichtung so, wie das Bild gerade angezeigt wird (liegt das
-     Handy quer, wird die passende Quer-Stellung gewählt). Nochmal drücken: wieder "Automatisch".
-   - Am Handy gibt es ebenfalls einen Schloss-Knopf (zwischen Mute und Menü): er sperrt das Bild so, wie es
-     gerade ist (quer oder hochkant), und den Bildschirm dazu. Eine Sperre hier im Programm geht vor.
-   - In OBS die Browser-Quelle auf zum Beispiel 1080 x 1920 stellen, dann füllt das Bild sie aus.
-   - Wie beim Fischauge-Ausgleich nur mit der automatischen USB/WLAN-Umschaltung.
-   - Der Bildschirm des Handys dreht sich wie bei jeder App mit (Einstellung und Drehsperre von Android).
-     Hochkant liegen die Knöpfe unten. Der Stream bleibt wie er ist.
+HOCHKANT
+--------
+Das Bild kommt immer quer bei OBS an, egal wie das Handy gehalten wird. Ein hochkant oder auf dem Kopf stehendes
+Handy drehst du in OBS je Quelle (Rechtsklick auf die Quelle, "Transformieren").
 
 MEHRERE HANDYS SYNCHRON (GEMEINSAME VERZÖGERUNG)
 ------------------------------------------------
