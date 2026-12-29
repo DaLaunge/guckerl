@@ -2,12 +2,15 @@
 // Copyright (C) 2026 DaLaunge
 package de.stefan.guckerl;
 
+import android.os.SystemClock;
+
 import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
@@ -48,6 +51,8 @@ public class MjpegServer {
     }
 
     private final List<BlockingQueue<byte[]>> audioClients = new CopyOnWriteArrayList<>();
+    /** Listeners of /audio?ts=1: every piece carries its capture time, so the PC helper can play phones in sync. */
+    private final List<BlockingQueue<byte[]>> timedClients = new CopyOnWriteArrayList<>();
     private final List<BlockingQueue<byte[]>> aacClients = new CopyOnWriteArrayList<>();
     /** What the PC helper may ask for and change on the phone (implemented by the activity). */
     public interface Control {
@@ -73,6 +78,7 @@ public class MjpegServer {
     private final Object lock = new Object();
     private final AtomicInteger clients = new AtomicInteger();
     private byte[] frame;
+    private long frameTime;                     // capture time of the frame on the phone's clock (0 = none)
     private long seq;
     private volatile boolean running;
     private volatile boolean paused;
@@ -129,8 +135,17 @@ public class MjpegServer {
         audioCompressed = compressed;
     }
 
-    public void publishAudio(byte[] pcm) {
+    /** The clock of all capture times: microseconds since the phone booted. The helper reads it from /time. */
+    static long nowUs() {
+        return SystemClock.elapsedRealtimeNanos() / 1000;
+    }
+
+    public void publishAudio(byte[] pcm, long timeUs) {
         offerAll(audioClients, pcm);
+        if (!timedClients.isEmpty()) {
+            // 8 bytes capture time of the first sample, 4 bytes length, then the samples
+            offerAll(timedClients, ByteBuffer.allocate(12 + pcm.length).putLong(timeUs).putInt(pcm.length).put(pcm).array());
+        }
         if (!aacClients.isEmpty() && !aacFailed) {
             try {
                 if (aacEncoder == null) aacEncoder = new AacEncoder(AUDIO_RATE, 64000);
@@ -161,8 +176,13 @@ public class MjpegServer {
     }
 
     public void publish(byte[] jpeg) {
+        publish(jpeg, 0);
+    }
+
+    public void publish(byte[] jpeg, long timeUs) {
         synchronized (lock) {
             frame = jpeg;
+            frameTime = timeUs;
             seq++;
             lock.notifyAll();
         }
@@ -193,13 +213,16 @@ public class MjpegServer {
             }
             socket.setSoTimeout(0);
             OutputStream out = socket.getOutputStream();
-            if (path.startsWith("/info")) {
+            if (path.startsWith("/time")) {
+                respond(out, "200 OK", "text/plain", Long.toString(nowUs()).getBytes(StandardCharsets.US_ASCII));
+            } else if (path.startsWith("/info")) {
                 respond(out, "200 OK", "text/plain; charset=utf-8",
                         ("GUCKERL1|" + infoName + "|" + port + "|" + appVersion + "|" + battery).getBytes(StandardCharsets.UTF_8));
             } else if (path.startsWith("/control/")) {
                 handleControl(out, method, path, controlHeader, socket.getInetAddress().getHostAddress());
             } else if (path.startsWith("/audio")) {
-                streamAudio(out);
+                if ("1".equals(parseQuery(path).get("ts"))) streamTimedAudio(out);
+                else streamAudio(out);
             } else if (path.startsWith("/video")) {
                 stream(out, fpsLimit(path));
             } else if (path.startsWith("/snapshot")) {
@@ -259,6 +282,33 @@ public class MjpegServer {
             }
         } finally {
             audioClients.remove(q);
+        }
+    }
+
+    /**
+     * Uncompressed sound with capture times. Always PCM, also when "Ton komprimieren" is on: an AAC encoder delays the
+     * sound by an amount of its own, which would spoil the synchronisation of several phones.
+     */
+    private void streamTimedAudio(OutputStream out) throws IOException {
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/x-guckerl-audio\r\nCache-Control: no-cache\r\n"
+                + "Connection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+        out.flush();
+        BlockingQueue<byte[]> q = new LinkedBlockingQueue<>(100);
+        timedClients.add(q);
+        try {
+            while (running) {
+                byte[] chunk;
+                try {
+                    chunk = q.poll(2, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (chunk == null) continue;
+                out.write(chunk);
+                out.flush();
+            }
+        } finally {
+            timedClients.remove(q);
         }
     }
 
@@ -392,6 +442,7 @@ public class MjpegServer {
         long windowStart = System.currentTimeMillis();
         while (running) {
             byte[] f;
+            long time;
             long prevSeq;
             synchronized (lock) {
                 prevSeq = last;
@@ -404,6 +455,7 @@ public class MjpegServer {
                     if (seq == last) break;
                 }
                 f = frame;
+                time = frameTime;
                 last = seq;
             }
             if (f == null) continue;
@@ -417,7 +469,8 @@ public class MjpegServer {
                 skipped += (int) Math.max(0, last - prevSeq - 1);
                 delivered++;
             }
-            out.write(("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + f.length + "\r\n\r\n")
+            out.write(("--frame\r\nContent-Type: image/jpeg\r\nContent-Length: " + f.length
+                    + (time > 0 ? "\r\nX-Guckerl-Time: " + time : "") + "\r\n\r\n")
                     .getBytes(StandardCharsets.US_ASCII));
             out.write(f);
             out.write("\r\n".getBytes(StandardCharsets.US_ASCII));

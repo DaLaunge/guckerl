@@ -2227,11 +2227,22 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 if (rec.getState() != AudioRecord.STATE_INITIALIZED) return;
                 rec.startRecording();
                 byte[] buf = new byte[chunk];
+                android.media.AudioTimestamp at = new android.media.AudioTimestamp();
+                long framesRead = 0;
                 while (audioRunning) {
                     int n = rec.read(buf, 0, chunk);
                     if (n <= 0) continue;
+                    // when the first sample of this piece was recorded: from the recorder's own time stamp, which knows
+                    // how long the microphone path takes; if a phone gives none (or nonsense), from the time of reading
+                    long first = framesRead;
+                    framesRead += n / 2;
+                    long timeUs = MjpegServer.nowUs() - (n / 2) * 1000000L / rate;
+                    if (rec.getTimestamp(at, android.media.AudioTimestamp.TIMEBASE_BOOTTIME) == AudioRecord.SUCCESS) {
+                        long exact = at.nanoTime / 1000 + (first - at.framePosition) * 1000000L / rate;
+                        if (Math.abs(exact - timeUs) < 500000) timeUs = exact;
+                    }
                     MjpegServer sv = server;
-                    if (sv != null) sv.publishAudio(muted || sv.isPaused() ? new byte[n] : Arrays.copyOf(buf, n));
+                    if (sv != null) sv.publishAudio(muted || sv.isPaused() ? new byte[n] : Arrays.copyOf(buf, n), timeUs);
                 }
             } catch (Exception ignored) {
             } finally {
@@ -2559,6 +2570,16 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
     }
 
+    /**
+     * A camera time stamp on the clock of MjpegServer.nowUs(). Depending on the phone, cameras count either that clock
+     * or System.nanoTime() (which stands still while the phone sleeps); the closer one is taken.
+     */
+    private static long captureUs(long sensorNs) {
+        long boot = android.os.SystemClock.elapsedRealtimeNanos(), mono = System.nanoTime();
+        if (Math.abs(boot - sensorNs) > Math.abs(mono - sensorNs)) sensorNs += boot - mono;
+        return sensorNs / 1000;
+    }
+
     /** Runs on an encoder thread: converts one camera image to JPEG and hands it to the server. */
     private void encode(Image image) {
         Image img = image;
@@ -2582,7 +2603,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             synchronized (publishLock) {
                 if (ts <= lastPublishedTs) return;   // an older frame that finished late
                 lastPublishedTs = ts;
-                cur.publish(jpg);
+                cur.publish(jpg, captureUs(ts));
             }
             lastJpegSize = jpg.length;
             sentFrames.incrementAndGet();

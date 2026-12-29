@@ -4,6 +4,15 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.10.0] - 2026-12-29
+
+### Added
+- Several phones stay in sync: every picture and piece of sound carries its capture time, the PC helper measures each phone's clock and shows everything the same delay after it was recorded (default 1500 ms, adjustable, 0 = off). App and PC helper both have to be 2.10.0.
+
+### Changed
+- PC helper: the common delay replaces "Glättung gegen Pausen" and its "auto" mode, which delayed every camera differently.
+- With the PC helper the sound is transmitted uncompressed, also when "Ton komprimieren" is on.
+
 ## [2.9.1] - 2026-12-25
 
 ### Changed

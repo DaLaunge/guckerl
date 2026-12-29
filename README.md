@@ -13,6 +13,7 @@ Guckerl macht aus einem Android-Handy eine kabellose WiFi-Webcam für OBS (Bild 
   mute button, FPS display,
   pause without disconnecting OBS
 - Several phones at once, each with its own name
+- With the Windows helper all phones stay in sync (picture and sound), with one common, adjustable delay
 - Optional Windows helper (`pc-helper/`) that gives every camera a fixed, named address
   (`http://localhost:9000/<name>/`) so OBS keeps working when the phone's IP changes.
   The app can send the helper's source code to the PC (menu: "PC-Programm senden").

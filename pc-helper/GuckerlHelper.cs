@@ -506,10 +506,48 @@ namespace GuckerlHelper
     }
     return pump();
   }
+  var clockOff = null;
+  function playAt(f, due) {
+    var sample = ctx.currentTime - Date.now() / 1000;
+    if (clockOff === null || Math.abs(sample - clockOff) > 0.1) { clockOff = sample; next = 0; }
+    else clockOff += (sample - clockOff) * 0.02;
+    var at = due / 1000 + clockOff - (ctx.baseLatency || 0), speed = 1;
+    if (next && Math.abs(next - at) < 0.03) { speed = 1 + Math.max(-0.005, Math.min(0.005, (next - at) * 0.5)); at = next; }
+    if (at < ctx.currentTime) { next = 0; return; }
+    var b = ctx.createBuffer(1, f.length, 48000);
+    b.getChannelData(0).set(f);
+    var s = ctx.createBufferSource();
+    s.buffer = b; s.playbackRate.value = speed; s.connect(ctx.destination); s.start(at);
+    next = at + b.duration / speed;
+  }
+  function timed(rd) {
+    var buf = new Uint8Array(0);
+    function pump() {
+      return rd.read().then(function (x) {
+        if (x.done) return;
+        var m = new Uint8Array(buf.length + x.value.length); m.set(buf); m.set(x.value, buf.length); buf = m;
+        var i = 0;
+        while (i + 12 <= buf.length) {
+          var v = new DataView(buf.buffer, buf.byteOffset + i, 12);
+          var due = v.getUint32(0) * 4294967296 + v.getUint32(4), len = v.getUint32(8);
+          if (i + 12 + len > buf.length) break;
+          var i16 = new Int16Array(buf.slice(i + 12, i + 12 + len).buffer), f = new Float32Array(i16.length);
+          for (var k = 0; k < i16.length; k++) f[k] = i16[k] / 32768;
+          if (due === 0) { play(f, 48000); clockOff = null; } else playAt(f, due);
+          i += 12 + len;
+        }
+        buf = buf.slice(i);
+        return pump();
+      });
+    }
+    next = 0;
+    return pump();
+  }
   function start() {
     if (dead) return;
-    fetch('audio', { cache: 'no-store' }).then(function (r) {
+    fetch('audio?ts=1', { cache: 'no-store' }).then(function (r) {
       var type = (r.headers.get('content-type') || '').toLowerCase(), rd = r.body.getReader();
+      if (type.indexOf('x-guckerl-audio') >= 0) return timed(rd);
       return (type.indexOf('aac') >= 0 ? aac(rd) : wav(rd));
     }).catch(function () {}).then(function () { if (!dead) setTimeout(start, 1000); });
   }
@@ -517,22 +555,14 @@ namespace GuckerlHelper
 })();
 ";
 
-        public static volatile int SmoothMs;        // smoothing buffer for OBS (0 = off)
-        public static volatile bool SmoothAuto;     // true: the buffer follows the pauses seen lately
+        /// <summary>Synchronisation of all cameras: picture and sound appear exactly this long after they were recorded,
+        /// the same for every phone (0 = off: everything goes out as it arrives).</summary>
+        public static volatile int SyncMs = 1500;
+        public const int SyncMin = 300, SyncMax = 5000;
+        public static int ClampSync(int ms) { return ms <= 0 ? 0 : Math.Max(SyncMin, Math.Min(SyncMax, ms)); }
         public static volatile bool GridOn;         // grid over the preview pictures
         public static volatile bool LevelOn;        // horizontal line over the preview pictures
 
-        /// <summary>The buffer that "auto" currently uses (the largest of all phones), for the display.</summary>
-        public static int CurrentAutoMs()
-        {
-            int max = 0;
-            lock (Cams)
-            {
-                foreach (Cam c in Cams.Values)
-                    if (c.Relay != null && c.Relay.AutoMs > max) max = c.Relay.AutoMs;
-            }
-            return max;
-        }
         public static Action<CamPath> ClassifyHook;   // for tests
         public static readonly Dictionary<string, Cam> Cams = new Dictionary<string, Cam>();
 
@@ -1048,7 +1078,7 @@ namespace GuckerlHelper
                 }
                 else if (t == "/audio")
                 {
-                    relay.ServeAudio(c);
+                    relay.ServeAudio(c, c.Request.QueryString["ts"] == "1");
                 }
                 else if (t == "/snapshot")
                 {
@@ -1083,7 +1113,7 @@ namespace GuckerlHelper
                 Cam c = kv.Value;
                 Relay r = c.Relay;
                 sb.Append(kv.Key + " | " + c.Name + " | active=" + (r != null ? r.ActiveIp : "") + " | state="
-                    + (r != null ? r.State : "none") + " | paths:");
+                    + (r != null ? r.State : "none") + " | sync=" + (r != null ? r.SyncNote() : "") + " | paths:");
                 lock (Cams)
                 {
                     foreach (CamPath p in c.Paths.Values)
@@ -1129,6 +1159,14 @@ namespace GuckerlHelper
         /// <summary>Reads the next JPEG from a multipart MJPEG stream; null when the stream has ended.</summary>
         public static byte[] Read(Stream s)
         {
+            long timeUs;
+            return Read(s, out timeUs);
+        }
+
+        /// <param name="timeUs">when the picture was taken, on the phone's clock (0 = the phone does not say)</param>
+        public static byte[] Read(Stream s, out long timeUs)
+        {
+            timeUs = 0;
             int len = -1;
             while (true)
             {
@@ -1141,6 +1179,8 @@ namespace GuckerlHelper
                 }
                 if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
                     int.TryParse(line.Substring(15).Trim(), out len);
+                else if (line.StartsWith("X-Guckerl-Time:", StringComparison.OrdinalIgnoreCase))
+                    long.TryParse(line.Substring(15).Trim(), out timeUs);
             }
             if (len <= 0 || len > 8000000) return null;
             byte[] buf = new byte[len];
@@ -1275,86 +1315,157 @@ namespace GuckerlHelper
             LastFrameTick = Environment.TickCount;
         }
 
-        // ---------- smoothing: a jitter buffer between the phone and OBS ----------
+        // ---------- synchronisation ----------
+        // Every picture and every piece of sound carries the time it was recorded on the phone's clock. The helper
+        // measures how far that clock is from the PC's and lets everything out at "recorded + Hub.SyncMs". So all phones
+        // are equally late, whatever their network does, and stay in step with each other.
 
         [DllImport("winmm.dll")]
         static extern uint timeBeginPeriod(uint ms);
 
         static readonly Stopwatch clock = Stopwatch.StartNew();
         static long NowMs() { return clock.ElapsedMilliseconds; }
+        static long NowUs() { return clock.Elapsed.Ticks / 10; }
 
         class Timed
         {
-            public long T;
+            public long T;          // capture time on the phone's clock, microseconds
             public byte[] F;
-            public double Dur;      // audio: how long the piece plays, in milliseconds
+        }
+
+        readonly object offsetLock = new object();
+        readonly Queue<long[]> offsets = new Queue<long[]>();      // {round trip, phone clock - PC clock}
+        long offsetUs;
+        volatile bool offsetKnown;
+        Thread clockThread;
+        long waitSince = -1;
+
+        /// <summary>Sync on, but the phone app is too old to say when something was recorded.</summary>
+        public volatile bool Unsynced;
+        int late;                       // pieces that arrived after they should have been shown
+        int lastLateTick;
+
+        public string SyncNote()
+        {
+            if (Hub.SyncMs <= 0 || State != "ok") return "";
+            if (Unsynced) return "nicht synchron (App aktualisieren)";
+            if (late > 0 && Environment.TickCount - lastLateTick < 10000) return "kommt zu spät: Verzögerung erhöhen";
+            return offsetKnown ? "synchron" : "Uhr wird abgeglichen";
+        }
+
+        void NoteLate()
+        {
+            Interlocked.Increment(ref late);
+            lastLateTick = Environment.TickCount;
+        }
+
+        /// <summary>When something recorded at this phone time has to appear, on the PC's clock in milliseconds.</summary>
+        double Due(long captureUs)
+        {
+            lock (offsetLock) { return (captureUs - offsetUs) / 1000.0 + Hub.SyncMs; }
+        }
+
+        /// <summary>Like NTP: ask the phone for its time; the answer with the shortest round trip is the most exact.</summary>
+        void MeasureClock(CamPath path)
+        {
+            try
+            {
+                using (TcpClient tcp = new TcpClient())
+                {
+                    IAsyncResult a = tcp.BeginConnect(path.Ip, path.Port, null, null);
+                    if (!a.AsyncWaitHandle.WaitOne(700)) return;
+                    tcp.EndConnect(a);
+                    tcp.NoDelay = true;
+                    NetworkStream n = tcp.GetStream();
+                    n.ReadTimeout = 700;
+                    byte[] ask = Encoding.ASCII.GetBytes("GET /time HTTP/1.1\r\nHost: phone\r\n\r\n");
+                    byte[] buf = new byte[512];
+                    long t0 = NowUs();
+                    n.Write(ask, 0, ask.Length);
+                    int len = n.Read(buf, 0, buf.Length);
+                    long t1 = NowUs();
+                    int got = len;
+                    while (got > 0 && got < buf.Length)
+                    {
+                        len = n.Read(buf, got, buf.Length - got);
+                        if (len <= 0) break;
+                        got += len;
+                    }
+                    string answer = Encoding.ASCII.GetString(buf, 0, Math.Max(0, got));
+                    int body = answer.IndexOf("\r\n\r\n", StringComparison.Ordinal);
+                    long phone;
+                    if (body < 0 || !long.TryParse(answer.Substring(body + 4).Trim(), out phone) || t1 - t0 > 500000) return;
+                    AddOffset(t1 - t0, phone - (t0 + t1) / 2);
+                }
+            }
+            catch (Exception) { }
+        }
+
+        void AddOffset(long roundTrip, long offset)
+        {
+            lock (offsetLock)
+            {
+                // the phone was restarted (or another phone took over the name): the old measurements are worthless
+                if (offsets.Count > 0 && Math.Abs(offset - offsetUs) > 1000000) offsets.Clear();
+                offsets.Enqueue(new long[] { roundTrip, offset });
+                while (offsets.Count > 30) offsets.Dequeue();
+                long best = long.MaxValue;
+                foreach (long[] o in offsets)
+                    if (o[0] <= best) { best = o[0]; offsetUs = o[1]; }
+                offsetKnown = true;
+            }
+        }
+
+        void ClockLoop()
+        {
+            int count = 0;
+            while (true)
+            {
+                string ip = ActiveIp;
+                CamPath path = ip.Length > 0 ? Hub.PathByIp(cam, ip) : null;
+                if (path == null || Hub.SyncMs <= 0) { count = 0; Thread.Sleep(200); continue; }
+                MeasureClock(path);
+                Thread.Sleep(++count < 10 ? 50 : 1000);
+            }
         }
 
         readonly object qLock = new object();
         readonly Queue<Timed> queue = new Queue<Timed>();
-        readonly Queue<long> arrivals = new Queue<long>();
         Thread playThread;
-        readonly Queue<KeyValuePair<long, int>> gaps = new Queue<KeyValuePair<long, int>>();
-        public volatile int AutoMs;
+        long lastCapture;
 
-        /// <summary>The buffer in use: the fixed value, or in auto mode what the pauses of the last 30 seconds need.</summary>
-        int Smooth()
+        void Publish(byte[] f, long captureUs)
         {
-            return Hub.SmoothAuto ? AutoMs : Hub.SmoothMs;
-        }
-
-        /// <summary>The page for OBS plays the sound with a buffer of about 120 ms plus the sound card's own delay. So that
-        /// the picture does not run ahead of the sound, it is held back by the same amount while someone listens.</summary>
-        const int AudioLeadMs = 150;
-
-        /// <summary>How long the picture is held back: the smoothing buffer, plus the lead of the sound when it is listened to.</summary>
-        int VideoDelay()
-        {
-            int d = Smooth();
-            return AudioViewers > 0 ? d + AudioLeadMs : d;
-        }
-
-        /// <summary>Every second: the longest gap of that second; the auto buffer follows the worst of the last 30 s.</summary>
-        void NoteGap(int maxGapMs, double intervalMs)
-        {
-            long now = NowMs();
-            int worst = 0;
-            lock (gaps)
+            Unsynced = captureUs <= 0 && lastCapture == 0;
+            if (Hub.SyncMs <= 0 || Unsynced)
             {
-                gaps.Enqueue(new KeyValuePair<long, int>(now, maxGapMs));
-                while (gaps.Count > 0 && now - gaps.Peek().Key > 30000) gaps.Dequeue();
-                foreach (KeyValuePair<long, int> g in gaps) if (g.Value > worst) worst = g.Value;
+                lock (qLock) { queue.Clear(); }
+                PublishNow(f);
+                return;
             }
-            double extra = worst - intervalMs;
-            AutoMs = extra > 30 ? (int)Math.Min(1000, extra * 1.5 + 40) : 0;
-        }
-
-        /// <summary>A long gap just ended: the auto buffer reacts at once instead of after the next full second.</summary>
-        void RaiseAuto(int gapMs)
-        {
-            double extra = gapMs - Interval();
-            if (extra > 30)
+            if (captureUs <= 0)                                     // the "paused" picture has no time
             {
-                int v = (int)Math.Min(1000, extra * 1.5 + 40);
-                if (v > AutoMs) AutoMs = v;
+                // behind the pictures that still wait, so that they do not cover it again
+                lock (qLock)
+                {
+                    if (queue.Count > 0) { queue.Enqueue(new Timed { T = lastCapture, F = f }); return; }
+                }
+                PublishNow(f);
+                return;
             }
-        }
-
-        void Publish(byte[] f)
-        {
-            long now = NowMs();
+            // the phone repeats its last picture while the camera delivers nothing: that one was shown already
+            if (captureUs <= lastCapture && lastCapture - captureUs < 5000000) return;
+            lastCapture = captureUs;
+            if (!offsetKnown)
+            {
+                if (waitSince < 0) waitSince = NowMs();
+                if (NowMs() - waitSince > 3000) PublishNow(f);      // the phone does not answer /time: better any picture
+                return;
+            }
             lock (qLock)
             {
-                if (queue.Count == 0 && VideoDelay() <= 0)
-                {
-                    arrivals.Clear();
-                    PublishNow(f);                  // smoothing is off: straight through as before
-                    return;
-                }
-                queue.Enqueue(new Timed { T = now, F = f });
-                arrivals.Enqueue(now);
-                while (arrivals.Count > 0 && now - arrivals.Peek() > 3000) arrivals.Dequeue();
-                Monitor.Pulse(qLock);
+                queue.Enqueue(new Timed { T = captureUs, F = f });
+                while (queue.Count > 600) queue.Dequeue();
                 if (playThread == null)
                 {
                     playThread = new Thread(PlayLoop);
@@ -1364,73 +1475,23 @@ namespace GuckerlHelper
             }
         }
 
-        double Interval()
-        {
-            lock (qLock)
-            {
-                if (arrivals.Count < 6) return 33;
-                long last = 0, first = arrivals.Peek();
-                foreach (long t in arrivals) last = t;
-                return Math.Max(5, (last - first) / (double)(arrivals.Count - 1));
-            }
-        }
-
-        /// <summary>Plays the frames out in the rhythm they arrive on average, but at least "buffer" milliseconds late,
-        /// so that a pause in the network is covered by what is already waiting.</summary>
         void PlayLoop()
         {
             try { timeBeginPeriod(1); } catch (Exception) { }
-            bool started = false;
-            double nextOut = 0;
             while (true)
             {
                 Timed head;
+                lock (qLock) { head = queue.Count > 0 ? queue.Peek() : null; }
+                if (head == null) { Thread.Sleep(2); continue; }
+                double wait = Hub.SyncMs > 0 ? Due(head.T) - NowMs() : 0;
+                if (wait > 0.5) { Thread.Sleep(1); continue; }
                 lock (qLock)
                 {
-                    if (queue.Count == 0)
-                    {
-                        started = false;
-                        Monitor.Wait(qLock, 200);
-                        continue;
-                    }
-                    head = queue.Peek();
+                    if (queue.Count == 0 || queue.Peek() != head) continue;
+                    queue.Dequeue();
                 }
-                long now = NowMs();
-                int d = VideoDelay();
-                if (d <= 0)
-                {
-                    // smoothing was switched off: let everything through at once
-                    Timed last = null;
-                    lock (qLock) { while (queue.Count > 0) last = queue.Dequeue(); }
-                    if (last != null) PublishNow(last.F);
-                    started = false;
-                    continue;
-                }
-                long age = now - head.T;
-                if (!started)
-                {
-                    if (age < d) { Thread.Sleep(1); continue; }
-                    started = true;
-                    nextOut = now;
-                }
-                if (age > d * 2 + 300)
-                {
-                    // far behind (the buffer was made smaller): drop the oldest frames
-                    lock (qLock)
-                    {
-                        while (queue.Count > 1 && now - queue.Peek().T > d + 100) queue.Dequeue();
-                        head = queue.Peek();
-                    }
-                    age = now - head.T;
-                }
-                if (now < nextOut) { Thread.Sleep(1); continue; }
-                lock (qLock) { if (queue.Count > 0) queue.Dequeue(); }
-                PublishNow(head.F);
-                double interval = Interval();
-                double err = (d - age) / (double)d;          // > 0: buffer smaller than wanted, play a little slower
-                double factor = 1 + Math.Max(-0.3, Math.Min(0.3, err * 0.3));
-                nextOut += interval * factor;
-                if (nextOut < now - interval) nextOut = now;
+                if (wait < -150) NoteLate();                        // showing it now would be out of step
+                else PublishNow(head.F);
             }
         }
 
@@ -1476,6 +1537,14 @@ namespace GuckerlHelper
             int prevTick = Environment.TickCount;
             DateTime since = DateTime.Now;
             State = "connecting";
+            lastCapture = 0;
+            waitSince = -1;
+            if (clockThread == null)
+            {
+                clockThread = new Thread(ClockLoop);
+                clockThread.IsBackground = true;
+                clockThread.Start();
+            }
             try
             {
                 HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
@@ -1489,19 +1558,19 @@ namespace GuckerlHelper
                 {
                     while (true)
                     {
-                        byte[] f = Frames.Read(s);
+                        long captureUs;
+                        byte[] f = Frames.Read(s, out captureUs);
                         if (f == null) break;
                         State = "ok";
                         int now = Environment.TickCount;
                         if (frames > 0 && now - prevTick > maxGap) maxGap = now - prevTick;
-                        if (frames > 0 && now - prevTick > 100) RaiseAuto(now - prevTick);
                         prevTick = now;
                         bytes += f.Length;
                         frames++;
                         float roll, pitch;
                         FrameTilt.Read(f, out roll, out pitch);
                         int quarters = orientation.Update(cam.Orient, roll, pitch);
-                        Publish(cam.Lens != 0 || quarters != 0 ? lensFix.Apply(f, cam.Lens, quarters) : f);
+                        Publish(cam.Lens != 0 || quarters != 0 ? lensFix.Apply(f, cam.Lens, quarters) : f, captureUs);
 
                         double secs = (DateTime.Now - since).TotalSeconds;
                         if (secs >= 1.0)
@@ -1512,7 +1581,6 @@ namespace GuckerlHelper
                             st.AvgKb = frames > 0 ? (int)(bytes / frames / 1024) : 0;
                             st.MaxGapMs = maxGap;
                             Stats = st;
-                            NoteGap(maxGap, st.Received > 0 ? 1000.0 / st.Received : 33);
                             frames = 0;
                             bytes = 0;
                             maxGap = 0;
@@ -1633,7 +1701,7 @@ namespace GuckerlHelper
             return h;
         }
 
-        public void ServeAudio(HttpListenerContext c)
+        public void ServeAudio(HttpListenerContext c, bool wantsTimes)
         {
             BlockingCollection<byte[]> q = new BlockingCollection<byte[]>(new ConcurrentQueue<byte[]>(), 100);
             int videoId = AddViewer(5);     // keeps the connection to the phone open while someone listens
@@ -1653,6 +1721,12 @@ namespace GuckerlHelper
                 DateTime end = DateTime.Now.AddSeconds(10);
                 while (audioType == null && DateTime.Now < end) Thread.Sleep(50);
                 string type = audioType ?? "audio/wav";
+                if (wantsTimes && audioTimed)
+                {
+                    // the page for OBS gets the sound at once, each piece with the moment it has to be heard
+                    lock (audioLock) { audioClients.Remove(q); timedClients.Add(q); }
+                    type = "application/x-guckerl-audio";
+                }
                 c.Response.ContentType = type;
                 c.Response.SendChunked = true;
                 Stream o = c.Response.OutputStream;
@@ -1674,7 +1748,7 @@ namespace GuckerlHelper
             catch (Exception) { }
             finally
             {
-                lock (audioLock) { audioClients.Remove(q); }
+                lock (audioLock) { audioClients.Remove(q); timedClients.Remove(q); }
                 RemoveViewer(videoId);
                 try { c.Response.Abort(); } catch (Exception) { }
             }
@@ -1682,82 +1756,41 @@ namespace GuckerlHelper
 
         int AudioViewers
         {
-            get { lock (audioLock) { return audioClients.Count; } }
+            get { lock (audioLock) { return audioClients.Count + timedClients.Count; } }
         }
 
+        readonly List<BlockingCollection<byte[]>> timedClients = new List<BlockingCollection<byte[]>>();
+        volatile bool audioTimed;       // the phone sends capture times with the sound
         readonly object audioQLock = new object();
         readonly Queue<Timed> audioQ = new Queue<Timed>();
         Thread audioPlayThread;
-        byte[] audioCarry = new byte[0];        // a half sample or a half AAC frame that waits for the next piece
 
-        static readonly int[] AdtsRates = { 96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000 };
-
-        /// <summary>Cuts what the phone sent into pieces that can be handled one by one and tells how long each plays:
-        /// whole samples for WAV (so nothing is ever cut in the middle of a sample), whole frames for AAC.</summary>
-        List<Timed> SplitAudio(byte[] chunk)
+        /// <summary>A piece of sound with its capture time. The page for OBS gets it at once with the moment to play it;
+        /// every other listener (a media source) gets it at that moment.</summary>
+        void AudioIn(long captureUs, byte[] pcm)
         {
-            List<Timed> pieces = new List<Timed>();
-            byte[] data = new byte[audioCarry.Length + chunk.Length];
-            Buffer.BlockCopy(audioCarry, 0, data, 0, audioCarry.Length);
-            Buffer.BlockCopy(chunk, 0, data, audioCarry.Length, chunk.Length);
-            long now = NowMs();
-            if (audioType == "audio/aac")
+            bool sync = Hub.SyncMs > 0;
+            if (sync && !offsetKnown) return;
+            long due = sync ? (long)((DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalMilliseconds + Due(captureUs) - NowMs()) : 0;
+            byte[] framed = new byte[12 + pcm.Length];
+            for (int i = 0; i < 8; i++) framed[i] = (byte)(due >> (56 - 8 * i));
+            for (int i = 0; i < 4; i++) framed[8 + i] = (byte)(pcm.Length >> (24 - 8 * i));
+            Buffer.BlockCopy(pcm, 0, framed, 12, pcm.Length);
+            lock (audioLock)
             {
-                int i = 0;
-                while (i + 7 <= data.Length)
+                // sent ahead of time, so a burst after a stall has to fit in: up to 200 pieces of 20 ms
+                foreach (BlockingCollection<byte[]> q in timedClients)
                 {
-                    if (data[i] != 0xFF || (data[i + 1] & 0xF0) != 0xF0) { i++; continue; }     // not a frame start: look on
-                    int flen = ((data[i + 3] & 3) << 11) | (data[i + 4] << 3) | (data[i + 5] >> 5);
-                    if (flen < 7) { i++; continue; }
-                    if (i + flen > data.Length) break;                                         // the rest comes with the next piece
-                    int idx = (data[i + 2] >> 2) & 15;
-                    double rate = idx < AdtsRates.Length ? AdtsRates[idx] : 48000;
-                    byte[] frame = new byte[flen];
-                    Buffer.BlockCopy(data, i, frame, 0, flen);
-                    pieces.Add(new Timed { T = now, F = frame, Dur = 1024 * 1000.0 / rate });
-                    i += flen;
+                    byte[] drop;
+                    if (q.Count >= 100) q.TryTake(out drop);
+                    q.TryAdd(framed);
                 }
-                audioCarry = new byte[data.Length - i];
-                Buffer.BlockCopy(data, i, audioCarry, 0, audioCarry.Length);
             }
-            else
-            {
-                int even = data.Length & ~1;
-                double bytesPerMs = 96;                                                         // 48 kHz, mono, 16 bit
-                byte[] h = wavHeader;
-                if (h != null && h.Length >= 36)
-                {
-                    int rate = h[24] | (h[25] << 8) | (h[26] << 16) | (h[27] << 24);
-                    int ch = h[22] | (h[23] << 8), bits = h[34] | (h[35] << 8);
-                    if (rate > 0 && ch > 0 && bits > 0) bytesPerMs = rate * ch * (bits / 8) / 1000.0;
-                }
-                if (even > 0)
-                {
-                    byte[] whole = new byte[even];
-                    Buffer.BlockCopy(data, 0, whole, 0, even);
-                    pieces.Add(new Timed { T = now, F = whole, Dur = even / bytesPerMs });
-                }
-                audioCarry = new byte[data.Length - even];
-                Buffer.BlockCopy(data, even, audioCarry, 0, audioCarry.Length);
-            }
-            return pieces;
-        }
-
-        /// <summary>Audio from the phone. With smoothing on it goes through a buffer like the picture does: held back by
-        /// the same time and then played out at the steady rhythm of the sound itself, so that a pause in the network
-        /// does not become a gap in the sound (and the sound does not fall behind the picture after it).</summary>
-        void AudioIn(byte[] chunk)
-        {
-            List<Timed> pieces = SplitAudio(chunk);
+            if (!sync) { Broadcast(pcm); return; }
             lock (audioQLock)
             {
-                if (audioQ.Count == 0 && Smooth() <= 0)
-                {
-                    foreach (Timed p in pieces) Broadcast(p.F);      // smoothing is off: straight through as before
-                    return;
-                }
-                foreach (Timed p in pieces) audioQ.Enqueue(p);
-                Monitor.Pulse(audioQLock);
+                audioQ.Enqueue(new Timed { T = captureUs, F = pcm });
+                while (audioQ.Count > 500) audioQ.Dequeue();
                 if (audioPlayThread == null)
                 {
                     audioPlayThread = new Thread(AudioPlayLoop);
@@ -1770,60 +1803,20 @@ namespace GuckerlHelper
         void AudioPlayLoop()
         {
             try { timeBeginPeriod(1); } catch (Exception) { }
-            bool started = false;
-            double playTime = 0;            // when the next piece is due
-            int lastD = 0;
-            bool trim = false;
             while (true)
             {
                 Timed head;
+                lock (audioQLock) { head = audioQ.Count > 0 ? audioQ.Peek() : null; }
+                if (head == null) { Thread.Sleep(2); continue; }
+                double wait = Hub.SyncMs > 0 ? Due(head.T) - NowMs() : 0;
+                if (wait > 0.5) { Thread.Sleep(1); continue; }
                 lock (audioQLock)
                 {
-                    if (audioQ.Count == 0)
-                    {
-                        started = false;
-                        Monitor.Wait(audioQLock, 200);
-                        continue;
-                    }
-                    head = audioQ.Peek();
+                    if (audioQ.Count == 0 || audioQ.Peek() != head) continue;
+                    audioQ.Dequeue();
                 }
-                long now = NowMs();
-                int d = Smooth();
-                if (d <= 0)
-                {
-                    // smoothing was switched off: everything that waits goes out at once, in order
-                    List<Timed> all = new List<Timed>();
-                    lock (audioQLock) { while (audioQ.Count > 0) all.Add(audioQ.Dequeue()); }
-                    foreach (Timed p in all) Broadcast(p.F);
-                    started = false;
-                    lastD = 0;
-                    continue;
-                }
-                // the buffer was changed (auto mode): a bigger one is filled up first, a smaller one is reached by dropping
-                if (lastD > 0 && d > lastD + 100) started = false;
-                else if (lastD > 0 && d < lastD - 100) trim = true;
-                lastD = d;
-                if (!started)
-                {
-                    if (now - head.T < d) { Thread.Sleep(1); continue; }
-                    started = true;
-                    playTime = now;
-                }
-                if (trim)
-                {
-                    lock (audioQLock)
-                    {
-                        while (audioQ.Count > 1 && now - audioQ.Peek().T > d + 50) audioQ.Dequeue();
-                        head = audioQ.Peek();
-                    }
-                    playTime = now;
-                    trim = false;
-                }
-                if (now < playTime) { Thread.Sleep(1); continue; }
-                lock (audioQLock) { if (audioQ.Count > 0) audioQ.Dequeue(); }
-                Broadcast(head.F);
-                playTime += head.Dur;                           // the sound's own clock, not the network's
-                if (playTime < now - 40) playTime = now;        // we were late (for example after a stall): do not rush
+                if (wait < -150) NoteLate();
+                else Broadcast(head.F);
             }
         }
 
@@ -1834,6 +1827,8 @@ namespace GuckerlHelper
                 // A listener that reads too slowly must not build up a delay: about 300 ms of sound may wait at most
                 // (8 pieces of 40 ms for WAV, 16 frames of 21 ms for AAC); older pieces are dropped.
                 int cap = audioType == "audio/aac" ? 16 : 8;
+                if (chunk == null)
+                    foreach (BlockingCollection<byte[]> q in timedClients) q.TryAdd(null);
                 foreach (BlockingCollection<byte[]> q in audioClients)
                 {
                     byte[] drop;
@@ -1868,7 +1863,7 @@ namespace GuckerlHelper
         {
             try
             {
-                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("http://" + path.Ip + ":" + path.Port + "/audio");
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("http://" + path.Ip + ":" + path.Port + "/audio?ts=1");
                 req.Proxy = null;
                 req.KeepAlive = false;
                 req.Timeout = 4000;
@@ -1877,24 +1872,43 @@ namespace GuckerlHelper
                 using (Stream raw = resp.GetResponseStream())
                 using (BufferedStream s = new BufferedStream(raw, 16384))
                 {
-                    string type = (resp.ContentType ?? "").ToLowerInvariant().StartsWith("audio/aac") ? "audio/aac" : "audio/wav";
-                    if (audioType != null && audioType != type) Broadcast(null);    // format changed: end old listeners cleanly
-                    if (type == "audio/wav")
+                    string ct = (resp.ContentType ?? "").ToLowerInvariant();
+                    bool timed = ct.StartsWith("application/x-guckerl-audio");
+                    string type = ct.StartsWith("audio/aac") ? "audio/aac" : "audio/wav";
+                    if (audioType != null && (audioType != type || audioTimed != timed)) Broadcast(null);    // format changed
+                    if (!timed && type == "audio/wav")
                     {
                         byte[] h = new byte[44];
                         if (!Frames.ReadFully(s, h, 44)) return;
-                        if (wavHeader == null) wavHeader = h;
+                        wavHeader = h;
                     }
+                    if (timed) wavHeader = null;        // the default header fits: 48 kHz, mono, 16 bit
+                    audioTimed = timed;
                     audioType = type;
-                    audioCarry = new byte[0];          // a new connection starts a new stream
+                    byte[] head = new byte[12];
                     byte[] buf = new byte[3840];
                     while (true)
                     {
-                        int n = s.Read(buf, 0, buf.Length);
-                        if (n <= 0) break;
-                        byte[] chunk = new byte[n];
-                        Buffer.BlockCopy(buf, 0, chunk, 0, n);
-                        AudioIn(chunk);
+                        if (timed)
+                        {
+                            if (!Frames.ReadFully(s, head, 12)) break;
+                            long t = 0;
+                            for (int i = 0; i < 8; i++) t = (t << 8) | head[i];
+                            int len = (head[8] << 24) | (head[9] << 16) | (head[10] << 8) | head[11];
+                            if (len <= 0 || len > 96000) break;
+                            byte[] pcm = new byte[len];
+                            if (!Frames.ReadFully(s, pcm, len)) break;
+                            AudioIn(t, pcm);
+                        }
+                        else
+                        {
+                            // an older app: no times, the sound goes straight through
+                            int n = s.Read(buf, 0, buf.Length);
+                            if (n <= 0) break;
+                            byte[] chunk = new byte[n];
+                            Buffer.BlockCopy(buf, 0, chunk, 0, n);
+                            Broadcast(chunk);
+                        }
                         if (AudioViewers == 0 || ActiveIp != path.Ip) return;
                     }
                 }
@@ -4223,17 +4237,11 @@ namespace GuckerlHelper
             set { SetInt("PreviewFps", value); }
         }
 
-        /// <summary>Smoothing buffer for OBS in milliseconds (0 = off).</summary>
-        public static int SmoothMs
+        /// <summary>The common delay of all cameras in milliseconds (0 = no synchronisation).</summary>
+        public static int SyncMs
         {
-            get { return Math.Max(0, Math.Min(1000, GetInt("SmoothMs", 0))); }
-            set { SetInt("SmoothMs", value); }
-        }
-
-        public static bool SmoothAuto
-        {
-            get { return GetInt("SmoothAuto", 0) != 0; }
-            set { SetInt("SmoothAuto", value ? 1 : 0); }
+            get { return Hub.ClampSync(GetInt("SyncMs", 1500)); }
+            set { SetInt("SyncMs", value); }
         }
 
         /// <summary>Horizontal line (spirit level) over the preview.</summary>
@@ -4562,50 +4570,41 @@ namespace GuckerlHelper
             previewNote.SetBounds(814, 382, 300, 50);
             Controls.Add(previewNote);
 
-            // smoothing: buffer for OBS; slider 0..20 = 0..1000 ms in steps of 50, 21 = auto
+            // synchronisation: the common delay of all cameras; slider 0..50 = 0 (off) to 5000 ms in steps of 100
             smoothLabel.Font = new Font("Segoe UI", 10f, FontStyle.Bold);
-            smoothLabel.Text = "Glättung gegen Pausen:";
+            smoothLabel.Text = "Synchron, Verzögerung:";
             smoothLabel.TextAlign = ContentAlignment.MiddleLeft;
             smoothLabel.SetBounds(814, 440, 200, 22);
             Controls.Add(smoothLabel);
             smoothUnit.Font = smoothLabel.Font;
             smoothUnit.TextAlign = ContentAlignment.MiddleLeft;
+            smoothUnit.Text = "ms";
             smoothUnit.SetBounds(1070, 440, 44, 22);
             Controls.Add(smoothUnit);
             smoothSlider.Minimum = 0;
-            smoothSlider.Maximum = 21;
+            smoothSlider.Maximum = 50;
             smoothSlider.AutoSize = false;
             smoothSlider.TickStyle = TickStyle.None;
             smoothSlider.SmallChange = 1;
-            smoothSlider.LargeChange = 4;
+            smoothSlider.LargeChange = 5;
             smoothSlider.SetBounds(808, 466, 306, 30);
-            smoothSlider.Scroll += delegate
-            {
-                if (smoothSlider.Value >= 21) SetSmooth(Hub.SmoothMs, true);
-                else SetSmooth(smoothSlider.Value * 50, false);
-            };
+            smoothSlider.Scroll += delegate { SetSync(smoothSlider.Value * 100); };
             Controls.Add(smoothSlider);
             smoothBox.TextAlign = HorizontalAlignment.Center;
             smoothBox.SetBounds(1000, 440, 56, 26);
-            smoothBox.TextChanged += delegate
-            {
-                string t = smoothBox.Text.Trim().ToLowerInvariant();
-                int v;
-                if (t == "auto") { if (!Hub.SmoothAuto) SetSmooth(Hub.SmoothMs, true); }
-                else if (int.TryParse(t, out v) && v >= 0 && v <= 1000 && (Hub.SmoothAuto || v != Hub.SmoothMs)) SetSmooth(v, false);
-            };
-            smoothBox.Leave += delegate { ApplySmoothToControls(); };
+            // taken over on Enter or when the field is left: while typing "2000", "2" must not count
+            smoothBox.Leave += delegate { TakeSyncBox(); };
             smoothBox.KeyDown += delegate(object sender, KeyEventArgs e)
             {
-                if (e.KeyCode == Keys.Enter) { ApplySmoothToControls(); e.SuppressKeyPress = true; }
+                if (e.KeyCode == Keys.Enter) { TakeSyncBox(); e.SuppressKeyPress = true; }
             };
             Controls.Add(smoothBox);
             smoothNote.ForeColor = Color.DimGray;
             smoothNote.Font = new Font("Segoe UI", 9f);
-            smoothNote.Text = "Gleicht Pausen für OBS aus. Bild und Ton kommen um diese Zeit später. Ganz rechts: auto.";
+            smoothNote.Text = "Bild und Ton aller Kameras erscheinen genau so lange nach der Aufnahme. 0 = aus.";
             smoothNote.SetBounds(814, 500, 300, 40);
             Controls.Add(smoothNote);
-            tips.SetToolTip(smoothSlider, "Puffer zwischen Handy und OBS. 0 = aus. Wirkt nur mit der automatischen USB/WLAN-Umschaltung.");
+            tips.SetToolTip(smoothSlider, "Größer = verträgt längere Pausen im Netz. Wirkt nur mit der automatischen USB/WLAN-Umschaltung.");
             ApplySmoothToControls();
 
             fpsDebounce.Interval = 400;
@@ -4905,7 +4904,7 @@ namespace GuckerlHelper
             Ui.FitCheck(autoSwitch, 360);
             autoSwitch.Margin = new Padding(3, 6, 3, 2);
             AddTo(b, autoSwitch, false);
-            tips.SetToolTip(autoSwitch, "Nur damit läuft alles über dieses Programm: Glättung, Fischauge-Ausgleich, Ton-Puffer.");
+            tips.SetToolTip(autoSwitch, "Nur damit läuft alles über dieses Programm: Synchronität, Fischauge-Ausgleich.");
 
             // Programm: the program itself
             TableLayoutPanel p = Column();
@@ -5320,23 +5319,27 @@ namespace GuckerlHelper
             return true;
         }
 
-        void SetSmooth(int ms, bool auto)
+        void SetSync(int ms)
         {
-            Hub.SmoothMs = Math.Max(0, Math.Min(1000, ms));
-            Hub.SmoothAuto = auto;
-            Settings.SmoothMs = Hub.SmoothMs;
-            Settings.SmoothAuto = auto;
+            Hub.SyncMs = Hub.ClampSync(ms);
+            Settings.SyncMs = Hub.SyncMs;
+            ApplySmoothToControls();
+        }
+
+        void TakeSyncBox()
+        {
+            int v;
+            if (int.TryParse(smoothBox.Text.Trim(), out v) && v >= 0) { Hub.SyncMs = Hub.ClampSync(v); Settings.SyncMs = Hub.SyncMs; }
+            smoothBox.Text = Hub.SyncMs.ToString();
             ApplySmoothToControls();
         }
 
         void ApplySmoothToControls()
         {
-            int sv = Hub.SmoothAuto ? 21 : Math.Min(20, (Hub.SmoothMs + 25) / 50);
+            int sv = Hub.SyncMs / 100;
             if (smoothSlider.Value != sv) smoothSlider.Value = sv;
-            string sb = Hub.SmoothAuto ? "auto" : Hub.SmoothMs.ToString();
+            string sb = Hub.SyncMs.ToString();
             if (!smoothBox.Focused && smoothBox.Text != sb) smoothBox.Text = sb;
-            string su = Hub.SmoothAuto ? "ms  (jetzt " + Hub.CurrentAutoMs() + ")" : "ms";
-            if (smoothUnit.Text != su) smoothUnit.Text = su;
         }
 
         void ApplyFpsToControls()
@@ -5479,6 +5482,12 @@ namespace GuckerlHelper
                     + "Angezeigt : " + shownFps + " Bilder/s\n"
                     + "Datenrate : " + st.Mbit.ToString("0.0") + " Mbit/s (Ø " + st.AvgKb + " KB)\n"
                     + "Längste Pause: " + st.MaxGapMs + " ms";
+                // a camera that is out of step matters most, whichever one the preview shows
+                foreach (KeyValuePair<string, Cam> kv in Hub.Snapshot())
+                {
+                    string note = kv.Value.Relay != null ? kv.Value.Relay.SyncNote() : "";
+                    if (note.Length > 0 && note != "synchron") { hint = kv.Value.Name + ": " + note; break; }
+                }
                 previewHint.Text = hint;           // only the hint is orange, the numbers stay as they are
             }
             else
@@ -5745,7 +5754,7 @@ namespace GuckerlHelper
         {
             bool headless = false;
             bool minimized = false;
-            string smoothArg = null;
+            string syncArg = null;
             bool noNetwork = false;
             bool loopbackOnly = false;
             int demoPort = 0;
@@ -5771,7 +5780,7 @@ namespace GuckerlHelper
                 else if (args[i] == "--no-network") noNetwork = true;                 // for tests: opens no port at all
                 else if (args[i] == "--loopback-only") loopbackOnly = true;           // for tests: only the web server, and only on 127.0.0.1
                 else if (args[i] == "--demo" && i + 1 < args.Length) int.TryParse(args[i + 1], out demoPort);   // a pretend phone at 127.0.0.1:<port>
-                else if (args[i] == "--smooth" && i + 1 < args.Length) smoothArg = args[i + 1];
+                else if (args[i] == "--sync" && i + 1 < args.Length) syncArg = args[i + 1];
                 else if (args[i] == "--port" && i + 1 < args.Length) int.TryParse(args[i + 1], out Hub.HttpPort);
                 else if (args[i] == "--udp-port" && i + 1 < args.Length) int.TryParse(args[i + 1], out Hub.UdpPort);
                 else if (args[i] == "--update-port" && i + 1 < args.Length) int.TryParse(args[i + 1], out UpdateServer.Port);
@@ -5798,15 +5807,11 @@ namespace GuckerlHelper
             ServicePointManager.DefaultConnectionLimit = 64;
             if (!Settings.Volatile) Autostart.FollowRename();
             Hub.DirectMode = Settings.DirectMode;
-            Hub.SmoothMs = Settings.SmoothMs;
-            Hub.SmoothAuto = Settings.SmoothAuto;
+            Hub.SyncMs = Settings.SyncMs;
             Hub.GridOn = Settings.GridOn;
             Hub.LevelOn = Settings.LevelOn;
-            if (smoothArg != null)
-            {
-                if (smoothArg == "auto") Hub.SmoothAuto = true;
-                else { int ms; if (int.TryParse(smoothArg, out ms)) { Hub.SmoothAuto = false; Hub.SmoothMs = ms; } }
-            }
+            int syncMs;
+            if (syncArg != null && int.TryParse(syncArg, out syncMs)) Hub.SyncMs = Hub.ClampSync(syncMs);
             if (loopbackOnly) { Hub.StartHttp(); Hub.StartProbe(); }
             if (!noNetwork && !loopbackOnly)
             {
