@@ -1038,7 +1038,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         }
         keepButton.setText(screenMode == 0 ? "Bildschirm: an, wird abgedunkelt"
                 : (screenMode == 1 ? "Bildschirm: bleibt hell an" : "Bildschirm: darf ausgehen"));
-        keepButton.setBackgroundColor(screenOn ? 0xFF2E7D32 : 0xFF37474F);
+        // orange: on but dimmed, green: stays bright, grey: may switch off
+        keepButton.setBackgroundColor(screenMode == 0 ? 0xFFEF6C00 : (screenOn ? 0xFF2E7D32 : 0xFF37474F));
     }
 
     /** Short fade-in/fade-out message in the middle of the picture. */

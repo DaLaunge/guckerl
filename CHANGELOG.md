@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.11.1] - 2026-12-29
+
+### Changed
+- App: the menu button "Bildschirm: an, wird abgedunkelt" is orange.
+
 ## [2.11.0] - 2026-12-29
 
 ### Changed
