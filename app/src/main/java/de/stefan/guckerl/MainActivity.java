@@ -65,6 +65,12 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private CameraManager cameraManager;
     private CameraDevice camera;
     private CameraCaptureSession session;
+    private int cameraGen;          // raised by closeCamera(): callbacks of an earlier opening are ignored
+    private boolean cameraOpening;
+    private long cameraRetryMs;     // wait before the next attempt, grows while the camera stays unavailable
+    private final Runnable cameraRetry = () -> {
+        if (textureView.isAvailable()) openCamera();
+    };
     private ImageReader reader;
     private HandlerThread thread;
     private Handler handler;
@@ -300,8 +306,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         cameraManager = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
         prefs = getSharedPreferences("guckerl", MODE_PRIVATE);
-        camName = prefs.getString("name", null);
-        if (camName == null) {
+        camName = cleanName(prefs.getString("name", ""));
+        if (camName.isEmpty()) {
             camName = "Handy-" + (1000 + new java.util.Random().nextInt(9000));
             prefs.edit().putString("name", camName).apply();
         }
@@ -790,13 +796,19 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 .setTitle("Kameraname")
                 .setView(et)
                 .setPositiveButton("OK", (d, w) -> {
-                    String n = et.getText().toString().trim();
+                    String n = cleanName(et.getText().toString());
                     if (n.isEmpty()) return;
                     rename(n);
                 })
                 .setNegativeButton("Abbrechen", null)
                 .create();
         showWithKeyboard(dialog);
+    }
+
+    /** '|' and line breaks separate the fields of the announcements, so a name must not contain them. */
+    private static String cleanName(String n) {
+        n = n.replace('|', ' ').replace('\n', ' ').replace('\r', ' ').trim();
+        return n.length() > 40 ? n.substring(0, 40).trim() : n;
     }
 
     private void rename(String n) {
@@ -1322,6 +1334,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         return v.resourceId;
     }
 
+    private Object backCallback;   // an OnBackInvokedCallback (Object: the class does not exist before Android 13)
     private View sheet;     // the open list or help text; it lives in the turned layer, so it reads like the menu
 
     /** A window inside the app's own layer (a system dialog would always appear in landscape). */
@@ -1372,16 +1385,28 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         rotLayer.addView(shade, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         sheet = shade;
+        // from Android 13 on the back gesture no longer calls onBackPressed(); registered only while a window is open
+        if (Build.VERSION.SDK_INT >= 33) {
+            android.window.OnBackInvokedCallback cb = this::closeSheet;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+            backCallback = cb;
+        }
     }
 
     private boolean closeSheet() {
         if (sheet == null) return false;
         rotLayer.removeView(sheet);
         sheet = null;
+        if (Build.VERSION.SDK_INT >= 33 && backCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((android.window.OnBackInvokedCallback) backCallback);
+            backCallback = null;
+        }
         return true;
     }
 
     @Override
+    @android.annotation.SuppressLint("GestureBackNavigation")   // newer Android uses the callback in showSheet()
     public void onBackPressed() {
         if (!closeSheet()) super.onBackPressed();
     }
@@ -1687,6 +1712,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         if (thread != null) {
             thread.quitSafely();
             thread = null;
+            handler = null;
         }
         super.onPause();
     }
@@ -2015,8 +2041,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private void applyControl(java.util.Map<String, String> q) {
         String v;
         if ((v = q.get("name")) != null) {
-            String n = v.replace('|', ' ').replace('\n', ' ').replace('\r', ' ').trim();
-            if (n.length() > 40) n = n.substring(0, 40).trim();
+            String n = cleanName(v);
             if (!n.isEmpty() && !n.equals(camName)) {
                 rename(n);
                 flash("Name vom PC ge\u00E4ndert: " + n, 0xFF455A64);
@@ -2104,41 +2129,14 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             return;
         audioRunning = true;
         audioThread = new Thread(() -> {
-            int rate = MjpegServer.AUDIO_RATE;
-            int chunk = rate / 50 * 2;
-            int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-            AudioRecord rec = null;
-            try {
-                rec = new AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT, Math.max(min, chunk * 4));
-                if (rec.getState() != AudioRecord.STATE_INITIALIZED) return;
-                rec.startRecording();
-                byte[] buf = new byte[chunk];
-                android.media.AudioTimestamp at = new android.media.AudioTimestamp();
-                long framesRead = 0;
-                while (audioRunning) {
-                    int n = rec.read(buf, 0, chunk);
-                    if (n <= 0) continue;
-                    // when the first sample of this piece was recorded: from the recorder's own time stamp, which knows
-                    // how long the microphone path takes; if a phone gives none (or nonsense), from the time of reading
-                    long first = framesRead;
-                    framesRead += n / 2;
-                    long timeUs = MjpegServer.nowUs() - (n / 2) * 1000000L / rate;
-                    if (rec.getTimestamp(at, android.media.AudioTimestamp.TIMEBASE_BOOTTIME) == AudioRecord.SUCCESS) {
-                        long exact = at.nanoTime / 1000 + (first - at.framePosition) * 1000000L / rate;
-                        if (Math.abs(exact - timeUs) < 500000) timeUs = exact;
-                    }
-                    MjpegServer sv = server;
-                    if (sv != null) sv.publishAudio(muted || sv.isPaused() ? new byte[n] : Arrays.copyOf(buf, n), timeUs);
-                }
-            } catch (Exception ignored) {
-            } finally {
-                if (rec != null) {
-                    try {
-                        rec.stop();
-                    } catch (IllegalStateException ignored) {
-                    }
-                    rec.release();
+            Thread me = Thread.currentThread();
+            // a recorder that fails (another app took the microphone, the audio service restarted) is opened anew
+            while (audioRunning && !me.isInterrupted()) {
+                record(me);
+                try {
+                    Thread.sleep(AUDIO_RETRY_MS);
+                } catch (InterruptedException e) {
+                    return;
                 }
             }
         }, "audio");
@@ -2146,9 +2144,54 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         audioThread.start();
     }
 
+    private static final long AUDIO_RETRY_MS = 2000;
+
+    /** Records until stopAudio() or until the recorder fails. Runs on the audio thread. */
+    @android.annotation.SuppressLint("MissingPermission")    // startAudio() checks it
+    private void record(Thread me) {
+        int rate = MjpegServer.AUDIO_RATE;
+        int chunk = rate / 50 * 2;
+        AudioRecord rec = null;
+        try {
+            int min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
+            rec = new AudioRecord(MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT, Math.max(min, chunk * 4));
+            if (rec.getState() != AudioRecord.STATE_INITIALIZED) return;
+            rec.startRecording();
+            byte[] buf = new byte[chunk];
+            android.media.AudioTimestamp at = new android.media.AudioTimestamp();
+            long framesRead = 0;
+            while (audioRunning && !me.isInterrupted()) {
+                int n = rec.read(buf, 0, chunk);
+                if (n <= 0) return;
+                // when the first sample of this piece was recorded: from the recorder's own time stamp, which knows
+                // how long the microphone path takes; if a phone gives none (or nonsense), from the time of reading
+                long first = framesRead;
+                framesRead += n / 2;
+                long timeUs = MjpegServer.nowUs() - (n / 2) * 1000000L / rate;
+                if (rec.getTimestamp(at, android.media.AudioTimestamp.TIMEBASE_BOOTTIME) == AudioRecord.SUCCESS) {
+                    long exact = at.nanoTime / 1000 + (first - at.framePosition) * 1000000L / rate;
+                    if (Math.abs(exact - timeUs) < 500000) timeUs = exact;
+                }
+                MjpegServer sv = server;
+                if (sv != null) sv.publishAudio(muted || sv.isPaused() ? new byte[n] : Arrays.copyOf(buf, n), timeUs);
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (rec != null) {
+                try {
+                    rec.stop();
+                } catch (IllegalStateException ignored) {
+                }
+                rec.release();
+            }
+        }
+    }
+
     private void stopAudio() {
         audioRunning = false;
         if (audioThread != null) {
+            audioThread.interrupt();
             try {
                 audioThread.join(500);
             } catch (InterruptedException ignored) {
@@ -2313,7 +2356,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, REQ_CAMERA);
             return;
         }
-        if (camera != null || handler == null) return;
+        if (camera != null || cameraOpening || handler == null) return;
         try {
             if (cams.isEmpty()) {
                 info.setText("Keine Kamera gefunden.");
@@ -2330,9 +2373,17 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             current = sizes.get(sizeIndex);
             fpsRange = chooseFpsRange(chars, map, current);
             fitPreview();
+            final int gen = cameraGen;
+            cameraOpening = true;
+            // callbacks on the UI thread: no race with closeCamera(), and none gets lost when the camera thread ends
             cameraManager.openCamera(id, new CameraDevice.StateCallback() {
                 @Override
                 public void onOpened(CameraDevice c) {
+                    if (gen != cameraGen) {
+                        c.close();
+                        return;
+                    }
+                    cameraOpening = false;
                     camera = c;
                     startSession();
                 }
@@ -2340,19 +2391,28 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 @Override
                 public void onDisconnected(CameraDevice c) {
                     c.close();
-                    camera = null;
+                    if (gen == cameraGen) cameraFailed("Kamera getrennt");
                 }
 
                 @Override
                 public void onError(CameraDevice c, int error) {
                     c.close();
-                    camera = null;
-                    runOnUiThread(() -> info.setText("Kamerafehler " + error));
+                    if (gen == cameraGen) cameraFailed("Kamerafehler " + error);
                 }
-            }, handler);
-        } catch (CameraAccessException | SecurityException e) {
-            info.setText("Kamera konnte nicht geöffnet werden: " + e.getMessage());
+            }, ui);
+        } catch (CameraAccessException | RuntimeException e) {
+            cameraFailed("Kamera konnte nicht geöffnet werden: " + e.getMessage());
         }
+    }
+
+    /** Releases the camera and tries again: another app may have taken it, or the camera service failed. */
+    private void cameraFailed(String why) {
+        closeCamera();
+        if (handler == null) return;
+        pendingZoom = zoom;          // the next attempt keeps the zoom
+        info.setText(why + " – neuer Versuch");
+        cameraRetryMs = cameraRetryMs == 0 ? 2000 : Math.min(30000, cameraRetryMs * 2);
+        ui.postDelayed(cameraRetry, cameraRetryMs);
     }
 
     private void loadSizes(StreamConfigurationMap map) {
@@ -2433,27 +2493,30 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             applyZoom(rb);
 
             Cam cam = cams.get(camIndex);
+            final int gen = cameraGen;
             CameraCaptureSession.StateCallback cb = new CameraCaptureSession.StateCallback() {
                         @Override
                         public void onConfigured(CameraCaptureSession s) {
+                            if (gen != cameraGen) return;
                             session = s;
                             try {
                                 s.setRepeatingRequest(rb.build(), null, handler);
-                            } catch (CameraAccessException ignored) {
+                                cameraRetryMs = 0;
+                            } catch (CameraAccessException | IllegalStateException e) {
+                                cameraFailed("Kamera-Session fehlgeschlagen");
                             }
                         }
 
                         @Override
                         public void onConfigureFailed(CameraCaptureSession s) {
+                            if (gen != cameraGen) return;
                             if (current.getWidth() > 1920) {      // this camera cannot do it after all: back to the default
-                                runOnUiThread(() -> {
-                                    prefs.edit().remove("size_" + cams.get(camIndex).label).apply();
-                                    sizeIndex = -1;
-                                    restartCamera();
-                                });
+                                prefs.edit().remove("size_" + cams.get(camIndex).label).apply();
+                                sizeIndex = -1;
+                                restartCamera();
                                 return;
                             }
-                            runOnUiThread(() -> info.setText("Kamera-Session fehlgeschlagen."));
+                            cameraFailed("Kamera-Session fehlgeschlagen");
                         }
                     };
             if (cam.physical != null && Build.VERSION.SDK_INT >= 28) {
@@ -2465,13 +2528,13 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                 o2.setPhysicalCameraId(cam.physical);
                 camera.createCaptureSession(new android.hardware.camera2.params.SessionConfiguration(
                         android.hardware.camera2.params.SessionConfiguration.SESSION_REGULAR,
-                        Arrays.asList(o1, o2), handler::post, cb));
+                        Arrays.asList(o1, o2), ui::post, cb));
             } else {
-                camera.createCaptureSession(Arrays.asList(preview, reader.getSurface()), cb, handler);
+                camera.createCaptureSession(Arrays.asList(preview, reader.getSurface()), cb, ui);
             }
-            runOnUiThread(this::updateInfo);
-        } catch (CameraAccessException | IllegalStateException e) {
-            runOnUiThread(() -> info.setText("Fehler: " + e.getMessage()));
+            updateInfo();
+        } catch (CameraAccessException | RuntimeException e) {
+            cameraFailed("Fehler: " + e.getMessage());
         }
     }
 
@@ -2526,6 +2589,9 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     }
 
     private void closeCamera() {
+        cameraGen++;
+        cameraOpening = false;
+        ui.removeCallbacks(cameraRetry);
         requestBuilder = null;
         if (session != null) {
             session.close();

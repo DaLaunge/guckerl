@@ -1,0 +1,1 @@
+Camera and sound recover by themselves after errors; back gesture and camera names fixed.

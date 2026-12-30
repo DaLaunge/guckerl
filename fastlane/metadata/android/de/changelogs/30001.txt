@@ -1,0 +1,1 @@
+Kamera und Ton starten nach Fehlern von selbst neu; Zurück-Geste und Kameranamen repariert.

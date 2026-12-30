@@ -4,6 +4,15 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [3.0.1] - 2026-12-30
+
+### Fixed
+- The camera is opened again by itself after a camera error or when another app took it.
+- Switching the camera twice in quick succession can no longer leave it closed.
+- The sound starts again after the microphone failed; a failed microphone no longer keeps the processor busy.
+- The back gesture closes selection lists and help windows on newer Android versions.
+- A "|" in a camera name typed on the phone no longer disturbs the PC helper.
+
 ## [3.0.0] - 2026-12-29
 
 ### Changed
