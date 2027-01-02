@@ -27,10 +27,12 @@ namespace GuckerlHelper
     /// comment put back into a picture the helper has changed.</summary>
     static class FrameTilt
     {
-        public static bool Read(byte[] jpg, out float roll, out float pitch)
+        public static bool Read(byte[] jpg, out float roll, out float pitch, out float x, out float y)
         {
             roll = float.NaN;
             pitch = float.NaN;
+            x = float.NaN;
+            y = float.NaN;
             bool has = false;
             int i = 2;
             while (i + 4 < jpg.Length && jpg[i] == 0xFF && i < 600)
@@ -53,6 +55,8 @@ namespace GuckerlHelper
                                 System.Globalization.CultureInfo.InvariantCulture, out v)) continue;
                             if (part[0] == 'r') roll = v;
                             else if (part[0] == 'p') pitch = v;
+                            else if (part[0] == 'x') x = v;
+                            else if (part[0] == 'y') y = v;
                         }
                     }
                     break;
@@ -63,12 +67,13 @@ namespace GuckerlHelper
         }
 
         /// <summary>Puts the comment right behind the start of the picture (a JPEG starts with FF D8).</summary>
-        public static byte[] Embed(byte[] jpg, float roll, float pitch)
+        public static byte[] Embed(byte[] jpg, float roll, float pitch, float x, float y)
         {
             if (jpg.Length < 4) return jpg;
             System.Globalization.CultureInfo inv = System.Globalization.CultureInfo.InvariantCulture;
             string t = "guckerl:" + (float.IsNaN(roll) ? "" : "r=" + roll.ToString("0.00", inv) + ";")
-                + (float.IsNaN(pitch) ? "" : "p=" + pitch.ToString("0.0", inv) + ";");
+                + (float.IsNaN(pitch) ? "" : "p=" + pitch.ToString("0.0", inv) + ";")
+                + (float.IsNaN(x) || float.IsNaN(y) ? "" : "x=" + x.ToString("0.00", inv) + ";y=" + y.ToString("0.00", inv) + ";");
             byte[] b = Encoding.ASCII.GetBytes(t);
             int len = b.Length + 2;
             byte[] o = new byte[jpg.Length + len + 2];
@@ -138,8 +143,8 @@ namespace GuckerlHelper
         {
             try
             {
-                float roll, pitch;
-                bool hasTilt = FrameTilt.Read(jpg, out roll, out pitch);
+                float roll, pitch, tx, ty;
+                bool hasTilt = FrameTilt.Read(jpg, out roll, out pitch, out tx, out ty);
                 strength = Math.Max(-100, Math.Min(100, strength));
                 if (strength == 0) return jpg;
                 using (MemoryStream ms = new MemoryStream(jpg))
@@ -191,7 +196,7 @@ namespace GuckerlHelper
                             ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 92L);
                             dst.Save(o, Jpeg(), ep);
                             byte[] res = o.ToArray();
-                            if (hasTilt) res = FrameTilt.Embed(res, roll, pitch);   // saving anew loses the comment
+                            if (hasTilt) res = FrameTilt.Embed(res, roll, pitch, tx, ty);   // saving anew loses the comment
                             return res;
                         }
                     }
@@ -3971,7 +3976,7 @@ namespace GuckerlHelper
     /// with the numbers below it. The line is drawn here only; the picture that goes to OBS is not changed.</summary>
     static class LevelPainter
     {
-        public static void Draw(Graphics g, Rectangle r, bool hasTilt, float roll, float pitch)
+        public static void Draw(Graphics g, Rectangle r, bool hasTilt, float roll, float pitch, float x, float y)
         {
             if (r.Width < 60 || r.Height < 60) return;
             System.Drawing.Drawing2D.GraphicsState state = g.Save();
@@ -3984,6 +3989,13 @@ namespace GuckerlHelper
             {
                 text = "Keine Neigungsdaten: Guckerl-App am Handy aktualisieren";
                 color = Color.FromArgb(255, 213, 79);
+            }
+            else if (!float.IsNaN(x) && !float.IsNaN(y))
+            {
+                float tilt = (float)Math.Sqrt(x * x + y * y);
+                color = tilt <= 0.5f ? Color.FromArgb(124, 252, 0) : Color.FromArgb(255, 213, 79);
+                DrawBubble(g, r, x, y, tilt, color);
+                text = "Neigung " + tilt.ToString("0.0", System.Globalization.CultureInfo.CurrentCulture) + "°";
             }
             else
             {
@@ -4020,6 +4032,30 @@ namespace GuckerlHelper
                 using (Brush b = new SolidBrush(color)) g.DrawString(text, font, b, box, sf);
             }
             g.Restore(state);
+        }
+
+        /// <summary>Circular level for a phone lying flat, like on the phone's screen: the bubble moves to the side of the
+        /// picture that is higher; 5 degrees reach the rim, in the middle ring (0.5 degrees) the phone lies level.</summary>
+        static void DrawBubble(Graphics g, Rectangle r, float x, float y, float tilt, Color color)
+        {
+            float cx = r.Left + r.Width / 2f, cy = r.Top + r.Height / 2f;
+            float outer = Math.Min(r.Width, r.Height) * 0.3f, bubble = outer * 0.16f;
+            const float range = 5f;
+            float perDegree = (outer - bubble) / range;
+            float k = tilt > range ? range / tilt : 1;          // stays at the rim when the tilt is larger
+            float bx = cx + x * k * perDegree, by = cy - y * k * perDegree;
+            using (Pen dark = new Pen(Color.FromArgb(140, 0, 0, 0), 4f))
+            using (Pen light = new Pen(color, 2f))
+            using (Brush fill = new SolidBrush(Color.FromArgb(190, color)))
+            {
+                foreach (float radius in new float[] { outer, bubble + 0.5f * perDegree })
+                {
+                    g.DrawEllipse(dark, cx - radius, cy - radius, 2 * radius, 2 * radius);
+                    g.DrawEllipse(light, cx - radius, cy - radius, 2 * radius, 2 * radius);
+                }
+                g.FillEllipse(fill, bx - bubble, by - bubble, 2 * bubble, 2 * bubble);
+                g.DrawEllipse(dark, bx - bubble, by - bubble, 2 * bubble, 2 * bubble);
+            }
         }
     }
 
@@ -4060,7 +4096,7 @@ namespace GuckerlHelper
             pic.Paint += delegate(object sender, PaintEventArgs e)
             {
                 if (Hub.GridOn) GridPainter.Draw(e.Graphics, GridPainter.ImageRect(pic));
-                if (Hub.LevelOn) LevelPainter.Draw(e.Graphics, GridPainter.ImageRect(pic), pv.HasTilt, pv.Roll, pv.Pitch);
+                if (Hub.LevelOn) LevelPainter.Draw(e.Graphics, GridPainter.ImageRect(pic), pv.HasTilt, pv.Roll, pv.Pitch, pv.BubbleX, pv.BubbleY);
             };
             ContextMenuStrip menu = new ContextMenuStrip();
             menu.Items.Add("Raster ein/aus (G)", null, delegate { ToggleGrid(); });
@@ -4236,42 +4272,18 @@ namespace GuckerlHelper
         public Action OnFrame;
         public volatile float Roll = float.NaN;         // horizon against the picture's horizontal, degrees (NaN: unknown)
         public volatile float Pitch = float.NaN;        // degrees the camera looks down
+        public volatile float BubbleX = float.NaN, BubbleY = float.NaN;   // only while the phone lies flat
         public volatile bool HasTilt;                   // the phone sends tilt data at all
 
-        /// <summary>Reads the comment "guckerl:r=-0.30;p=38.2;" that the phone puts into every picture.</summary>
+        /// <summary>Takes over the tilt that the phone writes into every picture, see FrameTilt.</summary>
         void ReadTilt(byte[] jpg)
         {
-            float roll = float.NaN, pitch = float.NaN;
-            bool has = false;
-            int i = 2;
-            while (i + 4 < jpg.Length && jpg[i] == 0xFF && i < 600)
-            {
-                int marker = jpg[i + 1];
-                if (marker == 0xDA) break;                          // picture data begins
-                int len = (jpg[i + 2] << 8) | jpg[i + 3];
-                if (marker == 0xFE && len > 10 && i + 2 + len <= jpg.Length)
-                {
-                    string t = Encoding.ASCII.GetString(jpg, i + 4, len - 2);
-                    if (t.StartsWith("guckerl:"))
-                    {
-                        has = true;
-                        foreach (string part in t.Substring(8).Split(';'))
-                        {
-                            int eq = part.IndexOf('=');
-                            if (eq < 1) continue;
-                            float v;
-                            if (!float.TryParse(part.Substring(eq + 1), System.Globalization.NumberStyles.Float,
-                                System.Globalization.CultureInfo.InvariantCulture, out v)) continue;
-                            if (part[0] == 'r') roll = v;
-                            else if (part[0] == 'p') pitch = v;
-                        }
-                    }
-                    break;
-                }
-                i += 2 + len;
-            }
+            float roll, pitch, x, y;
+            bool has = FrameTilt.Read(jpg, out roll, out pitch, out x, out y);
             Roll = roll;
             Pitch = pitch;
+            BubbleX = x;
+            BubbleY = y;
             HasTilt = has;
         }
 
@@ -4731,7 +4743,7 @@ namespace GuckerlHelper
             pic.Paint += delegate(object sender, PaintEventArgs e)
             {
                 if (Hub.GridOn) GridPainter.Draw(e.Graphics, GridPainter.ImageRect(pic));
-                if (Hub.LevelOn) LevelPainter.Draw(e.Graphics, GridPainter.ImageRect(pic), pv.HasTilt, pv.Roll, pv.Pitch);
+                if (Hub.LevelOn) LevelPainter.Draw(e.Graphics, GridPainter.ImageRect(pic), pv.HasTilt, pv.Roll, pv.Pitch, pv.BubbleX, pv.BubbleY);
             };
             Controls.Add(pic);
 

@@ -110,7 +110,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     // lying flat: the screen shows a circular level instead of the line (bubbleX to the right, bubbleY up, in degrees)
     private static final float FLAT_ENTER = 15f, FLAT_LEAVE = 20f;   // apart, so that it does not flicker between the two
     private boolean flat;
-    private float flatTilt, bubbleX, bubbleY;
+    private float flatTilt, bubbleX, bubbleY;                        // on the phone's screen
+    private volatile float tiltX = Float.NaN, tiltY = Float.NaN;     // in the stream's picture, for the PC helper
     private volatile int sensorOrientation = 90;
     private android.hardware.SensorManager sensors;
     private android.hardware.SensorEventListener tiltListener;
@@ -1847,10 +1848,16 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         flatTilt = (float) Math.toDegrees(Math.acos(Math.min(1, Math.abs(z) / n)));
         flat = flatTilt < (flat ? FLAT_LEAVE : FLAT_ENTER);
         if (flat) {
+            double side = Math.hypot(x, y);
+            float scale = side > 0 ? (float) (flatTilt / side) : 0;      // degrees per unit of x and y
             float[] up = onAxes(x, y, screenDeg);
-            double side = Math.hypot(up[0], up[1]);
-            bubbleX = side > 0 ? (float) (flatTilt * up[0] / side) : 0;
-            bubbleY = side > 0 ? (float) (flatTilt * up[1] / side) : 0;
+            bubbleX = up[0] * scale;
+            bubbleY = up[1] * scale;
+            float[] pic = onAxes(x, y, front ? (360 - sensorOrientation) % 360 : sensorOrientation);
+            tiltX = (front ? -pic[0] : pic[0]) * scale;                  // front camera: left and right swapped
+            tiltY = pic[1] * scale;
+        } else {
+            tiltX = tiltY = Float.NaN;
         }
         LevelView lv = levelView;
         if (lv != null && levelOn) lv.postInvalidateOnAnimation();
@@ -2603,7 +2610,7 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream(w * h / 4);
             new android.graphics.YuvImage(nv21, ImageFormat.NV21, w, h, null)
                     .compressToJpeg(new Rect(0, 0, w, h), quality.quality(), bos);
-            byte[] jpg = TiltTag.embed(bos.toByteArray(), tiltRoll, tiltPitch);
+            byte[] jpg = TiltTag.embed(bos.toByteArray(), tiltRoll, tiltPitch, tiltX, tiltY);
             MjpegServer cur = server;
             if (cur == null) return;
             synchronized (publishLock) {
@@ -2902,7 +2909,8 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + " drehst, mit Neigung und Verdrehung als Zahl. So richtest du die Kamera gerade aus. Die Linie erscheint nur hier und im"
                         + " Hilfsprogramm, nicht im Strom f\u00FCr OBS."
                         + " Liegt das Handy fast flach, zeigt sein Bildschirm statt der Linie einen Kreis mit einer Blase: Sie wandert zur"
-                        + " h\u00F6heren Seite. Ist sie in der Mitte und gr\u00FCn, liegt das Handy waagerecht.", 14, 0xFFFFFFFF);
+                        + " h\u00F6heren Seite. Ist sie in der Mitte und gr\u00FCn, liegt das Handy waagerecht. Das PC-Programm zeigt"
+                        + " denselben Kreis.", 14, 0xFFFFFFFF);
         showSheet("Mit OBS verbinden", body, "Feste IP-Adresse", this::showFixedIpHelp);
     }
 

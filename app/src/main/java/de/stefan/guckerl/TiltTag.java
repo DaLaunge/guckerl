@@ -7,18 +7,20 @@ import java.util.Locale;
 
 /**
  * Puts the phone's tilt into a JPEG as an invisible comment ("guckerl:r=-0.30;p=38.2;"): r = how far the picture is
- * rotated against the horizon in degrees, p = how many degrees the camera looks down. The picture itself is not changed,
+ * rotated against the horizon in degrees, p = how many degrees the camera looks down. While the phone lies flat, x and y
+ * say in degrees how much higher the right and the upper side of the picture are (the bubble of the circular level). The picture itself is not changed,
  * so OBS and every other viewer show it as before; only the PC helper reads the numbers to draw its level line.
  */
 final class TiltTag {
     private TiltTag() {
     }
 
-    static byte[] embed(byte[] jpg, float roll, float pitch) {
+    static byte[] embed(byte[] jpg, float roll, float pitch, float x, float y) {
         if (jpg == null || jpg.length < 8 || (jpg[0] & 0xFF) != 0xFF || (jpg[1] & 0xFF) != 0xD8) return jpg;
         StringBuilder sb = new StringBuilder("guckerl:");
         if (!Float.isNaN(roll)) sb.append(String.format(Locale.US, "r=%.2f;", roll));
         if (!Float.isNaN(pitch)) sb.append(String.format(Locale.US, "p=%.1f;", pitch));
+        if (!Float.isNaN(x) && !Float.isNaN(y)) sb.append(String.format(Locale.US, "x=%.2f;y=%.2f;", x, y));
         if (sb.length() == 8) return jpg;
         byte[] text = sb.toString().getBytes(StandardCharsets.US_ASCII);
         int at = 2;                                   // right after the start marker ...

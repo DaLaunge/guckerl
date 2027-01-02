@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [3.2.0] - 2027-01-02
+
+### Added
+- PC helper: the circular spirit level also appears over the preview while the phone lies flat (phones with 3.2.0).
+
 ## [3.1.0] - 2027-01-02
 
 ### Added

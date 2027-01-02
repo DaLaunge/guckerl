@@ -156,7 +156,8 @@ steht die Kamera gerade und nicht verdreht zum Tisch. Der Tisch muss dafür nich
 
 Liegt das Handy fast flach, zeigt sein Bildschirm statt der Linie einen Kreis mit einer Blase (Dosenlibelle).
 Die Blase wandert zur höheren Seite. Ist sie in der Mitte und grün, liegt das Handy auf 0,5 Grad genau
-waagerecht. Den Kreis gibt es nur am Handy, dafür braucht es die Version 3.1 oder neuer.
+waagerecht. Das Hilfsprogramm zeigt denselben Kreis in der Vorschau, bezogen auf das Bild. Dafür braucht
+das Handy die Version 3.2 oder neuer.
 
 Einschalten: im Hilfsprogramm mit dem Haken "Wasserwaage" (im Vorschaufenster die
 Taste L) oder am Handy im Menü mit "Wasserwaage". Beides gilt zusammen: Die Linie ist
