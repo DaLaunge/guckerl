@@ -51,6 +51,13 @@ The Gradle build zips `pc-helper/` into the app's assets (`GuckerlHelper.zip`), 
 checked in. On Windows, `Start.bat` inside that zip compiles `GuckerlHelper.cs` with the C# compiler that
 ships with Windows and starts the program.
 
+## Downloads
+
+Pushing a tag `vMAJOR.MINOR.PATCH` starts `.github/workflows/release.yml`, which publishes the APK and
+`GuckerlHelper.exe` on the [releases page](https://github.com/DaLaunge/guckerl/releases). It needs the repository
+secret `SIGNING_KEYSTORE_BASE64` (the base64 text of the signing keystore), so that updates install over the
+existing app. The exe is not code signed.
+
 ## F-Droid
 
 Store texts and the icon live in `fastlane/metadata/android/`. A draft of the F-Droid build recipe is in
