@@ -1,0 +1,1 @@
+Dosenlibelle: Liegt das Handy flach, zeigt ein Kreis mit Blase, ob es waagerecht ist.

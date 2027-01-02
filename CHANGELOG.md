@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [3.1.0] - 2027-01-02
+
+### Added
+- Circular spirit level: when the phone lies almost flat, its screen shows a ring with a bubble instead of the line; green within 0.5 degrees (switch "Wasserwaage").
+
 ## [3.0.1] - 2026-12-30
 
 ### Fixed

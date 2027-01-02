@@ -107,6 +107,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
     private volatile boolean levelOn;
     // tilt from the gravity sensor: for the picture in the stream (sensor orientation) and for the phone's own screen
     private volatile float tiltRoll = Float.NaN, tiltPitch = Float.NaN, screenRoll = Float.NaN;
+    // lying flat: the screen shows a circular level instead of the line (bubbleX to the right, bubbleY up, in degrees)
+    private static final float FLAT_ENTER = 15f, FLAT_LEAVE = 20f;   // apart, so that it does not flicker between the two
+    private boolean flat;
+    private float flatTilt, bubbleX, bubbleY;
     private volatile int sensorOrientation = 90;
     private android.hardware.SensorManager sensors;
     private android.hardware.SensorEventListener tiltListener;
@@ -1840,32 +1844,37 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
         int rot = getWindowManager().getDefaultDisplay().getRotation();
         int screenDeg = rot == Surface.ROTATION_90 ? 90 : (rot == Surface.ROTATION_180 ? 180 : (rot == Surface.ROTATION_270 ? 270 : 0));
         screenRoll = rollFor(x, y, n, screenDeg);
+        flatTilt = (float) Math.toDegrees(Math.acos(Math.min(1, Math.abs(z) / n)));
+        flat = flatTilt < (flat ? FLAT_LEAVE : FLAT_ENTER);
+        if (flat) {
+            float[] up = onAxes(x, y, screenDeg);
+            double side = Math.hypot(up[0], up[1]);
+            bubbleX = side > 0 ? (float) (flatTilt * up[0] / side) : 0;
+            bubbleY = side > 0 ? (float) (flatTilt * up[1] / side) : 0;
+        }
         LevelView lv = levelView;
         if (lv != null && levelOn) lv.postInvalidateOnAnimation();
     }
 
     /** Angle of the horizon against the picture's horizontal, in degrees (NaN when the phone points almost straight up or down). */
     private static float rollFor(float x, float y, double n, int orientation) {
-        float sx, sy;
+        float[] s = onAxes(x, y, orientation);
+        if (Math.hypot(s[0], s[1]) / n < 0.25) return Float.NaN;
+        return (float) Math.toDegrees(Math.atan2(s[0], s[1]));
+    }
+
+    /** The phone's x and y turned by the given angle: {to the right, up} of a picture or screen turned that way. */
+    private static float[] onAxes(float x, float y, int orientation) {
         switch (orientation) {
             case 90:
-                sx = -y;
-                sy = x;
-                break;
+                return new float[]{-y, x};
             case 180:
-                sx = -x;
-                sy = -y;
-                break;
+                return new float[]{-x, -y};
             case 270:
-                sx = y;
-                sy = -x;
-                break;
+                return new float[]{y, -x};
             default:
-                sx = x;
-                sy = y;
+                return new float[]{x, y};
         }
-        if (Math.hypot(sx, sy) / n < 0.25) return Float.NaN;
-        return (float) Math.toDegrees(Math.atan2(sx, sy));
     }
 
     /** A line that stays level whatever the phone does, with the numbers (tilt and rotation) above it. */
@@ -1890,6 +1899,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
 
         @Override
         protected void onDraw(android.graphics.Canvas c) {
+            if (flat) {
+                drawBubble(c);
+                return;
+            }
             float roll = screenRoll;
             float w = getWidth(), h = getHeight(), cx = w / 2, cy = h / 2;
             boolean level = !Float.isNaN(roll) && Math.abs(roll) <= 0.5f;
@@ -1906,6 +1919,31 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
             String pitch = Float.isNaN(tiltPitch) ? "-" : String.format(java.util.Locale.US, "%.0f\u00B0", tiltPitch);
             String rollText = Float.isNaN(roll) ? "-" : String.format(java.util.Locale.US, "%+.1f\u00B0", roll);
             c.drawText("Neigung " + pitch + "   Verdrehung " + rollText, cx, h - 14 * d, text);
+        }
+
+        /** Circular level: the bubble moves to the side that is higher; in the middle ring the phone lies level. */
+        private void drawBubble(android.graphics.Canvas c) {
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float outer = Math.min(90 * d, Math.min(cx, cy) * 0.8f), bubble = outer * 0.16f;
+            float range = 5f;                                     // degrees from the middle to the rim
+            float perDegree = (outer - bubble) / range;
+            boolean level = flatTilt <= 0.5f;
+            int color = level ? 0xFF7CFC00 : 0xFFFFD54F;
+            line.setColor(color);
+            text.setColor(color);
+            for (android.graphics.Paint p : new android.graphics.Paint[]{outline, line}) {
+                c.drawCircle(cx, cy, outer, p);
+                c.drawCircle(cx, cy, bubble + 0.5f * perDegree, p);
+            }
+            float k = flatTilt > range ? range / flatTilt : 1;    // stays at the rim when the tilt is larger
+            float bx = cx + bubbleX * k * perDegree, by = cy - bubbleY * k * perDegree;
+            line.setStyle(android.graphics.Paint.Style.FILL);
+            line.setAlpha(190);
+            c.drawCircle(bx, by, bubble, line);
+            line.setAlpha(255);
+            line.setStyle(android.graphics.Paint.Style.STROKE);
+            c.drawCircle(bx, by, bubble, outline);
+            c.drawText(String.format(java.util.Locale.US, "Neigung %.1f\u00B0", flatTilt), cx, getHeight() - 14 * d, text);
         }
     }
 
@@ -2861,8 +2899,10 @@ public class MainActivity extends Activity implements TextureView.SurfaceTexture
                         + " dem Einschalten des Handys von selbst und sendet. Android braucht daf\u00FCr einmalig die Erlaubnis"
                         + " \u201E\u00DCber anderen Apps einblenden\u201C. Mit PIN oder Muster startet Guckerl erst nach dem Entsperren.")
                         + BSN + BSN + "Wasserwaage (waagerechte Linie): Im Men\u00FC ein- und ausschaltbar. Die Linie bleibt waagerecht, egal wie du das Handy neigst oder"
-                        + " drehst, mit Neigung und Verdrehung als Zahl. So richtest du die Kamera gerade aus. Sie erscheint nur hier und im"
-                        + " Hilfsprogramm, nicht im Strom f\u00FCr OBS.", 14, 0xFFFFFFFF);
+                        + " drehst, mit Neigung und Verdrehung als Zahl. So richtest du die Kamera gerade aus. Die Linie erscheint nur hier und im"
+                        + " Hilfsprogramm, nicht im Strom f\u00FCr OBS."
+                        + " Liegt das Handy fast flach, zeigt sein Bildschirm statt der Linie einen Kreis mit einer Blase: Sie wandert zur"
+                        + " h\u00F6heren Seite. Ist sie in der Mitte und gr\u00FCn, liegt das Handy waagerecht.", 14, 0xFFFFFFFF);
         showSheet("Mit OBS verbinden", body, "Feste IP-Adresse", this::showFixedIpHelp);
     }
 
