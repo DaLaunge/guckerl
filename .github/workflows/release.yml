@@ -1,17 +1,48 @@
-# Builds the APK and the PC helper. A pushed tag vMAJOR.MINOR.PATCH publishes both as a GitHub release;
-# a manual run only keeps them as a download of that run.
+# Builds the APK and the PC helper. A new versionName on main publishes both as the GitHub release vMAJOR.MINOR.PATCH
+# (the tag is created with it); so does a pushed tag. A manual run elsewhere only keeps them as a download of that run.
 name: Release
 
 on:
   push:
+    branches: [main]
     tags: ['v*.*.*']
   workflow_dispatch:
 
 permissions:
   contents: write   # to create the release
 
+concurrency:
+  group: release    # two pushes in a row must not publish the same version twice
+
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      build: ${{ steps.version.outputs.build }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Is this version new?
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -n "s/^ *versionName '\(.*\)'.*/\1/p" app/build.gradle)
+          [ -n "$version" ] || { echo "No versionName in app/build.gradle"; exit 1; }
+          publish=false
+          if [ "$GITHUB_REF_TYPE" = tag ] || [ "$GITHUB_REF" = refs/heads/main ]; then
+            gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$version" >/dev/null 2>&1 || publish=true
+          fi
+          build=$publish
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then build=true; fi
+          echo "version $version, build $build, publish $publish"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: check
+    if: needs.check.outputs.build == 'true'
     runs-on: windows-latest   # csc.exe of Windows builds the helper, like Start.bat does
     env:
       ANDROID_USER_HOME: ${{ github.workspace }}\..\android-home
@@ -75,8 +106,8 @@ jobs:
           path: dist/*
 
       - name: Publish the release
-        if: github.ref_type == 'tag'
+        if: needs.check.outputs.publish == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME "dist/Guckerl-$env:VERSION.apk" "dist/GuckerlHelper-$env:VERSION.exe" --title "Guckerl $env:VERSION" --notes-file "fastlane/metadata/android/de/changelogs/$((Select-String -Path app/build.gradle -Pattern 'versionCode (\d+)').Matches[0].Groups[1].Value).txt" --verify-tag
+        run: gh release create "v$env:VERSION" "dist/Guckerl-$env:VERSION.apk" "dist/GuckerlHelper-$env:VERSION.exe" --title "Guckerl $env:VERSION" --notes-file "fastlane/metadata/android/de/changelogs/$((Select-String -Path app/build.gradle -Pattern 'versionCode (\d+)').Matches[0].Groups[1].Value).txt" --target $env:GITHUB_SHA

@@ -53,8 +53,8 @@ ships with Windows and starts the program.
 
 ## Downloads
 
-Pushing a tag `vMAJOR.MINOR.PATCH` starts `.github/workflows/release.yml`, which publishes the APK and
-`GuckerlHelper.exe` on the [releases page](https://github.com/DaLaunge/guckerl/releases). It needs the repository
+When a new `versionName` reaches `main`, `.github/workflows/release.yml` creates the tag `vMAJOR.MINOR.PATCH`
+and publishes the APK and `GuckerlHelper.exe` on the [releases page](https://github.com/DaLaunge/guckerl/releases). It needs the repository
 secret `SIGNING_KEYSTORE_BASE64` (the base64 text of the signing keystore), so that updates install over the
 existing app. The exe is not code signed.
 
@@ -80,7 +80,7 @@ To publish a new version:
 1. Raise `versionName` and `versionCode` in `app/build.gradle`.
 2. Add a section to `CHANGELOG.md` and the texts `fastlane/metadata/android/{de,en-US}/changelogs/<versionCode>.txt`.
 3. Update `versionName`, `versionCode`, `commit` and `CurrentVersion*` in `fdroid/de.stefan.guckerl.yml`.
-4. Commit, then tag the commit `vMAJOR.MINOR.PATCH` (for example `v1.0.1`) and push the tag.
+4. Commit and merge into `main`; the release and its tag are created from there (see Downloads).
 
 ## License
 

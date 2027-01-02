@@ -60,6 +60,8 @@ wechseln: Android installiert ein Update nur mit derselben Signatur. Er gehört 
 ## Git
 
 - Nur lokal committen. Push, Tag (`vX.Y.Z`) und GitHub-Release erst nach ausdrücklicher Freigabe.
+- Achtung: Eine neue Versionsnummer auf `main` wird von `.github/workflows/release.yml` sofort als öffentliches
+  Release veröffentlicht. Die Freigabe für `main` ist also die Freigabe fürs Release.
 - Autor in Quelltexten und Metadaten ist „DaLaunge“, nie der Klarname.
 - Keine fertigen Programme im Repository oder in der APK.
 
