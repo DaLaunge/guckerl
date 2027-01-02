@@ -51,8 +51,8 @@ android {
         minSdk 24
         targetSdk 36
         // Semantic versioning: versionName MAJOR.MINOR.PATCH, versionCode = MAJOR*10000 + MINOR*100 + PATCH
-        versionCode 30300
-        versionName '3.3.0'
+        versionCode 30301
+        versionName '3.3.1'
     }
 
     compileOptions {

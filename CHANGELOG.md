@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [3.3.1] - 2027-01-02
+
+### Fixed
+- PC helper: the arrow on the divider pointed the wrong way, and it jumped when the settings were folded or unfolded.
+
 ## [3.3.0] - 2027-01-02
 
 ### Added

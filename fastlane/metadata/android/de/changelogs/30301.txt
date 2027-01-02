@@ -1,0 +1,1 @@
+PC-Programm: Pfeil am Teiler zeigt richtig herum und bleibt an seinem Platz.

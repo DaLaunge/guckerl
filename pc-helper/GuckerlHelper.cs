@@ -2637,11 +2637,12 @@ namespace GuckerlHelper
     /// A small flat tool button with a Windows icon (Segoe Fluent Icons / Segoe MDL2 Assets): no frame, a soft rounded
     /// background on hover and when pressed, and an accent colour while it is switched on.
     /// </summary>
-    /// <summary>The divider between the two columns of the main window: a line with a handle in the middle whose arrow
+    /// <summary>The divider between the two columns of the main window: a line with a handle whose arrow
     /// folds the settings away or brings them back. The whole strip can be clicked.</summary>
     class FoldBar : Control
     {
         bool folded, hover;
+        const int HandleY = 180;    // centre of the handle, from the top: it stays put whatever the window's height is
 
         public FoldBar()
         {
@@ -2665,7 +2666,7 @@ namespace GuckerlHelper
             Graphics g = e.Graphics;
             g.Clear(Parent != null ? Parent.BackColor : SystemColors.Control);
             g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            float mx = Width / 2f, my = Height / 2f;
+            float mx = Width / 2f, my = HandleY;
             using (Pen line = new Pen(Color.FromArgb(200, 200, 200)))
                 g.DrawLine(line, mx, 0, mx, Height);
             Rectangle handle = new Rectangle(0, (int)my - 32, Width - 1, 64);
@@ -2676,7 +2677,7 @@ namespace GuckerlHelper
                 g.FillPath(fill, p);
                 g.DrawPath(edge, p);
             }
-            float d = folded ? -1 : 1;          // points to where the settings go
+            float d = folded ? 1 : -1;          // '<' while the settings are open, '>' while they are folded away
             using (Pen arrow = new Pen(Color.FromArgb(45, 45, 45), 2f))
                 g.DrawLines(arrow, new PointF[] {
                     new PointF(mx - 2.5f * d, my - 6), new PointF(mx + 2.5f * d, my), new PointF(mx - 2.5f * d, my + 6) });
@@ -5337,7 +5338,7 @@ namespace GuckerlHelper
                 // the window grows so that the whole page is visible; only a screen that is too small scrolls
                 int sideNeed = Math.Max(SideMin, Math.Min(phone.PreferredSize.Height + 4,
                     Screen.FromControl(this).WorkingArea.Height - side.Top - 50));
-                int rightNeed = settingsFolded ? 0 : side.Top + sideNeed + 10;
+                int rightNeed = side.Top + sideNeed + 10;   // also while folded: the window keeps its height
                 int msgH = notice.Visible ? notice.Height : (warn.Visible ? warn.Height : 0);
                 int leftNeed = list.Top + ListMinH + 12 + copy.Height + (msgH > 0 ? 10 + msgH : 0) + 10;
                 int minH = Math.Max(rightNeed, leftNeed);

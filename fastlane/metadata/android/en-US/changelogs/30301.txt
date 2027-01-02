@@ -1,0 +1,1 @@
+PC helper: the divider arrow points the right way and stays in place.
