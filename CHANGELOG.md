@@ -4,6 +4,11 @@ All notable changes to Guckerl are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/), the versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [3.3.0] - 2027-01-02
+
+### Added
+- PC helper: a divider between preview and settings with an arrow that folds the settings away; unfolded by default, the choice is remembered.
+
 ## [3.2.0] - 2027-01-02
 
 ### Added

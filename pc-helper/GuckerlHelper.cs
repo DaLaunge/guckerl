@@ -2637,6 +2637,52 @@ namespace GuckerlHelper
     /// A small flat tool button with a Windows icon (Segoe Fluent Icons / Segoe MDL2 Assets): no frame, a soft rounded
     /// background on hover and when pressed, and an accent colour while it is switched on.
     /// </summary>
+    /// <summary>The divider between the two columns of the main window: a line with a handle in the middle whose arrow
+    /// folds the settings away or brings them back. The whole strip can be clicked.</summary>
+    class FoldBar : Control
+    {
+        bool folded, hover;
+
+        public FoldBar()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer
+                | ControlStyles.ResizeRedraw, true);
+            SetStyle(ControlStyles.Selectable, false);
+            Cursor = Cursors.Hand;
+        }
+
+        public bool Folded
+        {
+            get { return folded; }
+            set { folded = value; Invalidate(); }
+        }
+
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : SystemColors.Control);
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            float mx = Width / 2f, my = Height / 2f;
+            using (Pen line = new Pen(Color.FromArgb(200, 200, 200)))
+                g.DrawLine(line, mx, 0, mx, Height);
+            Rectangle handle = new Rectangle(0, (int)my - 32, Width - 1, 64);
+            using (System.Drawing.Drawing2D.GraphicsPath p = IconButton.Rounded(handle, 5))
+            using (Brush fill = new SolidBrush(hover ? Color.FromArgb(254, 226, 194) : Color.FromArgb(232, 232, 232)))
+            using (Pen edge = new Pen(hover ? Color.FromArgb(244, 170, 100) : Color.FromArgb(190, 190, 190)))
+            {
+                g.FillPath(fill, p);
+                g.DrawPath(edge, p);
+            }
+            float d = folded ? -1 : 1;          // points to where the settings go
+            using (Pen arrow = new Pen(Color.FromArgb(45, 45, 45), 2f))
+                g.DrawLines(arrow, new PointF[] {
+                    new PointF(mx - 2.5f * d, my - 6), new PointF(mx + 2.5f * d, my), new PointF(mx - 2.5f * d, my + 6) });
+        }
+    }
+
     class IconButton : Control
     {
         static readonly string iconFont = FindIconFont();
@@ -4545,6 +4591,13 @@ namespace GuckerlHelper
             set { SetInt("SyncMs", value); }
         }
 
+        /// <summary>Are the settings at the right of the main window folded away?</summary>
+        public static bool SettingsFolded
+        {
+            get { return GetInt("SettingsFolded", 0) != 0; }
+            set { SetInt("SettingsFolded", value ? 1 : 0); }
+        }
+
         /// <summary>Horizontal line (spirit level) over the preview.</summary>
         public static bool LevelOn
         {
@@ -4598,6 +4651,8 @@ namespace GuckerlHelper
         readonly Panel side = new BufferedPanel();      // the settings on the right, one page
         PhonePanel phone = new PhonePanel();
         string wantSelect;                  // select this phone as soon as it appears (after renaming it)
+        readonly FoldBar foldBar = new FoldBar();
+        bool settingsFolded = Settings.SettingsFolded;
         TrackBar lensSlider = new TrackBar();
         readonly FluentField lensField = new FluentField("", "0000");
         TextBox lensBox { get { return lensField.Box; } }
@@ -4888,6 +4943,11 @@ namespace GuckerlHelper
 
             BuildTabs();
 
+            foldBar.Click += delegate { ToggleSettings(); };
+            Controls.Add(foldBar);
+            ApplyFold();
+            if (settingsFolded) ClientSize = new Size(ClientSize.Width - RightMin - Gap, ClientSize.Height);
+
             // top left: preview and setup guide behind tabs, the list of phones below
             previewTitle.Visible = false;
             banner.Visible = false;
@@ -5151,6 +5211,7 @@ namespace GuckerlHelper
         void ShowPhoneTab(Cam cam)
         {
             ShowWindow();
+            if (settingsFolded) ToggleSettings();
             for (int i = 0; i < list.Items.Count; i++)
                 if ((string)list.Items[i].Tag == cam.Slug) list.Items[i].Selected = true;
         }
@@ -5220,7 +5281,8 @@ namespace GuckerlHelper
             inLayout = true;
             try
             {
-                int leftW = Math.Max(LeftMin, ClientSize.Width - 3 * Gap - RightMin);   // extra width goes to the preview
+                // extra width goes to the preview; with the settings folded away only the divider stands right of it
+                int leftW = Math.Max(LeftMin, ClientSize.Width - (settingsFolded ? 2 * Gap : 3 * Gap + RightMin));
                 int rx = Gap + leftW + Gap;
                 int rw = Math.Max(RightMin, ClientSize.Width - rx - Gap);
 
@@ -5228,6 +5290,10 @@ namespace GuckerlHelper
                 topTabs.SetBounds(Gap, 10, leftW, topTabs.Height);
                 int pw = topTabs.DisplayRectangle.Width;
                 int picH = pw * 9 / 16;                 // the phone's view is always 16:9, so no black bars at the sides
+                // unless the window is so wide that the list below would not fit on the screen any more
+                int screenH = WindowState == FormWindowState.Maximized ? ClientSize.Height
+                    : Screen.FromControl(this).WorkingArea.Height - 40;
+                picH = Math.Min(picH, Math.Max(200, screenH - ListMinH - 200));
                 pic.SetBounds(0, 0, pw, picH);
                 int gy = 4;
                 for (int i = 0; i < 4; i++)
@@ -5248,6 +5314,10 @@ namespace GuckerlHelper
                 list.Left = Gap;
                 list.Top = maxBtn.Bottom + 4;
                 list.Width = leftW;
+                warn.Width = leftW;
+                notice.Width = leftW;
+                noticeTitle.Width = noticeText.Width = leftW - 24;
+                foldBar.SetBounds(Gap + leftW, 10, Gap, Math.Max(0, ClientSize.Height - 20));
                 FitColumns();
                 copy.Left = Gap;
                 quit.Left = Gap + leftW - quit.Width;
@@ -5267,11 +5337,11 @@ namespace GuckerlHelper
                 // the window grows so that the whole page is visible; only a screen that is too small scrolls
                 int sideNeed = Math.Max(SideMin, Math.Min(phone.PreferredSize.Height + 4,
                     Screen.FromControl(this).WorkingArea.Height - side.Top - 50));
-                int rightNeed = side.Top + sideNeed + 10;
+                int rightNeed = settingsFolded ? 0 : side.Top + sideNeed + 10;
                 int msgH = notice.Visible ? notice.Height : (warn.Visible ? warn.Height : 0);
                 int leftNeed = list.Top + ListMinH + 12 + copy.Height + (msgH > 0 ? 10 + msgH : 0) + 10;
                 int minH = Math.Max(rightNeed, leftNeed);
-                Size minSize = SizeFromClientSize(new Size(3 * Gap + LeftMin + RightMin, minH));
+                Size minSize = SizeFromClientSize(new Size(settingsFolded ? 2 * Gap + LeftMin : 3 * Gap + LeftMin + RightMin, minH));
                 minTrack = minSize;       // not MinimumSize: setting that activates the window and pushes it in front of the others
 
                 if (WindowState == FormWindowState.Normal && ClientSize.Height != minH
@@ -5303,6 +5373,36 @@ namespace GuckerlHelper
             {
                 inLayout = false;
             }
+        }
+
+        /// <summary>Folds the settings away or brings them back. A window that is not maximised gets narrower or wider
+        /// by that column, so that the preview keeps its size.</summary>
+        void ToggleSettings()
+        {
+            settingsFolded = !settingsFolded;
+            Settings.SettingsFolded = settingsFolded;
+            inLayout = true;            // one layout pass at the end, not one for every step
+            try
+            {
+                ApplyFold();
+                if (WindowState == FormWindowState.Normal)
+                {
+                    minTrack = Size.Empty;      // the old smallest size must not hold the window wide
+                    int column = RightMin + Gap;
+                    ClientSize = new Size(ClientSize.Width + (settingsFolded ? -column : column), ClientSize.Height);
+                    Rectangle screen = Screen.FromControl(this).WorkingArea;
+                    if (Right > screen.Right) Left = Math.Max(screen.Left, screen.Right - Width);
+                }
+            }
+            finally { inLayout = false; }
+            DoLayout();
+        }
+
+        void ApplyFold()
+        {
+            foreach (Control c in new Control[] { side, previewStatus, previewStats, previewHint }) c.Visible = !settingsFolded;
+            foldBar.Folded = settingsFolded;
+            tips.SetToolTip(foldBar, settingsFolded ? "Einstellungen ausklappen" : "Einstellungen wegklappen");
         }
 
         bool kioskOpen;

@@ -183,6 +183,9 @@ Das Programm fragt das Programm das Handy alle drei Sekunden ab, Änderungen am 
 auch hier. Was du gerade selbst verstellt hast, bleibt dabei stehen. Beim Wechsel von Kamera, Auflösung
 oder Bildrate steht das Bild kurz still. Im großen Vorschaufenster springt die Taste C zu diesen Einstellungen.
 
+Zwischen Vorschau und Einstellungen sitzt ein Teiler mit einem Pfeil. Ein Klick klappt die Einstellungen weg,
+das Fenster wird dann schmäler; ein weiterer Klick holt sie zurück. Das Programm merkt sich die Wahl.
+
 Am Handy lässt sich das im Menü mit "Fernsteuern" ausschalten. Die Befehle gehen
 nur vom Hilfsprogramm aus, eine Webseite im Browser kann das Handy nicht umstellen. Das Handy muss dafür
 offen sein (die App läuft nicht im Hintergrund).
